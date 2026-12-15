@@ -1,6 +1,6 @@
 module github.com/spandigital/cel2sql/v3
 
-go 1.26.9
+go 1.26.12
 
 require (
 	cel.dev/cel-go v0.32.0

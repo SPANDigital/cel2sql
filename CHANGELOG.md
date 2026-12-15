@@ -6,6 +6,7 @@
 ### Security
 - **Backslashes in inline string literals** (MySQL, BigQuery, Spark, OpenSearch SQL): `Convert` escaped quotes but not backslashes. On databases where a backslash is an escape character inside a quoted string, a value ending in `\'` closed the literal early and the rest of the value was read as SQL. String literals, `LIKE` patterns, regular expression patterns and JSON key names are now escaped by each dialect's own rules. `ConvertParameterized` was not affected for bound values; PostgreSQL, SQLite and DuckDB were not affected with default settings. MySQL servers running with `NO_BACKSLASH_ESCAPES`, and Spark sessions with `spark.sql.parser.escapedStringLiterals=true`, are not supported by inline `Convert`; use `ConvertParameterized` there.
 
+- **Go toolchain requirement raised to 1.26.12**, which clears the standard library advisories reported against 1.26.9.
 - **Dependencies**: `golang.org/x/net` to 0.64.0 (GO-2026-7051, GO-2026-7052) and `github.com/klauspost/compress` to 1.20.2 (GO-2026-6865).
 
 ### Fixed
