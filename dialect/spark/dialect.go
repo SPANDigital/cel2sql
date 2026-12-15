@@ -28,12 +28,27 @@ func (d *Dialect) Name() dialect.Name { return dialect.Spark }
 
 // --- Literals ---
 
-// WriteStringLiteral writes a Spark SQL string literal with ” escaping.
+// WriteStringLiteral writes a Spark SQL string literal with backslash escaping.
 func (d *Dialect) WriteStringLiteral(w *strings.Builder, value string) {
-	escaped := strings.ReplaceAll(value, "'", "''")
 	w.WriteString("'")
-	w.WriteString(escaped)
+	w.WriteString(escapeStringLiteral(value))
 	w.WriteString("'")
+}
+
+// escapeStringLiteral escapes a value for use inside a single-quoted Spark SQL
+// string literal.
+//
+// Spark SQL treats a backslash inside a quoted string as an escape character unless
+// spark.sql.parser.escapedStringLiterals is set, which it is not by default.
+// The quote is written with a backslash and not by doubling it, because before
+// Spark 4.1 two adjacent quotes end one literal and begin another.
+// A value ending in a backslash would otherwise swallow the quote that follows
+// it and let the rest of the value run on as SQL, so backslashes are doubled
+// before the quote itself is escaped.
+func escapeStringLiteral(value string) string {
+	escaped := strings.ReplaceAll(value, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, "'", `\'`)
+	return escaped
 }
 
 // WriteBytesLiteral writes a Spark SQL byte literal as X'HEX'.
@@ -77,10 +92,8 @@ func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, 
 	if err := writeTarget(); err != nil {
 		return err
 	}
-	w.WriteString(" RLIKE '")
-	escaped := strings.ReplaceAll(pattern, "'", "''")
-	w.WriteString(escaped)
-	w.WriteString("'")
+	w.WriteString(" RLIKE ")
+	d.WriteStringLiteral(w, pattern)
 	return nil
 }
 
@@ -524,7 +537,7 @@ func (d *Dialect) WriteBooleanFieldPredicate(_ *strings.Builder, writeField func
 
 // escapeJSONFieldName escapes single quotes in JSON field names for Spark.
 func escapeJSONFieldName(fieldName string) string {
-	return strings.ReplaceAll(fieldName, "'", "''")
+	return escapeStringLiteral(fieldName)
 }
 
 // sparkTypeName converts a CEL/common type name to a Spark type name.

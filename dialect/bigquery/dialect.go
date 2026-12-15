@@ -28,12 +28,27 @@ func (d *Dialect) Name() dialect.Name { return dialect.BigQuery }
 
 // --- Literals ---
 
-// WriteStringLiteral writes a BigQuery string literal with ” escaping.
+// WriteStringLiteral writes a BigQuery string literal, escaping quotes, backslashes and newlines.
 func (d *Dialect) WriteStringLiteral(w *strings.Builder, value string) {
-	escaped := strings.ReplaceAll(value, "'", "\\'")
 	w.WriteString("'")
-	w.WriteString(escaped)
+	w.WriteString(escapeStringLiteral(value))
 	w.WriteString("'")
+}
+
+// escapeStringLiteral escapes a value for use inside a single-quoted BigQuery
+// string literal.
+//
+// BigQuery treats a backslash inside a quoted string as an escape character, and rejects a quoted
+// string that contains a raw newline.
+// A value ending in a backslash would otherwise swallow the quote that follows
+// it and let the rest of the value run on as SQL, so backslashes are doubled
+// before the quote itself is escaped.
+func escapeStringLiteral(value string) string {
+	escaped := strings.ReplaceAll(value, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, "'", `\'`)
+	escaped = strings.ReplaceAll(escaped, "\n", `\n`)
+	escaped = strings.ReplaceAll(escaped, "\r", `\r`)
+	return escaped
 }
 
 // WriteBytesLiteral writes a BigQuery octal-encoded byte literal (b"...").
@@ -68,10 +83,9 @@ func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, 
 	if err := writeTarget(); err != nil {
 		return err
 	}
-	w.WriteString(", '")
-	escaped := strings.ReplaceAll(pattern, "'", "\\'")
-	w.WriteString(escaped)
-	w.WriteString("')")
+	w.WriteString(", ")
+	d.WriteStringLiteral(w, pattern)
+	w.WriteString(")")
 	return nil
 }
 
@@ -499,7 +513,7 @@ func (d *Dialect) WriteBooleanFieldPredicate(_ *strings.Builder, writeField func
 
 // escapeJSONFieldName escapes special characters in JSON field names for BigQuery.
 func escapeJSONFieldName(fieldName string) string {
-	return strings.ReplaceAll(fieldName, "'", "\\'")
+	return escapeStringLiteral(fieldName)
 }
 
 // bigqueryTypeName converts a CEL/common type name to a BigQuery type name.

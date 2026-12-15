@@ -169,14 +169,16 @@ func isNumericType(typ *exprpb.Type) bool {
 
 // String pattern utilities
 
-// escapeLikePattern escapes special characters in a LIKE pattern
-// PostgreSQL LIKE special characters are: % (matches any sequence), _ (matches any single char), \ (escape)
+// escapeLikePattern escapes the characters that are special inside a LIKE
+// pattern: % (any sequence), _ (any single character) and \ (the escape).
+//
+// It returns the pattern's value, not SQL text. Quoting it as a string literal
+// is the dialect's job (WriteStringLiteral), because the rules for quotes and
+// backslashes inside a literal differ between databases.
 func escapeLikePattern(pattern string) string {
 	// Escape backslashes first, then % and _
 	escaped := strings.ReplaceAll(pattern, `\`, `\\`)
 	escaped = strings.ReplaceAll(escaped, `%`, `\%`)
 	escaped = strings.ReplaceAll(escaped, `_`, `\_`)
-	// Escape single quotes by doubling them (for PostgreSQL string literals)
-	escaped = strings.ReplaceAll(escaped, `'`, `''`)
 	return escaped
 }

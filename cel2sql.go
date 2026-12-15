@@ -984,10 +984,7 @@ func (con *converter) callStartsWith(target *exprpb.Expr, args []*exprpb.Expr) e
 			return fmt.Errorf("%w: LIKE patterns cannot contain null bytes", ErrInvalidArguments)
 		}
 		// Escape special LIKE characters: %, _, \
-		escaped := escapeLikePattern(prefix)
-		con.str.WriteString("'")
-		con.str.WriteString(escaped)
-		con.str.WriteString("%'")
+		con.dialect.WriteStringLiteral(&con.str, escapeLikePattern(prefix)+"%")
 		con.dialect.WriteLikeEscape(&con.str)
 	} else {
 		// For non-literal patterns, escape special characters at runtime and concatenate with %
@@ -995,11 +992,27 @@ func (con *converter) callStartsWith(target *exprpb.Expr, args []*exprpb.Expr) e
 		if err := con.visit(args[0]); err != nil {
 			return err
 		}
-		con.str.WriteString(", '\\\\', '\\\\\\\\'), '%', '\\%'), '_', '\\_') || '%'")
+		con.writeLikeEscapeReplacements()
+		con.str.WriteString(" || ")
+		con.dialect.WriteStringLiteral(&con.str, "%")
 		con.dialect.WriteLikeEscape(&con.str)
 	}
 
 	return nil
+}
+
+// writeLikeEscapeReplacements closes the three nested REPLACE calls that escape
+// a LIKE pattern built at run time: backslash first, then % and _. Each
+// argument goes through the dialect's string-literal writer, because a
+// backslash inside a literal means different things on different databases.
+func (con *converter) writeLikeEscapeReplacements() {
+	for _, pair := range [][2]string{{`\`, `\\`}, {"%", `\%`}, {"_", `\_`}} {
+		con.str.WriteString(", ")
+		con.dialect.WriteStringLiteral(&con.str, pair[0])
+		con.str.WriteString(", ")
+		con.dialect.WriteStringLiteral(&con.str, pair[1])
+		con.str.WriteString(")")
+	}
 }
 
 func (con *converter) callEndsWith(target *exprpb.Expr, args []*exprpb.Expr) error {
@@ -1027,18 +1040,16 @@ func (con *converter) callEndsWith(target *exprpb.Expr, args []*exprpb.Expr) err
 			return fmt.Errorf("%w: LIKE patterns cannot contain null bytes", ErrInvalidArguments)
 		}
 		// Escape special LIKE characters: %, _, \
-		escaped := escapeLikePattern(suffix)
-		con.str.WriteString("'%")
-		con.str.WriteString(escaped)
-		con.str.WriteString("'")
+		con.dialect.WriteStringLiteral(&con.str, "%"+escapeLikePattern(suffix))
 		con.dialect.WriteLikeEscape(&con.str)
 	} else {
 		// For non-literal patterns, escape special characters at runtime and concatenate with %
-		con.str.WriteString("'%' || REPLACE(REPLACE(REPLACE(")
+		con.dialect.WriteStringLiteral(&con.str, "%")
+		con.str.WriteString(" || REPLACE(REPLACE(REPLACE(")
 		if err := con.visit(args[0]); err != nil {
 			return err
 		}
-		con.str.WriteString(", '\\\\', '\\\\\\\\'), '%', '\\%'), '_', '\\_')")
+		con.writeLikeEscapeReplacements()
 		con.dialect.WriteLikeEscape(&con.str)
 	}
 
@@ -1818,9 +1829,7 @@ func (con *converter) callFormat(target *exprpb.Expr, args []*exprpb.Expr) error
 
 	// Generate SQL: FORMAT(format_string, arg1, arg2, ...)
 	con.str.WriteString("FORMAT(")
-	con.str.WriteString("'")
-	con.str.WriteString(strings.ReplaceAll(pgFormatString, "'", "''")) // Escape single quotes
-	con.str.WriteString("'")
+	con.dialect.WriteStringLiteral(&con.str, pgFormatString)
 
 	// Add each argument
 	for _, argExpr := range argElements {

@@ -10,7 +10,7 @@ func TimestampTests() []ConvertTestCase {
 			CELExpr:  `duration("10s")`,
 			Category: CategoryTimestamp,
 			WantSQL: map[dialect.Name]string{
-				dialect.PostgreSQL: "INTERVAL 10 SECOND",
+				dialect.PostgreSQL: "INTERVAL '10 SECOND'",
 				dialect.MySQL:      "INTERVAL 10 SECOND",
 				dialect.SQLite:     "'+10 seconds'",
 				dialect.DuckDB:     "INTERVAL 10 SECOND",
@@ -24,7 +24,7 @@ func TimestampTests() []ConvertTestCase {
 			CELExpr:  `duration("1h1m")`,
 			Category: CategoryTimestamp,
 			WantSQL: map[dialect.Name]string{
-				dialect.PostgreSQL: "INTERVAL 61 MINUTE",
+				dialect.PostgreSQL: "INTERVAL '61 MINUTE'",
 				dialect.MySQL:      "INTERVAL 61 MINUTE",
 				dialect.SQLite:     "'+61 minutes'",
 				dialect.DuckDB:     "INTERVAL 61 MINUTE",
@@ -38,7 +38,7 @@ func TimestampTests() []ConvertTestCase {
 			CELExpr:  `duration("60m")`,
 			Category: CategoryTimestamp,
 			WantSQL: map[dialect.Name]string{
-				dialect.PostgreSQL: "INTERVAL 1 HOUR",
+				dialect.PostgreSQL: "INTERVAL '1 HOUR'",
 				dialect.MySQL:      "INTERVAL 1 HOUR",
 				dialect.SQLite:     "'+1 hours'",
 				dialect.DuckDB:     "INTERVAL 1 HOUR",
@@ -82,9 +82,9 @@ func TimestampTests() []ConvertTestCase {
 			CELExpr:  `created_at - duration("60m") <= timestamp("2021-09-01T18:00:00Z")`,
 			Category: CategoryTimestamp,
 			WantSQL: map[dialect.Name]string{
-				dialect.PostgreSQL: "created_at - INTERVAL 1 HOUR <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMP WITH TIME ZONE)",
+				dialect.PostgreSQL: "created_at - INTERVAL '1 HOUR' <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMP WITH TIME ZONE)",
 				dialect.MySQL:      "created_at - INTERVAL 1 HOUR <= CAST('2021-09-01T18:00:00Z' AS DATETIME)",
-				dialect.SQLite:     "datetime(created_at, '-'||'+1 hours') <= datetime('2021-09-01T18:00:00Z')",
+				dialect.SQLite:     "datetime(created_at, '-1 hours') <= datetime('2021-09-01T18:00:00Z')",
 				dialect.DuckDB:     "created_at - INTERVAL 1 HOUR <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMPTZ)",
 				dialect.BigQuery:   "TIMESTAMP_SUB(created_at, INTERVAL 1 HOUR) <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMP)",
 				dialect.Spark:      "created_at - INTERVAL 1 HOUR <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMP)",
@@ -97,7 +97,7 @@ func TimestampTests() []ConvertTestCase {
 			Category: CategoryTimestamp,
 			EnvSetup: EnvWithTimestamp,
 			WantSQL: map[dialect.Name]string{
-				dialect.PostgreSQL: "INTERVAL 1 MONTH",
+				dialect.PostgreSQL: "INTERVAL '1 MONTH'",
 				dialect.MySQL:      "INTERVAL 1 MONTH",
 				dialect.SQLite:     "'+'||1||' months'",
 				dialect.DuckDB:     "INTERVAL 1 MONTH",

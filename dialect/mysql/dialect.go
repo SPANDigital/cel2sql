@@ -28,12 +28,25 @@ func (d *Dialect) Name() dialect.Name { return dialect.MySQL }
 
 // --- Literals ---
 
-// WriteStringLiteral writes a MySQL string literal with ” escaping.
+// WriteStringLiteral writes a MySQL string literal, escaping quotes and backslashes.
 func (d *Dialect) WriteStringLiteral(w *strings.Builder, value string) {
-	escaped := strings.ReplaceAll(value, "'", "''")
 	w.WriteString("'")
-	w.WriteString(escaped)
+	w.WriteString(escapeStringLiteral(value))
 	w.WriteString("'")
+}
+
+// escapeStringLiteral escapes a value for use inside a single-quoted MySQL
+// string literal.
+//
+// MySQL treats a backslash inside a quoted string as an escape character unless the
+// NO_BACKSLASH_ESCAPES SQL mode is enabled, which it is not by default.
+// A value ending in a backslash would otherwise swallow the quote that follows
+// it and let the rest of the value run on as SQL, so backslashes are doubled
+// before the quote itself is escaped.
+func escapeStringLiteral(value string) string {
+	escaped := strings.ReplaceAll(value, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, "'", "''")
+	return escaped
 }
 
 // WriteBytesLiteral writes a MySQL hex-encoded byte literal (X'...').
@@ -73,10 +86,7 @@ func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, 
 		return err
 	}
 	w.WriteString(" REGEXP ")
-	escaped := strings.ReplaceAll(pattern, "'", "''")
-	w.WriteString("'")
-	w.WriteString(escaped)
-	w.WriteString("'")
+	d.WriteStringLiteral(w, pattern)
 	return nil
 }
 
@@ -490,7 +500,7 @@ func (d *Dialect) WriteBooleanFieldPredicate(_ *strings.Builder, writeField func
 
 // escapeJSONFieldName escapes special characters in JSON field names for MySQL.
 func escapeJSONFieldName(fieldName string) string {
-	return strings.ReplaceAll(fieldName, "'", "''")
+	return escapeStringLiteral(fieldName)
 }
 
 // WriteIterVarRef writes a reference to a comprehension's iteration variable.
