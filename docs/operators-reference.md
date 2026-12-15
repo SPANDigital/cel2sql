@@ -259,9 +259,9 @@ int(created_at)
 
 | CEL Function | Description | Example CEL | Generated SQL |
 |--------------|-------------|-------------|---------------|
-| `duration()` | Create duration | `duration("24h")` | `INTERVAL 24 HOUR` |
-| `+` | Add duration | `timestamp + duration("1h")` | `timestamp + INTERVAL 1 HOUR` |
-| `-` | Subtract duration | `timestamp - duration("1d")` | `timestamp - INTERVAL 1 DAY` |
+| `duration()` | Create duration | `duration("24h")` | `INTERVAL '24 HOUR'` |
+| `+` | Add duration | `timestamp + duration("1h")` | `timestamp + INTERVAL '1 HOUR'` |
+| `-` | Subtract duration | `timestamp - duration("24h")` | `timestamp - INTERVAL '24 HOUR'` |
 
 ### Current Time Functions
 
@@ -284,12 +284,12 @@ created_at.getFullYear() == 2024
 // SQL: EXTRACT(YEAR FROM created_at) = 2024
 
 // Add duration
-created_at + duration("7d")
-// SQL: created_at + INTERVAL 7 DAY
+created_at + duration("168h")
+// SQL: created_at + INTERVAL '168 HOUR'
 
 // Recent records
 created_at > current_timestamp() - duration("24h")
-// SQL: created_at > CURRENT_TIMESTAMP - INTERVAL 24 HOUR
+// SQL: created_at > CURRENT_TIMESTAMP - INTERVAL '24 HOUR'
 ```
 
 ## Array Functions

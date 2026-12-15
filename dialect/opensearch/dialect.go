@@ -33,12 +33,25 @@ func (d *Dialect) Name() dialect.Name { return dialect.OpenSearch }
 
 // --- Literals ---
 
-// WriteStringLiteral writes an OpenSearch SQL string literal with ” escaping.
+// WriteStringLiteral writes an OpenSearch SQL string literal, escaping quotes and backslashes.
 func (d *Dialect) WriteStringLiteral(w *strings.Builder, value string) {
-	escaped := strings.ReplaceAll(value, "'", "''")
 	w.WriteString("'")
-	w.WriteString(escaped)
+	w.WriteString(escapeStringLiteral(value))
 	w.WriteString("'")
+}
+
+// escapeStringLiteral escapes a value for use inside a single-quoted OpenSearch SQL
+// string literal.
+//
+// OpenSearch SQL treats a backslash inside a quoted string as an escape character when it is
+// followed by a quote or another backslash.
+// A value ending in a backslash would otherwise swallow the quote that follows
+// it and let the rest of the value run on as SQL, so backslashes are doubled
+// before the quote itself is escaped.
+func escapeStringLiteral(value string) string {
+	escaped := strings.ReplaceAll(value, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, "'", "''")
+	return escaped
 }
 
 // WriteBytesLiteral returns an error: OpenSearch SQL has no binary literal syntax.

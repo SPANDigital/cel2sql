@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [3.11.1] - 2026-12-15
+### Security
+- **Backslashes in inline string literals** (MySQL, BigQuery, Spark, OpenSearch SQL): `Convert` escaped quotes but not backslashes. On databases where a backslash is an escape character inside a quoted string, a value ending in `\'` closed the literal early and the rest of the value was read as SQL. String literals, `LIKE` patterns, regular expression patterns and JSON key names are now escaped by each dialect's own rules. `ConvertParameterized` was not affected for bound values; PostgreSQL, SQLite and DuckDB were not affected with default settings. MySQL servers running with `NO_BACKSLASH_ESCAPES`, and Spark sessions with `spark.sql.parser.escapedStringLiterals=true`, are not supported by inline `Convert`; use `ConvertParameterized` there.
+
+- **Go toolchain requirement raised to 1.26.12**, which clears the standard library advisories reported against 1.26.9.
+- **Dependencies**: `golang.org/x/net` to 0.64.0 (GO-2026-7051, GO-2026-7052) and `github.com/klauspost/compress` to 1.20.2 (GO-2026-6865).
+
+### Fixed
+- **PostgreSQL durations**: `duration("1h")` produced `INTERVAL 1 HOUR`, which PostgreSQL rejects. It now produces `INTERVAL '1 HOUR'`.
+- **SQLite duration subtraction**: `ts - duration("1h")` produced the modifier `'-'||'+1 hours'`, which makes `datetime()` return NULL. It now produces `'-1 hours'`.
+- **DuckDB `startsWith` and `endsWith`**: the `ESCAPE` clause held two characters, which DuckDB rejects. It now holds one.
+- **`LIKE` on BigQuery, and run-time patterns on PostgreSQL, SQLite and DuckDB**: wildcard escapes were written with the wrong number of backslashes for the dialect.
+- **Spark quotes**: a quote in a string is written as `\'`, because `''` is read as two literals before Spark 4.1.
+- **README**: the quick start used the reserved word `user` as a variable and did not run; several examples showed output the library does not produce.
+
+
 ## [3.11.0] - 2026-10-15
 ### Added
 - **OpenSearch SQL dialect** (`dialect/opensearch`) and type provider

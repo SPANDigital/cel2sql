@@ -43,22 +43,23 @@ func main() {
         {Name: "active", Type: "boolean"},
     })
 
-    // 2. Create CEL environment
+    // 2. Create CEL environment. The variable is named usr, not user:
+    //    cel2sql rejects SQL reserved words such as user as identifiers.
     env, _ := cel.NewEnv(
         cel.CustomTypeProvider(pg.NewTypeProvider(map[string]pg.Schema{
             "User": userSchema,
         })),
-        cel.Variable("user", cel.ObjectType("User")),
+        cel.Variable("usr", cel.ObjectType("User")),
     )
 
     // 3. Write your filter expression in CEL
-    ast, _ := env.Compile(`user.age >= 18 && user.active`)
+    ast, _ := env.Compile(`usr.age >= 18 && usr.active`)
 
     // 4. Convert to SQL
     sqlWhere, _ := cel2sql.Convert(ast)
 
     fmt.Println(sqlWhere)
-    // Output: user.age >= 18 AND user.active IS TRUE
+    // Output: usr.age >= 18 AND usr.active
 
     // 5. Use in your query
     query := "SELECT * FROM users WHERE " + sqlWhere
@@ -342,7 +343,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-fmt.Println(result.SQL)         // "user.age > $1 AND user.name = $2"
+fmt.Println(result.SQL)         // "usr.age > $1 AND usr.name = $2"
 fmt.Println(result.Parameters)  // [18 "John"]
 
 // Execute with database/sql
@@ -388,16 +389,16 @@ PostgreSQL's query planner optimizes better when it knows boolean and null value
 ### Example Comparison
 
 ```go
-celExpr := `user.age > 18 && user.active == true && user.name == "John"`
+celExpr := `usr.age > 18 && usr.active == true && usr.name == "John"`
 ast, _ := env.Compile(celExpr)
 
 // Non-parameterized (inline values)
 sql, _ := cel2sql.Convert(ast)
-// SQL: user.age > 18 AND user.active IS TRUE AND user.name = 'John'
+// SQL: usr.age > 18 AND usr.active IS TRUE AND usr.name = 'John'
 
 // Parameterized (placeholders + parameters)
 result, _ := cel2sql.ConvertParameterized(ast)
-// SQL: user.age > $1 AND user.active IS TRUE AND user.name = $2
+// SQL: usr.age > $1 AND usr.active IS TRUE AND usr.name = $2
 // Parameters: [18 "John"]
 // Note: TRUE is kept inline for query plan efficiency
 ```
@@ -427,40 +428,40 @@ See the [parameterized example](examples/parameterized/) for a complete working 
 
 ```go
 // CEL: Simple comparison
-user.age > 21 && user.country == "USA"
-// SQL: user.age > 21 AND user.country = 'USA'
+usr.age > 21 && usr.country == "USA"
+// SQL: usr.age > 21 AND usr.country = 'USA'
 ```
 
 ### 2. Text Search
 
 ```go
 // CEL: String operations
-user.email.startsWith("admin") || user.name.contains("John")
-// SQL: user.email LIKE 'admin%' OR POSITION('John' IN user.name) > 0
+usr.email.startsWith("admin") || usr.name.contains("John")
+// SQL: usr.email LIKE 'admin%' ESCAPE E'\\' OR POSITION('John' IN usr.name) > 0
 ```
 
 ### 3. Date Filters
 
 ```go
 // CEL: Date comparisons
-user.created_at > timestamp("2024-01-01T00:00:00Z")
-// SQL: user.created_at > CAST('2024-01-01T00:00:00Z' AS TIMESTAMP WITH TIME ZONE)
+usr.created_at > timestamp("2024-01-01T00:00:00Z")
+// SQL: usr.created_at > CAST('2024-01-01T00:00:00Z' AS TIMESTAMP WITH TIME ZONE)
 ```
 
 ### 4. JSON/JSONB Fields
 
 ```go
 // CEL: JSON field access
-user.preferences.theme == "dark"
-// SQL: user.preferences->>'theme' = 'dark'
+usr.preferences.theme == "dark"
+// SQL: usr.preferences->>'theme' = 'dark'
 ```
 
 ### 5. Array Operations
 
 ```go
 // CEL: Check if all items match
-user.scores.all(s, s >= 60)
-// SQL: NOT EXISTS (SELECT 1 FROM UNNEST(user.scores) AS s WHERE NOT (s >= 60))
+usr.scores.all(s, s >= 60)
+// SQL: NOT EXISTS (SELECT 1 FROM UNNEST(usr.scores) AS s WHERE NOT (s >= 60))
 ```
 
 ### 6. Multi-Dimensional Arrays
@@ -504,9 +505,9 @@ provider.LoadTableSchema(ctx, "products")  // Dimensions detected from schema
 | Feature | CEL Example | PostgreSQL SQL |
 |---------|-------------|----------------|
 | Comparisons | `age > 18` | `age > 18` |
-| Logic | `active && verified` | `active IS TRUE AND verified IS TRUE` |
-| Strings | `name.startsWith("A")` | `name LIKE 'A%'` |
-| Lists | `"admin" in roles` | `'admin' IN UNNEST(roles)` |
+| Logic | `active && verified` | `active AND verified` |
+| Strings | `name.startsWith("A")` | `name LIKE 'A%' ESCAPE E'\\'` |
+| Lists | `"admin" in roles` | `'admin' = ANY(roles)` |
 | Multi-Dim Arrays | `size(matrix) > 0` | `COALESCE(ARRAY_LENGTH(matrix, 2), 0) > 0` |
 | JSON | `data.key == "value"` | `data->>'key' = 'value'` |
 | Regex | `email.matches(r".*@test\.com")` | `email ~ '.*@test\.com'` |
@@ -569,7 +570,7 @@ provider.LoadTableSchema(ctx, "users")
 
 env, _ := cel.NewEnv(
     cel.CustomTypeProvider(provider),
-    cel.Variable("user", cel.ObjectType("users")),
+    cel.Variable("usr", cel.ObjectType("users")),
 )
 ```
 
@@ -591,7 +592,7 @@ provider.LoadTableSchema(ctx, "users")
 
 env, _ := cel.NewEnv(
     cel.CustomTypeProvider(provider),
-    cel.Variable("user", cel.ObjectType("users")),
+    cel.Variable("usr", cel.ObjectType("users")),
 )
 
 sql, _ := cel2sql.Convert(ast, cel2sql.WithDialect(mysqlDialect.New()),
@@ -615,7 +616,7 @@ provider.LoadTableSchema(ctx, "users")
 
 env, _ := cel.NewEnv(
     cel.CustomTypeProvider(provider),
-    cel.Variable("user", cel.ObjectType("users")),
+    cel.Variable("usr", cel.ObjectType("users")),
 )
 
 sql, _ := cel2sql.Convert(ast, cel2sql.WithDialect(sqliteDialect.New()),
@@ -639,7 +640,7 @@ provider.LoadTableSchema(ctx, "users")
 
 env, _ := cel.NewEnv(
     cel.CustomTypeProvider(provider),
-    cel.Variable("user", cel.ObjectType("users")),
+    cel.Variable("usr", cel.ObjectType("users")),
 )
 
 sql, _ := cel2sql.Convert(ast, cel2sql.WithDialect(duckdbDialect.New()),
@@ -663,7 +664,7 @@ provider.LoadTableSchema(ctx, "users")
 
 env, _ := cel.NewEnv(
     cel.CustomTypeProvider(provider),
-    cel.Variable("user", cel.ObjectType("users")),
+    cel.Variable("usr", cel.ObjectType("users")),
 )
 
 sql, _ := cel2sql.Convert(ast, cel2sql.WithDialect(bigqueryDialect.New()),

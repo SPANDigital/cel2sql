@@ -174,7 +174,7 @@ func TestStringFunctionEdgeCases(t *testing.T) {
 		{
 			name:        "startsWith_empty",
 			expression:  `text.startsWith("")`,
-			expectedSQL: `text LIKE REPLACE(REPLACE(REPLACE('', '\\', '\\\\'), '%', '\%'), '_', '\_') || '%' ESCAPE E'\\'`,
+			expectedSQL: `text LIKE REPLACE(REPLACE(REPLACE('', '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE E'\\'`,
 			description: "StartsWith empty string",
 		},
 		{
@@ -198,7 +198,7 @@ func TestStringFunctionEdgeCases(t *testing.T) {
 		{
 			name:        "endsWith_empty",
 			expression:  `text.endsWith("")`,
-			expectedSQL: `text LIKE '%' || REPLACE(REPLACE(REPLACE('', '\\', '\\\\'), '%', '\%'), '_', '\_') ESCAPE E'\\'`,
+			expectedSQL: `text LIKE '%' || REPLACE(REPLACE(REPLACE('', '\', '\\'), '%', '\%'), '_', '\_') ESCAPE E'\\'`,
 			description: "EndsWith empty string",
 		},
 		{

@@ -306,19 +306,48 @@ func (d *Dialect) WriteNestedJSONArrayMembership(w *strings.Builder, writeElem f
 // --- Timestamps ---
 
 // WriteDuration writes a PostgreSQL INTERVAL literal (INTERVAL N UNIT).
+//
+// PostgreSQL requires the quantity and unit to be quoted (INTERVAL '1 HOUR').
+// The unquoted form INTERVAL 1 HOUR, which MySQL and others accept, is a
+// syntax error here.
 func (d *Dialect) WriteDuration(w *strings.Builder, value int64, unit string) {
-	fmt.Fprintf(w, "INTERVAL %d %s", value, unit)
+	fmt.Fprintf(w, "INTERVAL '%d %s'", value, unit)
 }
 
-// WriteInterval writes a PostgreSQL INTERVAL expression (INTERVAL expr UNIT).
+// WriteInterval writes a PostgreSQL interval from a quantity and a unit.
+//
+// PostgreSQL has no INTERVAL expr UNIT form. A whole-number quantity is
+// written as INTERVAL 'n UNIT'; any other expression is multiplied by a
+// one-unit interval, (expr) * INTERVAL '1 UNIT'.
 func (d *Dialect) WriteInterval(w *strings.Builder, writeValue func() error, unit string) error {
-	w.WriteString("INTERVAL ")
+	start := w.Len()
 	if err := writeValue(); err != nil {
 		return err
 	}
-	w.WriteString(" ")
-	w.WriteString(unit)
+	all := w.String()
+	quantity := all[start:]
+	w.Reset()
+	w.WriteString(all[:start])
+	if isIntegerLiteral(quantity) {
+		fmt.Fprintf(w, "INTERVAL '%s %s'", quantity, unit)
+	} else {
+		fmt.Fprintf(w, "(%s) * INTERVAL '1 %s'", quantity, unit)
+	}
 	return nil
+}
+
+// isIntegerLiteral reports whether s is an optionally signed run of digits.
+func isIntegerLiteral(s string) bool {
+	digits := strings.TrimPrefix(s, "-")
+	if digits == "" {
+		return false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // WriteExtract writes a PostgreSQL EXTRACT expression with DOW conversion.

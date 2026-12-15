@@ -80,8 +80,12 @@ func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, 
 }
 
 // WriteLikeEscape writes the DuckDB LIKE escape clause.
+//
+// DuckDB does not treat a backslash as an escape character inside a string
+// literal, and requires the escape string to be exactly one character, so the
+// backslash is written once.
 func (d *Dialect) WriteLikeEscape(w *strings.Builder) {
-	w.WriteString(" ESCAPE '\\\\'")
+	w.WriteString(" ESCAPE '\\'")
 }
 
 // WriteArrayMembership writes a DuckDB array membership test using = ANY().

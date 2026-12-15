@@ -309,30 +309,46 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 }
 
 // WriteTimestampArithmetic writes SQLite timestamp arithmetic using datetime().
+//
+// SQLite has no interval type: a duration is a datetime() modifier such as
+// '+1 hours', and subtracting one means writing the modifier with the opposite
+// sign. Prefixing the modifier with another sign does not work, because
+// '-+1 hours' is not a valid modifier and makes datetime() return NULL.
 func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeTS, writeDur func() error) error {
-	if op == "-" {
-		// For subtraction, negate the duration
-		w.WriteString("datetime(")
-		if err := writeTS(); err != nil {
-			return err
-		}
-		w.WriteString(", '-'||")
-		if err := writeDur(); err != nil {
-			return err
-		}
-		w.WriteString(")")
-	} else {
-		w.WriteString("datetime(")
-		if err := writeTS(); err != nil {
-			return err
-		}
-		w.WriteString(", ")
-		if err := writeDur(); err != nil {
-			return err
-		}
-		w.WriteString(")")
+	w.WriteString("datetime(")
+	if err := writeTS(); err != nil {
+		return err
 	}
+	w.WriteString(", ")
+	start := w.Len()
+	if err := writeDur(); err != nil {
+		return err
+	}
+	if op == "-" {
+		negateModifier(w, start)
+	}
+	w.WriteString(")")
 	return nil
+}
+
+// negateModifier flips the sign of the datetime() modifier that begins at
+// offset start in w. Modifiers are written by WriteDuration and WriteInterval,
+// which both open with a quote followed by an explicit sign.
+func negateModifier(w *strings.Builder, start int) {
+	all := w.String()
+	modifier := all[start:]
+	var flipped string
+	switch {
+	case strings.HasPrefix(modifier, "'+"):
+		flipped = "'-" + modifier[2:]
+	case strings.HasPrefix(modifier, "'-"):
+		flipped = "'+" + modifier[2:]
+	default:
+		return
+	}
+	w.Reset()
+	w.WriteString(all[:start])
+	w.WriteString(flipped)
 }
 
 // --- String Functions ---

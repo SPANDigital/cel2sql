@@ -43,11 +43,11 @@ func RegexTests() []ConvertTestCase {
 			Category: CategoryRegex,
 			WantSQL: map[dialect.Name]string{
 				dialect.PostgreSQL: "name ~ '\\ytest\\y'",
-				dialect.MySQL:      "name REGEXP '\\btest\\b'",
+				dialect.MySQL:      "name REGEXP '\\\\btest\\\\b'",
 				dialect.DuckDB:     "name ~ '\\btest\\b'",
-				dialect.BigQuery:   "REGEXP_CONTAINS(name, '\\btest\\b')",
-				dialect.Spark:      "name RLIKE '\\btest\\b'",
-				dialect.OpenSearch: `(name REGEXP '\btest\b') = 1`,
+				dialect.BigQuery:   "REGEXP_CONTAINS(name, '\\\\btest\\\\b')",
+				dialect.Spark:      "name RLIKE '\\\\btest\\\\b'",
+				dialect.OpenSearch: `(name REGEXP '\\btest\\b') = 1`,
 			},
 			SkipDialect: map[dialect.Name]string{
 				dialect.SQLite: "SQLite does not support regex",
@@ -59,11 +59,11 @@ func RegexTests() []ConvertTestCase {
 			Category: CategoryRegex,
 			WantSQL: map[dialect.Name]string{
 				dialect.PostgreSQL: "name ~ '[[:digit:]]{3}-[[:digit:]]{4}'",
-				dialect.MySQL:      "name REGEXP '\\d{3}-\\d{4}'",
+				dialect.MySQL:      "name REGEXP '\\\\d{3}-\\\\d{4}'",
 				dialect.DuckDB:     "name ~ '\\d{3}-\\d{4}'",
-				dialect.BigQuery:   "REGEXP_CONTAINS(name, '\\d{3}-\\d{4}')",
-				dialect.Spark:      "name RLIKE '\\d{3}-\\d{4}'",
-				dialect.OpenSearch: `(name REGEXP '\d{3}-\d{4}') = 1`,
+				dialect.BigQuery:   "REGEXP_CONTAINS(name, '\\\\d{3}-\\\\d{4}')",
+				dialect.Spark:      "name RLIKE '\\\\d{3}-\\\\d{4}'",
+				dialect.OpenSearch: `(name REGEXP '\\d{3}-\\d{4}') = 1`,
 			},
 			SkipDialect: map[dialect.Name]string{
 				dialect.SQLite: "SQLite does not support regex",
@@ -75,11 +75,11 @@ func RegexTests() []ConvertTestCase {
 			Category: CategoryRegex,
 			WantSQL: map[dialect.Name]string{
 				dialect.PostgreSQL: "name ~ '[[:alnum:]_]+@[[:alnum:]_]+\\.[[:alnum:]_]+'",
-				dialect.MySQL:      "name REGEXP '\\w+@\\w+\\.\\w+'",
+				dialect.MySQL:      "name REGEXP '\\\\w+@\\\\w+\\\\.\\\\w+'",
 				dialect.DuckDB:     "name ~ '\\w+@\\w+\\.\\w+'",
-				dialect.BigQuery:   "REGEXP_CONTAINS(name, '\\w+@\\w+\\.\\w+')",
-				dialect.Spark:      "name RLIKE '\\w+@\\w+\\.\\w+'",
-				dialect.OpenSearch: `(name REGEXP '\w+@\w+\.\w+') = 1`,
+				dialect.BigQuery:   "REGEXP_CONTAINS(name, '\\\\w+@\\\\w+\\\\.\\\\w+')",
+				dialect.Spark:      "name RLIKE '\\\\w+@\\\\w+\\\\.\\\\w+'",
+				dialect.OpenSearch: `(name REGEXP '\\w+@\\w+\\.\\w+') = 1`,
 			},
 			SkipDialect: map[dialect.Name]string{
 				dialect.SQLite: "SQLite does not support regex",
