@@ -64,7 +64,7 @@ All field names are validated against strict rules before SQL generation:
 
 ```go
 // ✅ Valid field names
-user.name
+usr.name
 product.price_usd
 order_item_123
 _internal_field
@@ -74,7 +74,7 @@ field'; DROP TABLE users--     // SQL injection attempt
 123invalid                      // Starts with number
 field-name                      // Contains hyphen
 SELECT                          // Reserved keyword
-user.field_with_very_long_name_that_exceeds_the_postgresql_maximum_identifier_length  // Too long
+usr.field_with_very_long_name_that_exceeds_the_postgresql_maximum_identifier_length  // Too long
 ```
 
 ### Error Messages
@@ -111,10 +111,10 @@ SQL injection via malicious JSON field names:
 
 ```go
 // ❌ Attack attempt
-user.preferences.field' OR '1'='1
+usr.preferences.field' OR '1'='1
 
 // ❌ Attack attempt
-user.data.key'; DROP TABLE users--
+usr.data.key'; DROP TABLE users--
 ```
 
 ### How It Works
@@ -139,16 +139,16 @@ This follows PostgreSQL's standard for escaping quotes in string literals.
 
 ```go
 // Field name with single quote
-user.preferences.user'name == "test"
-// Generated SQL: user.preferences->>'user''name' = 'test'
+usr.preferences.user'name == "test"
+// Generated SQL: usr.preferences->>'user''name' = 'test'
 
 // Malicious field name (neutralized)
-user.data.field' OR '1'='1 == "value"
-// Generated SQL: user.data->>'field'' OR ''1''=''1' = 'value'
+usr.data.field' OR '1'='1 == "value"
+// Generated SQL: usr.data->>'field'' OR ''1''=''1' = 'value'
 
 // Multiple quotes
-user.settings.key''with''quotes == "test"
-// Generated SQL: user.settings->>'key''''with''''quotes' = 'test'
+usr.settings.key''with''quotes == "test"
+// Generated SQL: usr.settings->>'key''''with''''quotes' = 'test'
 ```
 
 ### JSON Operations Protected
@@ -157,10 +157,10 @@ All JSON operations are protected:
 
 | Operation | Operator | Example |
 |-----------|----------|---------|
-| Field access | `->>` | `user.data->>'key''name'` |
-| Nested access | `->` | `user.data->'nested''key'` |
-| Existence check | `?` | `user.data ? 'key''name'` |
-| Path extraction | `jsonb_extract_path_text()` | `jsonb_extract_path_text(user.data, 'key''name')` |
+| Field access | `->>` | `usr.data->>'key''name'` |
+| Nested access | `->` | `usr.data->'nested''key'` |
+| Existence check | `?` | `usr.data ? 'key''name'` |
+| Path extraction | `jsonb_extract_path_text()` | `jsonb_extract_path_text(usr.data, 'key''name')` |
 
 ### Defense in Depth
 
@@ -769,7 +769,7 @@ func TestSecurityProtections(t *testing.T) {
         },
         {
             name:        "Valid safe expression",
-            expression:  `user.age >= 18 && user.active`,
+            expression:  `usr.age >= 18 && usr.active`,
             shouldError: false,
         },
     }

@@ -111,7 +111,7 @@ employees.exists(e, e.skills.exists(s, s == "Go"))
 
 // Get active employees
 employees.filter(e, e.active)
-// SQL: ARRAY(SELECT e FROM UNNEST(employees) AS e WHERE e.active IS TRUE)
+// SQL: ARRAY(SELECT e FROM UNNEST(employees) AS e WHERE e.active)
 
 // Get all employee names
 employees.map(e, e.name)
@@ -129,7 +129,7 @@ employees.filter(e, e.active && e.scores.all(s, s >= 80)).map(e, e.name)
 // Generated SQL:
 // ARRAY(SELECT e.name FROM UNNEST(
 //     ARRAY(SELECT e FROM UNNEST(employees) AS e
-//           WHERE e.active IS TRUE
+//           WHERE e.active
 //           AND NOT EXISTS (SELECT 1 FROM UNNEST(e.scores) AS s WHERE NOT (s >= 80)))
 // ) AS e)
 ```
@@ -171,12 +171,12 @@ userSchema := pg.Schema{
 }
 
 // Check if user has "developer" tag
-user.tags.exists(tag, tag == "developer")
+usr.tags.exists(tag, tag == "developer")
 
 // Generated SQL:
-// EXISTS (SELECT 1 FROM jsonb_array_elements_text(user.tags) AS tag
-//         WHERE user.tags IS NOT NULL
-//         AND jsonb_typeof(user.tags) = 'array'
+// EXISTS (SELECT 1 FROM jsonb_array_elements_text(usr.tags) AS tag
+//         WHERE usr.tags IS NOT NULL
+//         AND jsonb_typeof(usr.tags) = 'array'
 //         AND tag = 'developer')
 ```
 
