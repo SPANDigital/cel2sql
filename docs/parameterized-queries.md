@@ -149,22 +149,22 @@ The following CEL constants are converted to placeholders with corresponding par
 
 #### String Literals
 ```go
-// CEL: user.name == "John"
-// SQL: user.name = $1
+// CEL: usr.name == "John"
+// SQL: usr.name = $1
 // Parameters: ["John"]
 ```
 
 #### Integer Literals (int64)
 ```go
-// CEL: user.age > 18
-// SQL: user.age > $1
+// CEL: usr.age > 18
+// SQL: usr.age > $1
 // Parameters: [18]
 ```
 
 #### Unsigned Integer Literals (uint64)
 ```go
-// CEL: user.id == 42u
-// SQL: user.id = $1
+// CEL: usr.id == 42u
+// SQL: usr.id = $1
 // Parameters: [uint64(42)]
 ```
 
@@ -188,8 +188,8 @@ For PostgreSQL query plan optimization, these constants remain inline (not param
 
 #### TRUE and FALSE
 ```go
-// CEL: user.active == true && user.deleted == false
-// SQL: user.active IS TRUE AND user.deleted IS FALSE
+// CEL: usr.active == true && usr.deleted == false
+// SQL: usr.active IS TRUE AND usr.deleted IS FALSE
 // Parameters: [] (empty - booleans kept inline)
 ```
 
@@ -199,8 +199,8 @@ For PostgreSQL query plan optimization, these constants remain inline (not param
 
 #### NULL
 ```go
-// CEL: user.deleted_at == null
-// SQL: user.deleted_at IS NULL
+// CEL: usr.deleted_at == null
+// SQL: usr.deleted_at IS NULL
 // Parameters: [] (empty - NULL kept inline)
 ```
 
@@ -211,8 +211,8 @@ For PostgreSQL query plan optimization, these constants remain inline (not param
 Parameters are numbered sequentially in the order they appear:
 
 ```go
-// CEL: user.age > 18 && user.salary < 100000.0 && user.name == "John"
-// SQL: user.age > $1 AND user.salary < $2 AND user.name = $3
+// CEL: usr.age > 18 && usr.salary < 100000.0 && usr.name == "John"
+// SQL: usr.age > $1 AND usr.salary < $2 AND usr.name = $3
 // Parameters: [18, 100000.0, "John"]
 ```
 
@@ -310,7 +310,7 @@ PostgreSQL caches query plans based on the SQL text. Parameterized queries maxim
 
 ```go
 result, _ := cel2sql.ConvertParameterized(ast)
-// SQL: user.age > $1
+// SQL: usr.age > $1
 
 // First execution: full planning
 db.Query(result.SQL, 25)  // Parse → Plan → Cache → Execute
@@ -433,12 +433,12 @@ maliciousName := "John'; DELETE FROM users WHERE '1'='1"
 
 // Non-parameterized (still safe due to escaping)
 sql, _ := cel2sql.Convert(ast)
-// SQL: user.name = 'John''; DELETE FROM users WHERE ''1''=''1'
+// SQL: usr.name = 'John''; DELETE FROM users WHERE ''1''=''1'
 // Safe due to quote escaping
 
 // Parameterized (safe by design)
 result, _ := cel2sql.ConvertParameterized(ast)
-// SQL: user.name = $1
+// SQL: usr.name = $1
 // Parameters: ["John'; DELETE FROM users WHERE '1'='1"]
 // PostgreSQL treats entire string as data, not SQL
 ```
@@ -449,7 +449,7 @@ Field names are still validated even with parameterization:
 
 ```go
 // Invalid field name (contains SQL)
-celExpr := `user.name; DROP TABLE users-- == "test"`
+celExpr := `usr.name; DROP TABLE users-- == "test"`
 
 // Both functions reject this during conversion
 _, err1 := cel2sql.Convert(ast)              // Error: invalid field name
@@ -469,7 +469,7 @@ Parameters maintain type information:
 ```go
 // Type mismatch detected at execution time
 result, _ := cel2sql.ConvertParameterized(ast)
-// SQL: user.age > $1
+// SQL: usr.age > $1
 // Parameters: ["not a number"]  // Wrong type!
 
 // PostgreSQL returns error:
@@ -480,11 +480,11 @@ result, _ := cel2sql.ConvertParameterized(ast)
 
 ```go
 env, _ := cel.NewEnv(
-    cel.Variable("user", cel.ObjectType("User")),
+    cel.Variable("usr", cel.ObjectType("User")),
 )
 
 // This won't compile in CEL (caught early)
-ast, issues := env.Compile(`user.age > "not a number"`)
+ast, issues := env.Compile(`usr.age > "not a number"`)
 if issues != nil {
     // Type error: cannot compare int to string
 }
@@ -589,15 +589,15 @@ provider := pg.NewTypeProvider(map[string]pg.Schema{"User": schema})
 // CEL environment
 env, _ := cel.NewEnv(
     cel.CustomTypeProvider(provider),
-    cel.Variable("user", cel.ObjectType("User")),
+    cel.Variable("usr", cel.ObjectType("User")),
 )
 
 // CEL expression
-ast, _ := env.Compile(`user.age > 18 && user.name == "John"`)
+ast, _ := env.Compile(`usr.age > 18 && usr.name == "John"`)
 
 // Convert
 result, _ := cel2sql.ConvertParameterized(ast)
-fmt.Println(result.SQL)         // user.age > $1 AND user.name = $2
+fmt.Println(result.SQL)         // usr.age > $1 AND usr.name = $2
 fmt.Println(result.Parameters)  // [18 "John"]
 
 // Execute
@@ -607,11 +607,11 @@ rows, _ := db.Query("SELECT * FROM users WHERE "+result.SQL, result.Parameters..
 ### Example 2: Complex Expression
 
 ```go
-celExpr := `user.age >= 21 && user.salary > 50000.0 && user.department == "Engineering" && user.active == true`
+celExpr := `usr.age >= 21 && usr.salary > 50000.0 && usr.department == "Engineering" && usr.active == true`
 ast, _ := env.Compile(celExpr)
 
 result, _ := cel2sql.ConvertParameterized(ast)
-// SQL: user.age >= $1 AND user.salary > $2 AND user.department = $3 AND user.active IS TRUE
+// SQL: usr.age >= $1 AND usr.salary > $2 AND usr.department = $3 AND usr.active IS TRUE
 // Parameters: [21, 50000.0, "Engineering"]
 // Note: TRUE is kept inline
 ```
@@ -624,34 +624,34 @@ schema := pg.Schema{
     {Name: "metadata", Type: "jsonb", IsJSON: true, IsJSONB: true},
 }
 
-celExpr := `user.metadata.age > 25`
+celExpr := `usr.metadata.age > 25`
 ast, _ := env.Compile(celExpr)
 
 result, _ := cel2sql.ConvertParameterized(ast,
     cel2sql.WithSchemas(map[string]pg.Schema{"User": schema}))
-// SQL: (user.metadata->>'age')::numeric > $1
+// SQL: (usr.metadata->>'age')::numeric > $1
 // Parameters: [25]
 ```
 
 ### Example 4: Array Operations
 
 ```go
-celExpr := `"admin" in user.roles`
+celExpr := `"admin" in usr.roles`
 ast, _ := env.Compile(celExpr)
 
 result, _ := cel2sql.ConvertParameterized(ast)
-// SQL: $1 = ANY(user.roles)
+// SQL: $1 = ANY(usr.roles)
 // Parameters: ["admin"]
 ```
 
 ### Example 5: Comprehensions
 
 ```go
-celExpr := `user.orders.all(o, o.total > 100.0)`
+celExpr := `usr.orders.all(o, o.total > 100.0)`
 ast, _ := env.Compile(celExpr)
 
 result, _ := cel2sql.ConvertParameterized(ast)
-// SQL: NOT EXISTS (SELECT 1 FROM UNNEST(user.orders) AS o WHERE NOT (o.total > $1))
+// SQL: NOT EXISTS (SELECT 1 FROM UNNEST(usr.orders) AS o WHERE NOT (o.total > $1))
 // Parameters: [100.0]
 ```
 
@@ -798,10 +798,10 @@ rows, err := db.QueryContext(ctx, query, result.Parameters...)
 **Solution:** Use appropriate CEL types:
 ```go
 // ❌ Bad
-ast, _ := env.Compile(`user.age > "25"`)  // String instead of int
+ast, _ := env.Compile(`usr.age > "25"`)  // String instead of int
 
 // ✅ Good
-ast, _ := env.Compile(`user.age > 25`)    // Integer
+ast, _ := env.Compile(`usr.age > 25`)    // Integer
 ```
 
 ### Issue: Query plan not being cached
@@ -812,13 +812,13 @@ ast, _ := env.Compile(`user.age > 25`)    // Integer
    ```go
    // ❌ Bad (different SQL each time)
    for age := range ages {
-       ast, _ := env.Compile(fmt.Sprintf(`user.age > %d`, age))
+       ast, _ := env.Compile(fmt.Sprintf(`usr.age > %d`, age))
        result, _ := cel2sql.ConvertParameterized(ast)
-       // SQL changes: user.age > $1 with different AST IDs
+       // SQL changes: usr.age > $1 with different AST IDs
    }
 
    // ✅ Good (same SQL)
-   ast, _ := env.Compile(`user.age > 18`)
+   ast, _ := env.Compile(`usr.age > 18`)
    result, _ := cel2sql.ConvertParameterized(ast)
    for age := range ages {
        db.Query(result.SQL, age)  // Same SQL, different params
@@ -858,9 +858,9 @@ db.Query(query, param2, param1)  // Wrong order!
 
 **Expected behavior:**
 ```go
-ast, _ := env.Compile(`user.deleted_at == null`)
+ast, _ := env.Compile(`usr.deleted_at == null`)
 result, _ := cel2sql.ConvertParameterized(ast)
-// SQL: user.deleted_at IS NULL
+// SQL: usr.deleted_at IS NULL
 // Parameters: []  (empty - NULL is inline)
 
 // ✅ Correct usage
@@ -903,10 +903,10 @@ db.Query("SELECT * FROM users WHERE " + result.SQL)  // No parameters needed
 
 ```go
 // ❌ Bad
-`user.select == "value"`  // 'select' is SQL keyword
+`usr.select == "value"`  // 'select' is SQL keyword
 
 // ✅ Good
-`user.status == "value"`
+`usr.status == "value"`
 ```
 
 ## See Also

@@ -60,7 +60,7 @@ func main() {
     }
 
     // Step 4: Compile CEL expression
-    celExpression := `product.price < 100 && product.in_stock`
+    celExpression := `product.price < 100.0 && product.in_stock`
     ast, issues := env.Compile(celExpression)
     if issues != nil && issues.Err() != nil {
         log.Fatalf("CEL compilation failed: %v", issues.Err())
@@ -79,7 +79,7 @@ func main() {
     query := "SELECT * FROM products WHERE " + sqlWhere
     fmt.Println("Generated SQL:")
     fmt.Println(query)
-    // Output: SELECT * FROM products WHERE product.price < 100 AND product.in_stock IS TRUE
+    // Output: SELECT * FROM products WHERE product.price < 100 AND product.in_stock
 }
 ```
 
@@ -141,7 +141,7 @@ env, err := cel.NewEnv(
 Compile your CEL expression to check for syntax errors:
 
 ```go
-ast, issues := env.Compile(`product.price < 100`)
+ast, issues := env.Compile(`product.price < 100.0`)
 if issues != nil && issues.Err() != nil {
     // Handle compilation error
 }
@@ -210,7 +210,7 @@ func main() {
     }
 
     // Now use it like before
-    ast, issues := env.Compile(`product.price < 100`)
+    ast, issues := env.Compile(`product.price < 100.0`)
     if issues != nil && issues.Err() != nil {
         log.Fatalf("Compilation error: %v", issues.Err())
     }
@@ -240,7 +240,7 @@ func main() {
 
 ```go
 // CEL
-product.price > 50
+product.price > 50.0
 // SQL: product.price > 50
 
 // CEL
@@ -252,8 +252,8 @@ product.name == "Laptop"
 
 ```go
 // CEL
-product.price < 100 && product.in_stock
-// SQL: product.price < 100 AND product.in_stock IS TRUE
+product.price < 100.0 && product.in_stock
+// SQL: product.price < 100 AND product.in_stock
 
 // CEL
 product.category == "Electronics" || product.category == "Computers"
@@ -420,10 +420,10 @@ Single quotes in JSON field names are automatically escaped:
 
 ```go
 // CEL with quote in field name
-user.preferences.user'name == "test"
+usr.preferences.user'name == "test"
 
 // Generated SQL (safely escaped)
-user.preferences->>'user''name' = 'test'
+usr.preferences->>'user''name' = 'test'
 ```
 
 ### 3. ReDoS Protection
@@ -450,7 +450,7 @@ Expressions are automatically protected from excessive nesting:
 
 ```go
 // ✅ Normal expressions work fine
-(product.price > 100) && (product.stock > 0)
+(product.price > 100.0) && (product.stock > 0)
 
 // ❌ Excessive nesting blocked (default limit: 100 depth)
 ((((((((((x + 1) + 1) + 1)...)))))))) // 150+ levels deep

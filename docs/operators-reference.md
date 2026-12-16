@@ -38,9 +38,9 @@ Complete reference for all CEL operators and functions supported by cel2sql.
 
 | CEL Operator | Description | Example CEL | Generated SQL |
 |--------------|-------------|-------------|---------------|
-| `&&` | Logical AND | `active && verified` | `active IS TRUE AND verified IS TRUE` |
-| `\|\|` | Logical OR | `admin \|\| moderator` | `admin IS TRUE OR moderator IS TRUE` |
-| `!` | Logical NOT | `!deleted` | `NOT deleted IS TRUE` |
+| `&&` | Logical AND | `active && verified` | `active AND verified` |
+| `\|\|` | Logical OR | `admin \|\| moderator` | `admin OR moderator` |
+| `!` | Logical NOT | `!deleted` | `NOT deleted` |
 
 ### Examples
 
@@ -55,11 +55,11 @@ status == "active" || status == "pending"
 
 // NOT
 !archived
-// SQL: NOT archived IS TRUE
+// SQL: NOT archived
 
 // Combined
 (age >= 18 && age <= 65) || vip
-// SQL: (age >= 18 AND age <= 65) OR vip IS TRUE
+// SQL: age >= 18 AND age <= 65 OR vip
 ```
 
 ## Arithmetic Operators
@@ -329,7 +329,7 @@ scores.filter(s, s >= 80)
 | CEL Expression | Description | Example CEL | Generated SQL |
 |----------------|-------------|-------------|---------------|
 | `field.key` | Access JSON field | `data.name` | `data->>'name'` |
-| `field.nested.key` | Nested JSON access | `user.profile.email` | `user.profile->'profile'->>'email'` |
+| `field.nested.key` | Nested JSON access | `usr.profile.email` | `usr.profile->'profile'->>'email'` |
 | `has()` | Check field exists | `has(data.key)` | `data ? 'key'` |
 
 ### Examples
@@ -340,8 +340,8 @@ preferences.theme == "dark"
 // SQL: preferences->>'theme' = 'dark'
 
 // Nested JSON
-user.profile.settings.language == "en"
-// SQL: user.profile->'settings'->>'language' = 'en'
+usr.profile.settings.language == "en"
+// SQL: usr.profile->'settings'->>'language' = 'en'
 
 // Field existence
 has(preferences.theme)
@@ -404,7 +404,7 @@ All field names used in operators are validated to prevent SQL injection:
 
 ```go
 // ✅ Safe: Valid field names
-user.name == "John"
+usr.name == "John"
 product.price > 100
 
 // ❌ Blocked: Malicious field names
@@ -438,8 +438,8 @@ JSON field names are automatically escaped:
 
 ```go
 // Quotes in JSON field names are escaped
-user.preferences.theme'name == "dark"
-// SQL: user.preferences->>'theme''name' = 'dark'
+usr.preferences.theme'name == "dark"
+// SQL: usr.preferences->>'theme''name' = 'dark'
 ```
 
 See [JSON/JSONB Support](json-support.md) for more details.

@@ -180,9 +180,9 @@ schema := pg.NewSchema([]pg.FieldSchema{
 ### JSON/JSONB Support
 
 CEL field access on JSON/JSONB columns automatically converts to PostgreSQL JSON path operations:
-- `user.preferences.theme` → `user.preferences->>'theme'`
-- `has(user.preferences.theme)` → `user.preferences ? 'theme'`
-- Works with nested paths: `user.profile.settings.key` → `user.profile->'settings'->>'key'`
+- `usr.preferences.theme` → `usr.preferences->>'theme'`
+- `has(usr.preferences.theme)` → `usr.preferences ? 'theme'`
+- Works with nested paths: `usr.profile.settings.key` → `usr.profile->'settings'->>'key'`
 
 Detection happens in `shouldUseJSONPath()` and `visitSelect()` functions in `json.go`.
 
@@ -785,10 +785,10 @@ Single quotes in JSON field names are automatically escaped:
 **Automatic Escaping:**
 ```go
 // CEL with quote in field name
-user.preferences.user'name == "test"
+usr.preferences.user'name == "test"
 
 // Generated SQL (quotes escaped)
-user.preferences->>'user''name' = 'test'
+usr.preferences->>'user''name' = 'test'
 ```
 
 **Protection Against:**

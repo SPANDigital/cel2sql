@@ -63,7 +63,7 @@ import (
 )
 
 // Compile CEL expression
-ast, _ := env.Compile(`user.age > 18 && user.name == "John"`)
+ast, _ := env.Compile(`usr.age > 18 && usr.name == "John"`)
 
 // Convert to parameterized SQL
 result, err := cel2sql.ConvertParameterized(ast)
@@ -71,7 +71,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-fmt.Println(result.SQL)         // "user.age > $1 AND user.name = $2"
+fmt.Println(result.SQL)         // "usr.age > $1 AND usr.name = $2"
 fmt.Println(result.Parameters)  // [18 "John"]
 
 // Execute with database/sql
@@ -139,8 +139,8 @@ PostgreSQL's query planner optimizes better when it knows boolean and null value
 ### Example
 
 ```go
-// CEL: user.age > 18 && user.active == true && user.name != null
-// SQL: user.age > $1 AND user.active IS TRUE AND user.name IS NOT NULL
+// CEL: usr.age > 18 && usr.active == true && usr.name != null
+// SQL: usr.age > $1 AND usr.active IS TRUE AND usr.name IS NOT NULL
 // Parameters: [18]
 //
 // Note: TRUE and NULL are inline, only 18 is parameterized
