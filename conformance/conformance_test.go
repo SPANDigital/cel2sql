@@ -67,13 +67,13 @@ func newDialect(name string) dialect.Dialect {
 }
 
 // errorKinds maps a suite error kind to the sentinel errors of this library
-// that satisfy it. A dialect that cannot write a construct returns
-// dialect.ErrUnsupportedFeature, which is a different value from
-// cel2sql.ErrUnsupportedDialectFeature, so both stand for that kind. compile-error has no sentinel: it is a failure of the CEL
+// that satisfy it. dialect.ErrUnsupportedFeature, which a dialect returns for a
+// construct it cannot write, is the same value as
+// cel2sql.ErrUnsupportedDialectFeature. compile-error has no sentinel: it is a failure of the CEL
 // type checker, before cel2sql is called.
 var errorKinds = map[string][]error{
 	"unsupported-expression":      {cel2sql.ErrUnsupportedExpression, cel2sql.ErrUnsupportedOperation, cel2sql.ErrUnsupportedType, cel2sql.ErrInvalidComprehension},
-	"unsupported-dialect-feature": {cel2sql.ErrUnsupportedDialectFeature, dialect.ErrUnsupportedFeature},
+	"unsupported-dialect-feature": {cel2sql.ErrUnsupportedDialectFeature},
 	"invalid-field-name":          {cel2sql.ErrInvalidFieldName},
 	"invalid-arguments":           {cel2sql.ErrInvalidArguments},
 	"invalid-regex":               {cel2sql.ErrInvalidRegexPattern},

@@ -136,6 +136,43 @@ func (d *Dialect) WriteTypeName(w *strings.Builder, celTypeName string) {
 	}
 }
 
+// WriteBoolToInt writes CAST(expr AS <int type>) for MySQL.
+func (d *Dialect) WriteBoolToInt(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CAST(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(" AS ")
+	d.WriteTypeName(w, "int")
+	w.WriteString(")")
+	return nil
+}
+
+// WriteBoolToString writes CASE WHEN expr THEN 'true' ELSE 'false' END for MySQL.
+//
+// MySQL has no boolean type: TRUE is the integer 1, and CAST(TRUE AS CHAR) is
+// '1', where CEL's string(true) is "true".
+func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CASE WHEN ")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(" THEN 'true' ELSE 'false' END")
+	return nil
+}
+
+// WriteStringLength writes CHAR_LENGTH(expr) for MySQL.
+//
+// LENGTH counts bytes on MySQL, and CEL's size() of a string counts characters.
+func (d *Dialect) WriteStringLength(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CHAR_LENGTH(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
 // WriteEpochExtract writes UNIX_TIMESTAMP(expr) for MySQL.
 func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) error {
 	w.WriteString("UNIX_TIMESTAMP(")
@@ -325,14 +362,35 @@ func (d *Dialect) WriteInterval(w *strings.Builder, writeValue func() error, uni
 }
 
 // WriteExtract writes a MySQL EXTRACT expression with DOW conversion.
+//
+// MySQL has no AT TIME ZONE. With a time zone, the timestamp is converted with
+// CONVERT_TZ(expr, '+00:00', tz) first: a DATETIME carries no zone and is taken
+// to hold UTC, which is what cel2sql's own timestamp literals produce.
+// CONVERT_TZ with a zone name needs the server's time zone tables and returns
+// NULL without them.
 func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func() error, writeTZ func() error) error {
-	isDOW := part == "DOW"
-	if isDOW {
+	writeLocal := writeExpr
+	if writeTZ != nil {
+		writeLocal = func() error {
+			w.WriteString("CONVERT_TZ(")
+			if err := writeExpr(); err != nil {
+				return err
+			}
+			w.WriteString(", '+00:00', ")
+			if err := writeTZ(); err != nil {
+				return err
+			}
+			w.WriteString(")")
+			return nil
+		}
+	}
+
+	if part == "DOW" {
 		// MySQL DAYOFWEEK: 1=Sunday, 2=Monday, ..., 7=Saturday
 		// CEL getDayOfWeek: 0=Monday, 1=Tuesday, ..., 6=Sunday (ISO 8601)
 		// Convert: (DAYOFWEEK(x) + 5) % 7
 		w.WriteString("(DAYOFWEEK(")
-		if err := writeExpr(); err != nil {
+		if err := writeLocal(); err != nil {
 			return err
 		}
 		w.WriteString(") + 5) % 7")
@@ -342,14 +400,8 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	w.WriteString("EXTRACT(")
 	w.WriteString(part)
 	w.WriteString(" FROM ")
-	if err := writeExpr(); err != nil {
+	if err := writeLocal(); err != nil {
 		return err
-	}
-	if writeTZ != nil {
-		w.WriteString(" AT TIME ZONE ")
-		if err := writeTZ(); err != nil {
-			return err
-		}
 	}
 	w.WriteString(")")
 	return nil

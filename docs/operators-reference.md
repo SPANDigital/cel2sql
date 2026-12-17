@@ -82,7 +82,7 @@ status == "active" || status == "pending"
 | `contains()` | String contains substring | `text.contains("search")` | `POSITION('search' IN text) > 0` |
 | `matches()` | Regex pattern match | `email.matches(r".*@test\.com")` | `email ~ '.*@test\.com'` |
 | `+` | String concatenation | `first + " " + last` | `first \|\| ' ' \|\| last` |
-| `size()` | String length | `size(name)` | `CHAR_LENGTH(name)` |
+| `size()` | String length in characters | `size(name)` | `LENGTH(name)` (MySQL: `CHAR_LENGTH(name)`, because `LENGTH` counts bytes there) |
 | `split()` | Split string to array | `"a,b,c".split(",")` | `STRING_TO_ARRAY('a,b,c', ',')` |
 | `split(limit)` | Split with limit | `text.split(",", 3)` | `(STRING_TO_ARRAY(text, ','))[1:3]` |
 | `join()` | Join array to string | `tags.join(",")` | `ARRAY_TO_STRING(tags, ',', '')` |
@@ -227,8 +227,10 @@ See `examples/string_extensions/` for complete working examples.
 |--------------|-------------|-------------|---------------|
 | `bool()` | Convert to boolean | `bool(active)` | `CAST(active AS BOOLEAN)` |
 | `int()` | Convert to integer | `int(score)` | `CAST(score AS BIGINT)` |
+| `int()` of a boolean | Boolean to 0 or 1 | `int(active)` | `CAST(active AS INTEGER)` (PostgreSQL has no cast from boolean to bigint) |
 | `double()` | Convert to double | `double(price)` | `CAST(price AS DOUBLE PRECISION)` |
 | `string()` | Convert to string | `string(age)` | `CAST(age AS TEXT)` |
+| `string()` of a boolean | `"true"` or `"false"` | `string(active)` | `CAST(active AS TEXT)` (MySQL and SQLite: `CASE WHEN active THEN 'true' ELSE 'false' END`, because the cast gives `'1'` there) |
 | `bytes()` | Convert to bytes | `bytes(data)` | `CAST(data AS BYTEA)` |
 
 ### Special: Timestamp to Unix
@@ -254,6 +256,7 @@ int(created_at)
 | `getHours()` | Get hours | `created_at.getHours()` | `EXTRACT(HOUR FROM created_at)` |
 | `getMinutes()` | Get minutes | `created_at.getMinutes()` | `EXTRACT(MINUTE FROM created_at)` |
 | `getSeconds()` | Get seconds | `created_at.getSeconds()` | `EXTRACT(SECOND FROM created_at)` |
+| `getHours(tz)` and the other accessors with a time zone | Value in that zone | `created_at.getHours("Asia/Tokyo")` | `EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')` (MySQL: `EXTRACT(HOUR FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))`; SQLite and OpenSearch: rejected with `ErrUnsupportedDialectFeature`) |
 
 ### Duration Functions
 

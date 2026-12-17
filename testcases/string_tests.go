@@ -53,7 +53,7 @@ func StringTests() []ConvertTestCase {
 			Category: CategoryString,
 			WantSQL: map[dialect.Name]string{
 				dialect.PostgreSQL: "LENGTH('test')",
-				dialect.MySQL:      "LENGTH('test')",
+				dialect.MySQL:      "CHAR_LENGTH('test')",
 				dialect.SQLite:     "LENGTH('test')",
 				dialect.DuckDB:     "LENGTH('test')",
 				dialect.BigQuery:   "LENGTH('test')",

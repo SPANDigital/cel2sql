@@ -6,7 +6,17 @@
 
 - **Conformance suite updated** to commit `fea5aee`: 92 cases, 73 of them executed on real engines. The runner now names every `map<K,V>` variable to `WithJSONVariables`, reads an environment's `functions` list, declares the `matches-function` capability, and connects to MySQL as `utf8mb4`. `conformance/gaps.yaml` was regenerated from a run on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1 and now lists 26 cases (30 case and dialect pairs) where the generated SQL differs from the suite; none is fixed in this change.
 
+### Fixed
+Six defects found by the conformance suite. Each changes the SQL text for the dialects named; the other dialects are unchanged.
+- **`int()` of a boolean on PostgreSQL** is now `CAST(expr AS INTEGER)`. It was `CAST(expr AS BIGINT)`, which PostgreSQL rejects ("cannot cast type boolean to bigint"). This applies to any boolean argument, not only a literal; every other source type still casts to `BIGINT`.
+- **`string()` of a boolean on MySQL and SQLite** is now `CASE WHEN expr THEN 'true' ELSE 'false' END`. It was `CAST(expr AS CHAR)` / `CAST(expr AS TEXT)`, which give `'1'` and `'0'` because those databases have no boolean type.
+- **`size()` of a string on MySQL** is now `CHAR_LENGTH(expr)`. It was `LENGTH(expr)`, which counts bytes on MySQL, so a string with a character outside ASCII was measured too long. `lastIndexOf()` used the same function and is fixed with it. `size()` of a `bytes` value is still `LENGTH(expr)`.
+- **Timestamp accessors with a time zone on MySQL** (`getHours("Asia/Tokyo")`, and likewise `getFullYear`, `getMonth`, `getDate`, `getDayOfMonth`, `getDayOfWeek`, `getDayOfYear`, `getMinutes`, `getSeconds`, `getMilliseconds`) now convert with `CONVERT_TZ(expr, '+00:00', zone)`. They wrote `AT TIME ZONE`, which MySQL does not have; `getDayOfWeek` dropped the zone silently. `CONVERT_TZ` takes the column to hold UTC, and needs the server's time zone tables for a zone name.
+- **Timestamp accessors with a time zone on SQLite are now rejected** with `ErrUnsupportedDialectFeature`. They used to drop the zone and return the UTC value, a wrong answer with no error. SQLite has no time zone data. Accessors without a zone are unchanged.
+- **`ErrUnsupportedDialectFeature` and `dialect.ErrUnsupportedFeature` are now the same error.** The dialects returned the second, so `errors.Is(err, cel2sql.ErrUnsupportedDialectFeature)` missed most unsupported-feature errors. Code that tests for either name keeps working.
+
 ### Changed
+- **`dialect.Dialect` has three new methods**, `WriteBoolToInt`, `WriteBoolToString` and `WriteStringLength`. A dialect implemented outside this module must add them.
 - **Test-only dependencies**: `gopkg.in/yaml.v3` and the DuckDB driver `github.com/duckdb/duckdb-go/v2` are imported by the conformance runner's test files. The library itself does not import them, and still needs no cgo.
 
 ## [3.11.2] - 2026-12-17

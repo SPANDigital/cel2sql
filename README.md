@@ -184,6 +184,9 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 | Param placeholder&nbsp;[^ph] | `$1, $2` | `?, ?` | `?, ?` | `$1, $2` | `@p1, @p2` | `?, ?` | `?, ?` |
 | Timestamp cast | `TIMESTAMP WITH TIME ZONE` | `DATETIME` | `datetime()` | `TIMESTAMPTZ` | `TIMESTAMP` | `TIMESTAMP` | `TIMESTAMP` |
 | Contains | `POSITION()` | `LOCATE()` | `INSTR()` | `CONTAINS()` | `STRPOS()` | `LOCATE()` | `LOCATE()` |
+| String `size()` | `LENGTH()` | `CHAR_LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` |
+| `string(bool)` | `CAST` | `CASE WHEN … THEN 'true' ELSE 'false' END` | `CASE WHEN …` | `CAST` | `CAST` | `CAST` | `CAST` |
+| Time zone in `getHours(tz)` etc. | `AT TIME ZONE` | `CONVERT_TZ(x, '+00:00', tz)` | unsupported | `AT TIME ZONE` | `AT TIME ZONE` | `AT TIME ZONE` | unsupported |
 | Index analysis | BTREE, GIN, GIN+trgm | BTREE, FULLTEXT | BTREE | ART | CLUSTERING, SEARCH_INDEX | not supported in v1 | not supported |
 
 [^ph]: The default. `WithPlaceholderStyle(PlaceholderQuestion)` emits `?` for any

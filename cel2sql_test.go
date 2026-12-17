@@ -459,7 +459,7 @@ func TestConvert(t *testing.T) {
 		{
 			name:    "cast_int",
 			args:    args{source: `int(true) == 1`},
-			want:    "CAST(TRUE AS BIGINT) = 1",
+			want:    "CAST(TRUE AS INTEGER) = 1",
 			wantErr: false,
 		},
 		{

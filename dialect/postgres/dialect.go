@@ -123,6 +123,41 @@ func (d *Dialect) WriteTypeName(w *strings.Builder, celTypeName string) {
 	}
 }
 
+// WriteBoolToInt writes CAST(expr AS INTEGER) for PostgreSQL.
+//
+// PostgreSQL casts boolean to integer but has no cast from boolean to bigint,
+// which is the type every other source is converted to.
+func (d *Dialect) WriteBoolToInt(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CAST(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(" AS INTEGER)")
+	return nil
+}
+
+// WriteBoolToString writes CAST(expr AS <string type>) for PostgreSQL, which gives 'true' or 'false'.
+func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CAST(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(" AS ")
+	d.WriteTypeName(w, "string")
+	w.WriteString(")")
+	return nil
+}
+
+// WriteStringLength writes LENGTH(expr) for PostgreSQL, which counts characters for a string value.
+func (d *Dialect) WriteStringLength(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("LENGTH(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
 // WriteEpochExtract writes EXTRACT(EPOCH FROM expr)::bigint for PostgreSQL.
 func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) error {
 	w.WriteString("EXTRACT(EPOCH FROM ")

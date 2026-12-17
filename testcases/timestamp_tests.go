@@ -67,13 +67,14 @@ func TimestampTests() []ConvertTestCase {
 			Category: CategoryTimestamp,
 			WantSQL: map[dialect.Name]string{
 				dialect.PostgreSQL: "EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')",
-				dialect.MySQL:      "EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')",
-				dialect.SQLite:     "CAST(strftime('%H', created_at) AS INTEGER)",
+				dialect.MySQL:      "EXTRACT(HOUR FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))",
 				dialect.DuckDB:     "EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')",
 				dialect.BigQuery:   "EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')",
 				dialect.Spark:      "EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')",
 			},
 			WantErr: map[dialect.Name]bool{
+				// SQLite has no time zone data, and OpenSearch SQL no AT TIME ZONE.
+				dialect.SQLite:     true,
 				dialect.OpenSearch: true,
 			},
 		},

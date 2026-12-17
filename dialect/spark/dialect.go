@@ -147,6 +147,40 @@ func (d *Dialect) WriteTypeName(w *strings.Builder, celTypeName string) {
 	}
 }
 
+// WriteBoolToInt writes CAST(expr AS <int type>) for Spark.
+func (d *Dialect) WriteBoolToInt(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CAST(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(" AS ")
+	d.WriteTypeName(w, "int")
+	w.WriteString(")")
+	return nil
+}
+
+// WriteBoolToString writes CAST(expr AS <string type>) for Spark, which gives 'true' or 'false'.
+func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CAST(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(" AS ")
+	d.WriteTypeName(w, "string")
+	w.WriteString(")")
+	return nil
+}
+
+// WriteStringLength writes LENGTH(expr) for Spark, which counts characters for a string value.
+func (d *Dialect) WriteStringLength(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("LENGTH(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
 // WriteEpochExtract writes UNIX_TIMESTAMP(expr) for Spark.
 func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) error {
 	w.WriteString("UNIX_TIMESTAMP(")

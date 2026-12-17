@@ -113,6 +113,41 @@ func (d *Dialect) WriteTypeName(w *strings.Builder, celTypeName string) {
 	}
 }
 
+// WriteBoolToInt writes CAST(expr AS <int type>) for SQLite.
+func (d *Dialect) WriteBoolToInt(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CAST(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(" AS ")
+	d.WriteTypeName(w, "int")
+	w.WriteString(")")
+	return nil
+}
+
+// WriteBoolToString writes CASE WHEN expr THEN 'true' ELSE 'false' END for SQLite.
+//
+// SQLite has no boolean type: TRUE is the integer 1, and CAST(TRUE AS TEXT) is
+// '1', where CEL's string(true) is "true".
+func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CASE WHEN ")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(" THEN 'true' ELSE 'false' END")
+	return nil
+}
+
+// WriteStringLength writes LENGTH(expr) for SQLite, which counts characters for a text value.
+func (d *Dialect) WriteStringLength(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("LENGTH(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
 // WriteEpochExtract writes strftime('%s', expr) for SQLite.
 func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) error {
 	w.WriteString("CAST(strftime('%s', ")
@@ -296,7 +331,13 @@ func (d *Dialect) WriteInterval(w *strings.Builder, writeValue func() error, uni
 }
 
 // WriteExtract writes a SQLite strftime extraction expression.
-func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func() error, _ func() error) error {
+func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func() error, writeTZ func() error) error {
+	// SQLite has no time zone data: strftime can shift by a fixed offset or to
+	// the machine's local time, but not to a named zone. Extracting without the
+	// conversion would return the UTC value as if it were the answer.
+	if writeTZ != nil {
+		return fmt.Errorf("%w: time zone conversion in date extraction", dialect.ErrUnsupportedFeature)
+	}
 	format := sqliteExtractFormat(part)
 	w.WriteString("CAST(strftime('")
 	w.WriteString(format)
