@@ -1,0 +1,60 @@
+- id: arrays/list_index_literal
+  cel: '[1, 2, 3][0] == 1'
+  env: default
+  sql:
+    postgresql: ARRAY[1, 2, 3][1] = 1
+    duckdb: '[1, 2, 3][1] = 1'
+    bigquery: '[1, 2, 3][OFFSET(0)] = 1'
+    spark: array(1, 2, 3)[0] = 1
+  error:
+    dialects: [opensearch]
+
+- id: arrays/list_var_index
+  cel: |-
+    string_list[0] == "a"
+  env: default
+  sql:
+    postgresql: |-
+      string_list[1] = 'a'
+    duckdb: |-
+      string_list[1] = 'a'
+    bigquery: |-
+      string_list[OFFSET(0)] = 'a'
+    spark: |-
+      string_list[0] = 'a'
+  error:
+    dialects: [opensearch]
+
+- id: arrays/size_list
+  cel: size(string_list)
+  env: default
+  sql:
+    postgresql: COALESCE(ARRAY_LENGTH(string_list, 1), 0)
+    duckdb: COALESCE(array_length(string_list), 0)
+    bigquery: ARRAY_LENGTH(string_list)
+    spark: COALESCE(size(string_list), 0)
+  error:
+    dialects: [opensearch]
+
+- id: arrays/size_list_comparison
+  cel: size(string_list) > 0
+  env: default
+  sql:
+    postgresql: COALESCE(ARRAY_LENGTH(string_list, 1), 0) > 0
+    duckdb: COALESCE(array_length(string_list), 0) > 0
+    bigquery: ARRAY_LENGTH(string_list) > 0
+    spark: COALESCE(size(string_list), 0) > 0
+  error:
+    dialects: [opensearch]
+
+- id: arrays/array_index_overflow
+  cel: string_list[9223372036854775807]
+  env: default
+  error:
+    dialects: [postgresql, duckdb, bigquery, spark, opensearch]
+
+- id: arrays/array_index_negative
+  cel: string_list[-1]
+  env: default
+  error:
+    dialects: [postgresql, duckdb, bigquery, spark, opensearch]

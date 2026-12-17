@@ -1,0 +1,81 @@
+- id: json/json_field_access
+  cel: |-
+    product.metadata.brand == "Acme"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.metadata->>'brand' = 'Acme'
+    mysql: |-
+      product.metadata->>'$.brand' = 'Acme'
+    sqlite: |-
+      json_extract(product.metadata, '$.brand') = 'Acme'
+    duckdb: |-
+      product.metadata->>'brand' = 'Acme'
+    bigquery: |-
+      JSON_VALUE(product.metadata, '$.brand') = 'Acme'
+    spark: |-
+      get_json_object(product.metadata, '$.brand') = 'Acme'
+    opensearch: |-
+      product.metadata.brand = 'Acme'
+
+- id: json/json_nested_access
+  cel: |-
+    product.metadata.specs.color == "red"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.metadata->'specs'->>'color' = 'red'
+    mysql: |-
+      product.metadata->'$.specs'->>'$.color' = 'red'
+    sqlite: |-
+      json_extract(json_extract(product.metadata, '$.specs'), '$.color') = 'red'
+    duckdb: |-
+      product.metadata->'specs'->>'color' = 'red'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') = 'red'
+    spark: |-
+      get_json_object(get_json_object(product.metadata, '$.specs'), '$.color') = 'red'
+    opensearch: |-
+      product.metadata.specs.color = 'red'
+
+- id: json/json_array_membership
+  cel: |-
+    "electronics" in product.tags
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      'electronics' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.tags)))
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY('electronics'), product.tags)
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(product.tags) WHERE value = 'electronics')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM json_each(product.tags) WHERE value = 'electronics')
+    bigquery: |-
+      'electronics' IN UNNEST(JSON_VALUE_ARRAY(product.tags))
+    spark: |-
+      array_contains(from_json(product.tags, 'ARRAY<STRING>'), 'electronics')
+  error:
+    dialects: [opensearch]
+
+- id: json/json_has_field
+  cel: has(product.metadata.brand)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.metadata ? 'brand'
+    mysql: |-
+      JSON_CONTAINS_PATH(product.metadata, 'one', '$.brand')
+    sqlite: |-
+      json_type(product.metadata, '$.brand') IS NOT NULL
+    duckdb: |-
+      json_exists(product.metadata, '$.brand')
+    bigquery: |-
+      JSON_VALUE(product.metadata, '$.brand') IS NOT NULL
+    spark: |-
+      get_json_object(product.metadata, '$.brand') IS NOT NULL
+    opensearch: product.metadata.brand IS NOT NULL

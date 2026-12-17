@@ -499,6 +499,7 @@ provider.LoadTableSchema(ctx, "products")  // Dimensions detected from schema
 - 🛡️ **[Security Guide](docs/security.md)** - Security features and best practices
 - 📚 **[Operators Reference](docs/operators-reference.md)** - Complete operator list
 - 💡 **[Examples](examples/)** - More code examples
+- ✅ **[Conformance suite](CONTRIBUTING.md#the-conformance-suite)** - The test cases cel2sql shares with its Java, .NET and Python ports
 
 ## Supported Features
 

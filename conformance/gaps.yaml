@@ -1,0 +1,33 @@
+# Cases of the conformance suite that this library is known to fail.
+#
+# The runner (conformance_test.go) fails when a case fails and is not listed
+# here, and when a case is listed here and passes. So close a gap by fixing the
+# library and removing its entry in the same change.
+#
+# Each entry: id, dialects (optional; without it the gap covers every dialect),
+# reason, and optionally issue. A gap is for a difference in behaviour, never
+# for a mistake in the suite: report those to the suite instead.
+#
+# This file belongs to this repository. scripts/sync-conformance.sh never
+# touches it.
+
+- id: basic/in_list
+  dialects: [mysql]
+  reason: >-
+    List membership is emitted as JSON_CONTAINS(JSON_ARRAY('a', 'b', 'c'), CAST(name AS JSON)).
+    CAST(name AS JSON) parses the column value as JSON text, so the query fails on MySQL 8.4 with
+    error 3141 "Invalid JSON text in argument 1 to function cast_as_json" for any value that is
+    not itself JSON. The suite expects JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY('a', 'b', 'c')).
+
+- id: escaping/in_list_backslash_quote
+  dialects: [mysql]
+  reason: >-
+    Same defect as basic/in_list: JSON_CONTAINS(JSON_ARRAY(...), CAST(name AS JSON)) fails on
+    MySQL 8.4 with error 3141 "Invalid JSON text". The literals themselves are escaped correctly.
+    The suite expects JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY(...)).
+
+- id: durations/timestamp_minus_negative_duration
+  dialects: [duckdb]
+  reason: >-
+    A negative duration is emitted as INTERVAL -30 MINUTE, which DuckDB rejects with
+    'Parser Error: syntax error at or near "MINUTE"'. The suite expects INTERVAL (-30) MINUTE.

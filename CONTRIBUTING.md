@@ -132,6 +132,29 @@ import (
 )
 ```
 
+### The Conformance Suite
+
+`conformance/` holds a pinned copy of the [cel2sql conformance suite](https://github.com/SPANDigital/cel2sql-conformance): test cases shared by cel2sql and its Java, .NET and Python ports. Each case is a CEL expression, the SQL it must become on each dialect, and the rows that SQL must select on a real database. The suite's `SPEC.md` defines the format.
+
+| Path | Contents |
+|---|---|
+| `conformance/cases/`, `environments.yaml`, `fixtures/` | The suite, copied unchanged. Do not edit. |
+| `conformance/VERSION` | The tag or commit of the suite that was copied. |
+| `conformance/gaps.yaml` | The cases this library is known to fail. Owned by this repository. |
+| `conformance/*_test.go` | The runner. |
+
+**Running it.** The runner is part of `make test` and `go test ./...`. `make conformance` runs it alone. It checks the SQL text on all seven dialects, and executes the SQL on PostgreSQL and MySQL (testcontainers, so Docker or Podman must be running), SQLite and DuckDB. With `-short` nothing is executed and only the text is checked. The DuckDB driver needs cgo; with `CGO_ENABLED=0` the DuckDB execution checks are skipped and reported as such.
+
+**Updating it.** `make conformance-sync REF=<tag or commit>` replaces the pinned copy and `VERSION`. Without `REF` it fetches the ref already in `VERSION` again. It never touches `gaps.yaml`.
+
+**The gaps rule.** One case on one dialect passes or fails as a whole.
+
+- A case that fails and is not in `gaps.yaml` fails the test run.
+- A case that is in `gaps.yaml` and passes also fails the run, as a stale gap. Remove the entry in the change that fixes the behaviour.
+- A listed case that fails is reported as an expected failure (a skip that names the reason), not as a pass.
+
+Add a gap only for a real difference in behaviour, with a specific `reason`. If the suite's expectation is wrong, fix the suite and sync; do not list a gap for it. When you change what the library emits, add or correct the case in the suite repository first, then sync.
+
 ### Adding New CEL Functions
 
 1. Add the function mapping in `cel2sql.go`
@@ -220,6 +243,7 @@ cel2sql/
 ├── schema/                 # Dialect-agnostic schema types
 ├── sqltypes/               # Custom SQL types for CEL
 ├── testcases/              # Shared test cases with per-dialect expected SQL
+├── conformance/            # Pinned cross-language conformance suite, its runner and gaps.yaml
 ├── testutil/               # Test runner + env factories
 └── examples/               # Usage examples
 ```

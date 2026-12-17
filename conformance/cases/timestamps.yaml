@@ -1,0 +1,140 @@
+- id: timestamps/duration_second
+  cel: |-
+    duration("10s")
+  env: default
+  sql:
+    postgresql: |-
+      INTERVAL '10 SECOND'
+    mysql: INTERVAL 10 SECOND
+    sqlite: |-
+      '+10 seconds'
+    duckdb: INTERVAL 10 SECOND
+    bigquery: INTERVAL 10 SECOND
+    spark: INTERVAL 10 SECOND
+    opensearch: INTERVAL 10 SECOND
+
+- id: timestamps/duration_minute
+  cel: |-
+    duration("1h1m")
+  env: default
+  sql:
+    postgresql: |-
+      INTERVAL '61 MINUTE'
+    mysql: INTERVAL 61 MINUTE
+    sqlite: |-
+      '+61 minutes'
+    duckdb: INTERVAL 61 MINUTE
+    bigquery: INTERVAL 61 MINUTE
+    spark: INTERVAL 61 MINUTE
+    opensearch: INTERVAL 61 MINUTE
+
+- id: timestamps/duration_hour
+  cel: |-
+    duration("60m")
+  env: default
+  sql:
+    postgresql: |-
+      INTERVAL '1 HOUR'
+    mysql: INTERVAL 1 HOUR
+    sqlite: |-
+      '+1 hours'
+    duckdb: INTERVAL 1 HOUR
+    bigquery: INTERVAL 1 HOUR
+    spark: INTERVAL 1 HOUR
+    opensearch: INTERVAL 1 HOUR
+
+- id: timestamps/timestamp_getSeconds
+  cel: created_at.getSeconds()
+  env: default
+  sql:
+    postgresql: EXTRACT(SECOND FROM created_at)
+    mysql: EXTRACT(SECOND FROM created_at)
+    sqlite: |-
+      CAST(strftime('%S', created_at) AS INTEGER)
+    duckdb: EXTRACT(SECOND FROM created_at)
+    bigquery: EXTRACT(SECOND FROM created_at)
+    spark: EXTRACT(SECOND FROM created_at)
+    opensearch: EXTRACT(SECOND FROM created_at)
+
+- id: timestamps/timestamp_getHours_withTimezone
+  cel: |-
+    created_at.getHours("Asia/Tokyo")
+  env: default
+  sql:
+    postgresql: |-
+      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')
+    mysql: |-
+      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')
+    sqlite: |-
+      CAST(strftime('%H', created_at) AS INTEGER)
+    duckdb: |-
+      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')
+    bigquery: |-
+      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')
+    spark: |-
+      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')
+  error:
+    dialects: [opensearch]
+
+- id: timestamps/timestamp_sub_duration
+  cel: |-
+    created_at - duration("60m") <= timestamp("2021-09-01T18:00:00Z")
+  env: default
+  sql:
+    postgresql: |-
+      created_at - INTERVAL '1 HOUR' <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at - INTERVAL 1 HOUR <= CAST('2021-09-01T18:00:00Z' AS DATETIME)
+    sqlite: |-
+      datetime(created_at, '-1 hours') <= datetime('2021-09-01T18:00:00Z')
+    duckdb: |-
+      created_at - INTERVAL 1 HOUR <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      TIMESTAMP_SUB(created_at, INTERVAL 1 HOUR) <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMP)
+    spark: |-
+      created_at - INTERVAL 1 HOUR <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMP)
+    opensearch: |-
+      DATE_SUB(created_at, INTERVAL 1 HOUR) <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMP)
+
+- id: timestamps/interval_month
+  cel: interval(1, MONTH)
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: |-
+      INTERVAL '1 MONTH'
+    mysql: INTERVAL 1 MONTH
+    sqlite: |-
+      '+'||1||' months'
+    duckdb: INTERVAL 1 MONTH
+    bigquery: INTERVAL 1 MONTH
+    spark: INTERVAL 1 MONTH
+    opensearch: INTERVAL 1 MONTH
+
+- id: timestamps/date_getFullYear
+  cel: birthday.getFullYear()
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: EXTRACT(YEAR FROM birthday)
+    mysql: EXTRACT(YEAR FROM birthday)
+    sqlite: |-
+      CAST(strftime('%Y', birthday) AS INTEGER)
+    duckdb: EXTRACT(YEAR FROM birthday)
+    bigquery: EXTRACT(YEAR FROM birthday)
+    spark: EXTRACT(YEAR FROM birthday)
+    opensearch: EXTRACT(YEAR FROM birthday)
+
+- id: timestamps/datetime_getMonth
+  cel: scheduled_at.getMonth()
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: EXTRACT(MONTH FROM scheduled_at) - 1
+    mysql: EXTRACT(MONTH FROM scheduled_at) - 1
+    sqlite: |-
+      CAST(strftime('%m', scheduled_at) AS INTEGER) - 1
+    duckdb: EXTRACT(MONTH FROM scheduled_at) - 1
+    bigquery: EXTRACT(MONTH FROM scheduled_at) - 1
+    spark: EXTRACT(MONTH FROM scheduled_at) - 1
+    opensearch: EXTRACT(MONTH FROM scheduled_at) - 1

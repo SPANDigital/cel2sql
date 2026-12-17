@@ -1,0 +1,114 @@
+- id: operators/logical_and
+  cel: |-
+    name == "a" && age > 20
+  env: default
+  sql:
+    postgresql: |-
+      name = 'a' AND age > 20
+    mysql: |-
+      name = 'a' AND age > 20
+    sqlite: |-
+      name = 'a' AND age > 20
+    duckdb: |-
+      name = 'a' AND age > 20
+    bigquery: |-
+      name = 'a' AND age > 20
+    spark: |-
+      name = 'a' AND age > 20
+    opensearch: |-
+      name = 'a' AND age > 20
+
+- id: operators/logical_or
+  cel: |-
+    name == "a" || age > 20
+  env: default
+  sql:
+    postgresql: |-
+      name = 'a' OR age > 20
+    mysql: |-
+      name = 'a' OR age > 20
+    sqlite: |-
+      name = 'a' OR age > 20
+    duckdb: |-
+      name = 'a' OR age > 20
+    bigquery: |-
+      name = 'a' OR age > 20
+    spark: |-
+      name = 'a' OR age > 20
+    opensearch: |-
+      name = 'a' OR age > 20
+
+- id: operators/parenthesized
+  cel: |-
+    age >= 10 && (name == "a" || name == "b")
+  env: default
+  sql:
+    postgresql: |-
+      age >= 10 AND (name = 'a' OR name = 'b')
+    mysql: |-
+      age >= 10 AND (name = 'a' OR name = 'b')
+    sqlite: |-
+      age >= 10 AND (name = 'a' OR name = 'b')
+    duckdb: |-
+      age >= 10 AND (name = 'a' OR name = 'b')
+    bigquery: |-
+      age >= 10 AND (name = 'a' OR name = 'b')
+    spark: |-
+      age >= 10 AND (name = 'a' OR name = 'b')
+    opensearch: |-
+      age >= 10 AND (name = 'a' OR name = 'b')
+
+- id: operators/addition
+  cel: 1 + 2 == 3
+  env: default
+  sql:
+    postgresql: 1 + 2 = 3
+    mysql: 1 + 2 = 3
+    sqlite: 1 + 2 = 3
+    duckdb: 1 + 2 = 3
+    bigquery: 1 + 2 = 3
+    spark: 1 + 2 = 3
+    opensearch: 1 + 2 = 3
+
+- id: operators/modulo
+  cel: 5 % 3 == 2
+  env: default
+  sql:
+    postgresql: MOD(5, 3) = 2
+    mysql: MOD(5, 3) = 2
+    sqlite: MOD(5, 3) = 2
+    duckdb: MOD(5, 3) = 2
+    bigquery: MOD(5, 3) = 2
+    spark: MOD(5, 3) = 2
+    opensearch: MOD(5, 3) = 2
+
+- id: operators/string_concat
+  cel: |-
+    "a" + "b" == "ab"
+  env: default
+  sql:
+    postgresql: |-
+      'a' || 'b' = 'ab'
+    mysql: |-
+      CONCAT('a', 'b') = 'ab'
+    sqlite: |-
+      'a' || 'b' = 'ab'
+    duckdb: |-
+      'a' || 'b' = 'ab'
+    bigquery: |-
+      'a' || 'b' = 'ab'
+    spark: |-
+      concat('a', 'b') = 'ab'
+    opensearch: |-
+      CONCAT('a', 'b') = 'ab'
+
+- id: operators/list_concat_in
+  cel: 1 in [1] + [2, 3]
+  env: default
+  sql:
+    postgresql: 1 = ANY(ARRAY[1] || ARRAY[2, 3])
+    duckdb: 1 = ANY([1] || [2, 3])
+    bigquery: 1 IN UNNEST([1] || [2, 3])
+    spark: array_contains(array(1) || array(2, 3), 1)
+  error:
+    dialects: [opensearch]

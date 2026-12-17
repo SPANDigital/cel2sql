@@ -1,0 +1,99 @@
+- id: strings/starts_with
+  cel: |-
+    name.startsWith("a")
+  env: default
+  sql:
+    postgresql: |-
+      name LIKE 'a%' ESCAPE E'\\'
+    mysql: |-
+      name LIKE 'a%' ESCAPE '\\'
+    sqlite: |-
+      name LIKE 'a%' ESCAPE '\'
+    duckdb: |-
+      name LIKE 'a%' ESCAPE '\'
+    bigquery: |-
+      name LIKE 'a%'
+    spark: |-
+      name LIKE 'a%' ESCAPE '\\'
+    opensearch: |-
+      name LIKE 'a%'
+
+- id: strings/ends_with
+  cel: |-
+    name.endsWith("z")
+  env: default
+  sql:
+    postgresql: |-
+      name LIKE '%z' ESCAPE E'\\'
+    mysql: |-
+      name LIKE '%z' ESCAPE '\\'
+    sqlite: |-
+      name LIKE '%z' ESCAPE '\'
+    duckdb: |-
+      name LIKE '%z' ESCAPE '\'
+    bigquery: |-
+      name LIKE '%z'
+    spark: |-
+      name LIKE '%z' ESCAPE '\\'
+    opensearch: |-
+      name LIKE '%z'
+
+- id: strings/contains
+  cel: |-
+    name.contains("abc")
+  env: default
+  sql:
+    postgresql: |-
+      POSITION('abc' IN name) > 0
+    mysql: |-
+      LOCATE('abc', name) > 0
+    sqlite: |-
+      INSTR(name, 'abc') > 0
+    duckdb: |-
+      CONTAINS(name, 'abc')
+    bigquery: |-
+      STRPOS(name, 'abc') > 0
+    spark: |-
+      LOCATE('abc', name) > 0
+    opensearch: |-
+      LOCATE('abc', name) > 0
+
+- id: strings/size_string
+  cel: |-
+    size("test")
+  env: default
+  sql:
+    postgresql: |-
+      LENGTH('test')
+    mysql: |-
+      LENGTH('test')
+    sqlite: |-
+      LENGTH('test')
+    duckdb: |-
+      LENGTH('test')
+    bigquery: |-
+      LENGTH('test')
+    spark: |-
+      LENGTH('test')
+    opensearch: |-
+      LENGTH('test')
+
+- id: strings/starts_with_and_ends_with
+  cel: |-
+    name.startsWith("a") && name.endsWith("z")
+  env: default
+  sql:
+    postgresql: |-
+      name LIKE 'a%' ESCAPE E'\\' AND name LIKE '%z' ESCAPE E'\\'
+    mysql: |-
+      name LIKE 'a%' ESCAPE '\\' AND name LIKE '%z' ESCAPE '\\'
+    sqlite: |-
+      name LIKE 'a%' ESCAPE '\' AND name LIKE '%z' ESCAPE '\'
+    duckdb: |-
+      name LIKE 'a%' ESCAPE '\' AND name LIKE '%z' ESCAPE '\'
+    bigquery: |-
+      name LIKE 'a%' AND name LIKE '%z'
+    spark: |-
+      name LIKE 'a%' ESCAPE '\\' AND name LIKE '%z' ESCAPE '\\'
+    opensearch: |-
+      name LIKE 'a%' AND name LIKE '%z'

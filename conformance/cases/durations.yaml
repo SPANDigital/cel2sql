@@ -1,0 +1,69 @@
+- id: durations/timestamp_minus_duration
+  cel: |-
+    created_at - duration("60m") < timestamp("2024-01-01T00:00:00Z")
+  env: default
+  sql:
+    postgresql: |-
+      created_at - INTERVAL '1 HOUR' < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at - INTERVAL 1 HOUR < CAST('2024-01-01T00:00:00Z' AS DATETIME)
+    sqlite: |-
+      datetime(created_at, '-1 hours') < datetime('2024-01-01T00:00:00Z')
+    duckdb: |-
+      created_at - INTERVAL 1 HOUR < CAST('2024-01-01T00:00:00Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      TIMESTAMP_SUB(created_at, INTERVAL 1 HOUR) < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)
+    spark: |-
+      created_at - INTERVAL 1 HOUR < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)
+    opensearch: |-
+      DATE_SUB(created_at, INTERVAL 1 HOUR) < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: durations/timestamp_plus_duration
+  cel: |-
+    created_at + duration("90s") < timestamp("2024-01-01T00:00:00Z")
+  env: default
+  sql:
+    postgresql: |-
+      created_at + INTERVAL '90 SECOND' < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at + INTERVAL 90 SECOND < CAST('2024-01-01T00:00:00Z' AS DATETIME)
+    sqlite: |-
+      datetime(created_at, '+90 seconds') < datetime('2024-01-01T00:00:00Z')
+    duckdb: |-
+      created_at + INTERVAL 90 SECOND < CAST('2024-01-01T00:00:00Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      TIMESTAMP_ADD(created_at, INTERVAL 90 SECOND) < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)
+    spark: |-
+      created_at + INTERVAL 90 SECOND < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)
+    opensearch: |-
+      DATE_ADD(created_at, INTERVAL 90 SECOND) < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: durations/timestamp_minus_negative_duration
+  note: Subtracting a negative duration adds it.
+  cel: |-
+    created_at - duration("-30m") < timestamp("2024-01-01T01:00:00Z")
+  env: default
+  sql:
+    postgresql: |-
+      created_at - INTERVAL '-30 MINUTE' < CAST('2024-01-01T01:00:00Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at - INTERVAL -30 MINUTE < CAST('2024-01-01T01:00:00Z' AS DATETIME)
+    sqlite: |-
+      datetime(created_at, '+30 minutes') < datetime('2024-01-01T01:00:00Z')
+    duckdb: |-
+      created_at - INTERVAL (-30) MINUTE < CAST('2024-01-01T01:00:00Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      TIMESTAMP_SUB(created_at, INTERVAL -30 MINUTE) < CAST('2024-01-01T01:00:00Z' AS TIMESTAMP)
+    spark: |-
+      created_at - INTERVAL -30 MINUTE < CAST('2024-01-01T01:00:00Z' AS TIMESTAMP)
+    opensearch: |-
+      DATE_SUB(created_at, INTERVAL -30 MINUTE) < CAST('2024-01-01T01:00:00Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [3]
