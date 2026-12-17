@@ -7,10 +7,10 @@ import (
 	"cel.dev/cel-go/cel"
 	"github.com/stretchr/testify/require"
 
-	"github.com/spandigital/cel2sql/v3"
-	"github.com/spandigital/cel2sql/v3/dialect"
-	_ "github.com/spandigital/cel2sql/v3/dialect/mysql"
-	"github.com/spandigital/cel2sql/v3/schema"
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect"
+	_ "github.com/spandigital/cel2sql/v4/dialect/mysql"
+	"github.com/spandigital/cel2sql/v4/schema"
 )
 
 // TestMySQLComprehensionRunsAgainstMySQL converts a comprehension and then

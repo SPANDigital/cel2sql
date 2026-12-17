@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/spandigital/cel2sql/v3"
-	opensearchDialect "github.com/spandigital/cel2sql/v3/dialect/opensearch"
-	"github.com/spandigital/cel2sql/v3/opensearch"
+	"github.com/spandigital/cel2sql/v4"
+	opensearchDialect "github.com/spandigital/cel2sql/v4/dialect/opensearch"
+	"github.com/spandigital/cel2sql/v4/opensearch"
 )
 
 //go:embed testdata/mapping.json

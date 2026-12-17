@@ -11,7 +11,7 @@ import (
 	_ "github.com/duckdb/duckdb-go/v2"
 	"github.com/stretchr/testify/require"
 
-	"github.com/spandigital/cel2sql/v3/dialect/duckdb"
+	"github.com/spandigital/cel2sql/v4/dialect/duckdb"
 )
 
 // TestBoolCastLengthAndTimeZoneOnDuckDB runs the boolean conversions, the

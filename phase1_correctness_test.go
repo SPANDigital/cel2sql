@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"cel.dev/cel-go/cel"
-	"github.com/spandigital/cel2sql/v3/pg"
+	"github.com/spandigital/cel2sql/v4/pg"
 )
 
 // TestIssue40_LikeEscapeClause tests that LIKE patterns include explicit ESCAPE clause

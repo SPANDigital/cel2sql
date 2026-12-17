@@ -16,11 +16,11 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 	_ "modernc.org/sqlite"
 
-	"github.com/spandigital/cel2sql/v3"
-	"github.com/spandigital/cel2sql/v3/dialect"
-	"github.com/spandigital/cel2sql/v3/dialect/mysql"
-	"github.com/spandigital/cel2sql/v3/dialect/postgres"
-	"github.com/spandigital/cel2sql/v3/dialect/sqlite"
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect"
+	"github.com/spandigital/cel2sql/v4/dialect/mysql"
+	"github.com/spandigital/cel2sql/v4/dialect/postgres"
+	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
 )
 
 // The rows the checks below select from.

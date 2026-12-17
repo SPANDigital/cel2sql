@@ -6,8 +6,8 @@ import (
 	"cel.dev/cel-go/cel"
 	"github.com/stretchr/testify/require"
 
-	"github.com/spandigital/cel2sql/v3"
-	"github.com/spandigital/cel2sql/v3/pg"
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/pg"
 )
 
 // TestFieldNameValidation_Integration tests field name validation in actual CEL expression conversion

@@ -21,8 +21,8 @@ import (
 	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
 
-	"github.com/spandigital/cel2sql/v3/internal/celprovider"
-	"github.com/spandigital/cel2sql/v3/schema"
+	"github.com/spandigital/cel2sql/v4/internal/celprovider"
+	"github.com/spandigital/cel2sql/v4/schema"
 )
 
 // Sentinel errors for the opensearch package.

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/spandigital/cel2sql/v3/dialect"
+	"github.com/spandigital/cel2sql/v4/dialect"
 )
 
 // Sentinel errors for common error conditions.

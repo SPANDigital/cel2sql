@@ -3,8 +3,8 @@ package testutil_test
 import (
 	"testing"
 
-	"github.com/spandigital/cel2sql/v3/dialect"
-	"github.com/spandigital/cel2sql/v3/testutil"
+	"github.com/spandigital/cel2sql/v4/dialect"
+	"github.com/spandigital/cel2sql/v4/testutil"
 )
 
 func TestSparkSharedCases(t *testing.T) {

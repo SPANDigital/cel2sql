@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"cel.dev/cel-go/cel"
-	"github.com/spandigital/cel2sql/v3/pg"
+	"github.com/spandigital/cel2sql/v4/pg"
 	"github.com/stretchr/testify/require"
 )
 

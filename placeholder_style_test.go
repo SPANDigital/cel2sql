@@ -9,17 +9,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/spandigital/cel2sql/v3"
-	"github.com/spandigital/cel2sql/v3/dialect"
-	"github.com/spandigital/cel2sql/v3/dialect/bigquery"
-	"github.com/spandigital/cel2sql/v3/dialect/duckdb"
-	"github.com/spandigital/cel2sql/v3/dialect/mysql"
-	"github.com/spandigital/cel2sql/v3/dialect/opensearch"
-	"github.com/spandigital/cel2sql/v3/dialect/postgres"
-	"github.com/spandigital/cel2sql/v3/dialect/spark"
-	"github.com/spandigital/cel2sql/v3/dialect/sqlite"
-	"github.com/spandigital/cel2sql/v3/pg"
-	"github.com/spandigital/cel2sql/v3/schema"
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect"
+	"github.com/spandigital/cel2sql/v4/dialect/bigquery"
+	"github.com/spandigital/cel2sql/v4/dialect/duckdb"
+	"github.com/spandigital/cel2sql/v4/dialect/mysql"
+	"github.com/spandigital/cel2sql/v4/dialect/opensearch"
+	"github.com/spandigital/cel2sql/v4/dialect/postgres"
+	"github.com/spandigital/cel2sql/v4/dialect/spark"
+	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
+	"github.com/spandigital/cel2sql/v4/pg"
+	"github.com/spandigital/cel2sql/v4/schema"
 )
 
 func placeholderTestEnv(t *testing.T) *cel.Env {

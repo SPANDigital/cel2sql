@@ -1,8 +1,8 @@
 package testcases
 
 import (
-	"github.com/spandigital/cel2sql/v3/pg"
-	"github.com/spandigital/cel2sql/v3/schema"
+	"github.com/spandigital/cel2sql/v4/pg"
+	"github.com/spandigital/cel2sql/v4/schema"
 )
 
 // EnvDefault is the default environment setup name (basic types, no schema).

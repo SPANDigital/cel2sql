@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"cel.dev/cel-go/cel"
-	"github.com/spandigital/cel2sql/v3/pg"
+	"github.com/spandigital/cel2sql/v4/pg"
 )
 
 // TestMultiDimensionalArrays tests size() function with multi-dimensional arrays

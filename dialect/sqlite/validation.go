@@ -3,7 +3,7 @@ package sqlite
 import (
 	"regexp"
 
-	"github.com/spandigital/cel2sql/v3/dialect/internal/identsafe"
+	"github.com/spandigital/cel2sql/v4/dialect/internal/identsafe"
 )
 
 var (

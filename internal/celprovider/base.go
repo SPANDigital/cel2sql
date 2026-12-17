@@ -17,7 +17,7 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
 
-	"github.com/spandigital/cel2sql/v3/schema"
+	"github.com/spandigital/cel2sql/v4/schema"
 )
 
 // TypeMapper converts a dialect field schema to a CEL expression type.

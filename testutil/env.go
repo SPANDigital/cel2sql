@@ -5,17 +5,17 @@ import (
 
 	"cel.dev/cel-go/cel"
 
-	"github.com/spandigital/cel2sql/v3"
-	dialectpkg "github.com/spandigital/cel2sql/v3/dialect"
-	bigqueryDialect "github.com/spandigital/cel2sql/v3/dialect/bigquery"
-	duckdbDialect "github.com/spandigital/cel2sql/v3/dialect/duckdb"
-	mysqlDialect "github.com/spandigital/cel2sql/v3/dialect/mysql"
-	opensearchDialect "github.com/spandigital/cel2sql/v3/dialect/opensearch"
-	sparkDialect "github.com/spandigital/cel2sql/v3/dialect/spark"
-	sqliteDialect "github.com/spandigital/cel2sql/v3/dialect/sqlite"
-	"github.com/spandigital/cel2sql/v3/pg"
-	"github.com/spandigital/cel2sql/v3/sqltypes"
-	"github.com/spandigital/cel2sql/v3/testcases"
+	"github.com/spandigital/cel2sql/v4"
+	dialectpkg "github.com/spandigital/cel2sql/v4/dialect"
+	bigqueryDialect "github.com/spandigital/cel2sql/v4/dialect/bigquery"
+	duckdbDialect "github.com/spandigital/cel2sql/v4/dialect/duckdb"
+	mysqlDialect "github.com/spandigital/cel2sql/v4/dialect/mysql"
+	opensearchDialect "github.com/spandigital/cel2sql/v4/dialect/opensearch"
+	sparkDialect "github.com/spandigital/cel2sql/v4/dialect/spark"
+	sqliteDialect "github.com/spandigital/cel2sql/v4/dialect/sqlite"
+	"github.com/spandigital/cel2sql/v4/pg"
+	"github.com/spandigital/cel2sql/v4/sqltypes"
+	"github.com/spandigital/cel2sql/v4/testcases"
 )
 
 // EnvResult holds both the CEL environment and convert options needed for testing.

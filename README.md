@@ -20,7 +20,7 @@
 ### Installation
 
 ```bash
-go get github.com/spandigital/cel2sql/v3
+go get github.com/spandigital/cel2sql/v4
 ```
 
 ### Basic Example
@@ -31,8 +31,8 @@ package main
 import (
     "fmt"
     "cel.dev/cel-go/cel"
-    "github.com/spandigital/cel2sql/v3"
-    "github.com/spandigital/cel2sql/v3/pg"
+    "github.com/spandigital/cel2sql/v4"
+    "github.com/spandigital/cel2sql/v4/pg"
 )
 
 func main() {
@@ -98,7 +98,7 @@ cel2sql supports optional advanced features via functional options:
 import (
     "context"
     "log/slog"
-    "github.com/spandigital/cel2sql/v3"
+    "github.com/spandigital/cel2sql/v4"
 )
 
 // Basic conversion
@@ -140,13 +140,13 @@ cel2sql supports 7 SQL dialects. PostgreSQL is the default; select other dialect
 
 ```go
 import (
-    "github.com/spandigital/cel2sql/v3"
-    "github.com/spandigital/cel2sql/v3/dialect/mysql"
-    "github.com/spandigital/cel2sql/v3/dialect/sqlite"
-    "github.com/spandigital/cel2sql/v3/dialect/duckdb"
-    "github.com/spandigital/cel2sql/v3/dialect/bigquery"
-    "github.com/spandigital/cel2sql/v3/dialect/spark"
-    "github.com/spandigital/cel2sql/v3/dialect/opensearch"
+    "github.com/spandigital/cel2sql/v4"
+    "github.com/spandigital/cel2sql/v4/dialect/mysql"
+    "github.com/spandigital/cel2sql/v4/dialect/sqlite"
+    "github.com/spandigital/cel2sql/v4/dialect/duckdb"
+    "github.com/spandigital/cel2sql/v4/dialect/bigquery"
+    "github.com/spandigital/cel2sql/v4/dialect/spark"
+    "github.com/spandigital/cel2sql/v4/dialect/opensearch"
 )
 
 // PostgreSQL (default - no option needed)
@@ -238,13 +238,13 @@ can express and returns `ErrUnsupportedDialectFeature` for the rest:
 Each dialect has its own type provider for mapping database types to CEL types. All providers support both pre-defined schemas (`NewTypeProvider`) and dynamic schema loading (`LoadTableSchema`):
 
 ```go
-import "github.com/spandigital/cel2sql/v3/pg"       // PostgreSQL (pgxpool connection string)
-import "github.com/spandigital/cel2sql/v3/mysql"     // MySQL (*sql.DB)
-import "github.com/spandigital/cel2sql/v3/sqlite"    // SQLite (*sql.DB)
-import "github.com/spandigital/cel2sql/v3/duckdb"    // DuckDB (*sql.DB)
-import "github.com/spandigital/cel2sql/v3/bigquery"  // BigQuery (*bigquery.Client)
-import "github.com/spandigital/cel2sql/v3/spark"     // Spark SQL (*sql.DB; uses DESCRIBE TABLE)
-import "github.com/spandigital/cel2sql/v3/opensearch" // OpenSearch (*opensearchapi.Client; uses GET /<index>/_mapping)
+import "github.com/spandigital/cel2sql/v4/pg"       // PostgreSQL (pgxpool connection string)
+import "github.com/spandigital/cel2sql/v4/mysql"     // MySQL (*sql.DB)
+import "github.com/spandigital/cel2sql/v4/sqlite"    // SQLite (*sql.DB)
+import "github.com/spandigital/cel2sql/v4/duckdb"    // DuckDB (*sql.DB)
+import "github.com/spandigital/cel2sql/v4/bigquery"  // BigQuery (*bigquery.Client)
+import "github.com/spandigital/cel2sql/v4/spark"     // Spark SQL (*sql.DB; uses DESCRIBE TABLE)
+import "github.com/spandigital/cel2sql/v4/opensearch" // OpenSearch (*opensearchapi.Client; uses GET /<index>/_mapping)
 ```
 
 ## Query Analysis and Index Recommendations
@@ -574,7 +574,7 @@ Load table schemas directly from your database at runtime instead of defining th
 ### PostgreSQL
 
 ```go
-import "github.com/spandigital/cel2sql/v3/pg"
+import "github.com/spandigital/cel2sql/v4/pg"
 
 // PostgreSQL accepts a connection string and manages its own connection pool
 provider, _ := pg.NewTypeProviderWithConnection(ctx, "postgres://user:pass@localhost/db")
@@ -594,7 +594,7 @@ env, _ := cel.NewEnv(
 import (
     "database/sql"
     _ "github.com/go-sql-driver/mysql"
-    "github.com/spandigital/cel2sql/v3/mysql"
+    "github.com/spandigital/cel2sql/v4/mysql"
 )
 
 // MySQL accepts a *sql.DB — you own the connection
@@ -619,7 +619,7 @@ sql, _ := cel2sql.Convert(ast, cel2sql.WithDialect(mysqlDialect.New()),
 import (
     "database/sql"
     _ "modernc.org/sqlite"
-    "github.com/spandigital/cel2sql/v3/sqlite"
+    "github.com/spandigital/cel2sql/v4/sqlite"
 )
 
 db, _ := sql.Open("sqlite", "mydb.sqlite")
@@ -642,7 +642,7 @@ sql, _ := cel2sql.Convert(ast, cel2sql.WithDialect(sqliteDialect.New()),
 ```go
 import (
     "database/sql"
-    "github.com/spandigital/cel2sql/v3/duckdb"
+    "github.com/spandigital/cel2sql/v4/duckdb"
 )
 
 // DuckDB accepts *sql.DB — works with any DuckDB driver (requires CGO)
@@ -666,7 +666,7 @@ sql, _ := cel2sql.Convert(ast, cel2sql.WithDialect(duckdbDialect.New()),
 ```go
 import (
     "cloud.google.com/go/bigquery"
-    bqprovider "github.com/spandigital/cel2sql/v3/bigquery"
+    bqprovider "github.com/spandigital/cel2sql/v4/bigquery"
 )
 
 // BigQuery uses the BigQuery client API (not database/sql)

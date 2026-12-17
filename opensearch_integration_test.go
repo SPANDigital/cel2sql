@@ -20,9 +20,9 @@ import (
 	"github.com/stretchr/testify/require"
 	tcopensearch "github.com/testcontainers/testcontainers-go/modules/opensearch"
 
-	"github.com/spandigital/cel2sql/v3"
-	opensearchDialect "github.com/spandigital/cel2sql/v3/dialect/opensearch"
-	osprovider "github.com/spandigital/cel2sql/v3/opensearch"
+	"github.com/spandigital/cel2sql/v4"
+	opensearchDialect "github.com/spandigital/cel2sql/v4/dialect/opensearch"
+	osprovider "github.com/spandigital/cel2sql/v4/opensearch"
 )
 
 const opensearchImage = "opensearchproject/opensearch:3.5.0"
