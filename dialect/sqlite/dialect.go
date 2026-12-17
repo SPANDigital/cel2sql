@@ -125,16 +125,26 @@ func (d *Dialect) WriteBoolToInt(w *strings.Builder, writeExpr func() error) err
 	return nil
 }
 
-// WriteBoolToString writes CASE WHEN expr THEN 'true' ELSE 'false' END for SQLite.
+// WriteBoolToString writes a CASE expression for SQLite.
 //
 // SQLite has no boolean type: TRUE is the integer 1, and CAST(TRUE AS TEXT) is
-// '1', where CEL's string(true) is "true".
-func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr func() error) error {
+// '1', where CEL's string(true) is "true". The CASE has a branch for true and
+// one for false, so a NULL expression gives NULL and not 'false'. A literal
+// cannot be NULL and gets the shorter form with ELSE.
+func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr, writeNot func() error) error {
 	w.WriteString("CASE WHEN ")
 	if err := writeExpr(); err != nil {
 		return err
 	}
-	w.WriteString(" THEN 'true' ELSE 'false' END")
+	if writeNot == nil {
+		w.WriteString(" THEN 'true' ELSE 'false' END")
+		return nil
+	}
+	w.WriteString(" THEN 'true' WHEN ")
+	if err := writeNot(); err != nil {
+		return err
+	}
+	w.WriteString(" THEN 'false' END")
 	return nil
 }
 
@@ -337,6 +347,16 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	// conversion would return the UTC value as if it were the answer.
 	if writeTZ != nil {
 		return fmt.Errorf("%w: time zone conversion in date extraction", dialect.ErrUnsupportedFeature)
+	}
+	if part == "MILLISECONDS" {
+		// %f is the seconds with the fraction, "SS.SSS". The milliseconds
+		// within the second are the three digits after the point.
+		w.WriteString("CAST(substr(strftime('%f', ")
+		if err := writeExpr(); err != nil {
+			return err
+		}
+		w.WriteString("), 4) AS INTEGER)")
+		return nil
 	}
 	format := sqliteExtractFormat(part)
 	w.WriteString("CAST(strftime('")

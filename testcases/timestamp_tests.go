@@ -52,7 +52,7 @@ func TimestampTests() []ConvertTestCase {
 			CELExpr:  `created_at.getSeconds()`,
 			Category: CategoryTimestamp,
 			WantSQL: map[dialect.Name]string{
-				dialect.PostgreSQL: "EXTRACT(SECOND FROM created_at)",
+				dialect.PostgreSQL: "FLOOR(EXTRACT(SECOND FROM created_at))",
 				dialect.MySQL:      "EXTRACT(SECOND FROM created_at)",
 				dialect.SQLite:     "CAST(strftime('%S', created_at) AS INTEGER)",
 				dialect.DuckDB:     "EXTRACT(SECOND FROM created_at)",

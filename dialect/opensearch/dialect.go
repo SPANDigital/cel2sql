@@ -209,7 +209,7 @@ func (d *Dialect) WriteBoolToInt(w *strings.Builder, writeExpr func() error) err
 }
 
 // WriteBoolToString writes CAST(expr AS <string type>) for OpenSearch, which gives 'true' or 'false'.
-func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr func() error) error {
+func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr, _ func() error) error {
 	w.WriteString("CAST(")
 	if err := writeExpr(); err != nil {
 		return err
@@ -386,7 +386,7 @@ func (d *Dialect) WriteInterval(w *strings.Builder, writeValue func() error, uni
 // WriteExtract writes a date-part extraction.
 //
 // DOW: OpenSearch's DAYOFWEEK is MySQL's (1=Sunday … 7=Saturday) and CEL's
-// getDayOfWeek is ISO (0=Monday … 6=Sunday), so (DAYOFWEEK(x) + 5) % 7.
+// getDayOfWeek is 0=Sunday … 6=Saturday, so DAYOFWEEK(x) - 1.
 // DOY and MILLISECONDS have no EXTRACT part and use functions instead.
 // Time zone conversion is rejected: the grammar has no AT TIME ZONE.
 func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func() error, writeTZ func() error) error {
@@ -396,11 +396,11 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 
 	switch part {
 	case "DOW":
-		w.WriteString("(DAYOFWEEK(")
+		w.WriteString("DAYOFWEEK(")
 		if err := writeExpr(); err != nil {
 			return err
 		}
-		w.WriteString(") + 5) % 7")
+		w.WriteString(") - 1")
 		return nil
 	case "DOY":
 		w.WriteString("DAYOFYEAR(")

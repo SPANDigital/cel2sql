@@ -62,7 +62,7 @@ func TestWriteExtract(t *testing.T) {
 		part string
 		want string
 	}{
-		{"DOW", "(DAYOFWEEK(ts) + 5) % 7"},
+		{"DOW", "DAYOFWEEK(ts) - 1"},
 		{"DOY", "DAYOFYEAR(ts)"},
 		{"MILLISECONDS", "FLOOR(MICROSECOND(ts) / 1000)"},
 		{"YEAR", "EXTRACT(YEAR FROM ts)"},

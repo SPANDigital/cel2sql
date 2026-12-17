@@ -148,16 +148,26 @@ func (d *Dialect) WriteBoolToInt(w *strings.Builder, writeExpr func() error) err
 	return nil
 }
 
-// WriteBoolToString writes CASE WHEN expr THEN 'true' ELSE 'false' END for MySQL.
+// WriteBoolToString writes a CASE expression for MySQL.
 //
 // MySQL has no boolean type: TRUE is the integer 1, and CAST(TRUE AS CHAR) is
-// '1', where CEL's string(true) is "true".
-func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr func() error) error {
+// '1', where CEL's string(true) is "true". The CASE has a branch for true and
+// one for false, so a NULL expression gives NULL and not 'false'. A literal
+// cannot be NULL and gets the shorter form with ELSE.
+func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr, writeNot func() error) error {
 	w.WriteString("CASE WHEN ")
 	if err := writeExpr(); err != nil {
 		return err
 	}
-	w.WriteString(" THEN 'true' ELSE 'false' END")
+	if writeNot == nil {
+		w.WriteString(" THEN 'true' ELSE 'false' END")
+		return nil
+	}
+	w.WriteString(" THEN 'true' WHEN ")
+	if err := writeNot(); err != nil {
+		return err
+	}
+	w.WriteString(" THEN 'false' END")
 	return nil
 }
 
@@ -361,7 +371,7 @@ func (d *Dialect) WriteInterval(w *strings.Builder, writeValue func() error, uni
 	return nil
 }
 
-// WriteExtract writes a MySQL EXTRACT expression with DOW conversion.
+// WriteExtract writes a MySQL date-part extraction.
 //
 // MySQL has no AT TIME ZONE. With a time zone, the timestamp is converted with
 // CONVERT_TZ(expr, '+00:00', tz) first: a DATETIME carries no zone and is taken
@@ -385,15 +395,32 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 		}
 	}
 
-	if part == "DOW" {
+	switch part {
+	case "DOW":
 		// MySQL DAYOFWEEK: 1=Sunday, 2=Monday, ..., 7=Saturday
-		// CEL getDayOfWeek: 0=Monday, 1=Tuesday, ..., 6=Sunday (ISO 8601)
-		// Convert: (DAYOFWEEK(x) + 5) % 7
-		w.WriteString("(DAYOFWEEK(")
+		// CEL getDayOfWeek: 0=Sunday, 1=Monday, ..., 6=Saturday
+		w.WriteString("DAYOFWEEK(")
 		if err := writeLocal(); err != nil {
 			return err
 		}
-		w.WriteString(") + 5) % 7")
+		w.WriteString(") - 1")
+		return nil
+	case "DOY":
+		// EXTRACT has no day-of-year unit on MySQL.
+		w.WriteString("DAYOFYEAR(")
+		if err := writeLocal(); err != nil {
+			return err
+		}
+		w.WriteString(")")
+		return nil
+	case "MILLISECONDS":
+		// EXTRACT has no millisecond unit on MySQL. MICROSECOND is the
+		// fraction of the second, and DIV drops what is below a millisecond.
+		w.WriteString("EXTRACT(MICROSECOND FROM ")
+		if err := writeLocal(); err != nil {
+			return err
+		}
+		w.WriteString(") DIV 1000")
 		return nil
 	}
 

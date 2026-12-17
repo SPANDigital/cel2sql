@@ -108,22 +108,31 @@ func TestIntFromBool(t *testing.T) {
 }
 
 // MySQL and SQLite have no boolean type: TRUE is the integer 1 and casts to
-// the string '1', where CEL's string(true) is "true".
+// the string '1', where CEL's string(true) is "true". The CASE they use has a
+// branch for false as well as for true, so that NULL stays NULL.
 func TestStringFromBool(t *testing.T) {
 	runByDialect(t, map[string]wantByDialect{
 		`string(adult) == "true"`: {
 			postgres: "CAST(adult AS TEXT) = 'true'",
-			mysql:    "CASE WHEN adult THEN 'true' ELSE 'false' END = 'true'",
-			sqlite:   "CASE WHEN adult THEN 'true' ELSE 'false' END = 'true'",
+			mysql:    "CASE WHEN adult THEN 'true' WHEN NOT adult THEN 'false' END = 'true'",
+			sqlite:   "CASE WHEN adult THEN 'true' WHEN NOT adult THEN 'false' END = 'true'",
 			duckdb:   "CAST(adult AS VARCHAR) = 'true'", bigquery: "CAST(adult AS STRING) = 'true'",
 			spark: "CAST(adult AS STRING) = 'true'", opensearch: "CAST(adult AS STRING) = 'true'",
 		},
 		`string(age > 18 || !adult) == "false"`: {
 			postgres: "CAST(age > 18 OR NOT adult AS TEXT) = 'false'",
-			mysql:    "CASE WHEN age > 18 OR NOT adult THEN 'true' ELSE 'false' END = 'false'",
-			sqlite:   "CASE WHEN age > 18 OR NOT adult THEN 'true' ELSE 'false' END = 'false'",
+			mysql:    "CASE WHEN age > 18 OR NOT adult THEN 'true' WHEN NOT (age > 18 OR NOT adult) THEN 'false' END = 'false'",
+			sqlite:   "CASE WHEN age > 18 OR NOT adult THEN 'true' WHEN NOT (age > 18 OR NOT adult) THEN 'false' END = 'false'",
 			duckdb:   "CAST(age > 18 OR NOT adult AS VARCHAR) = 'false'", bigquery: "CAST(age > 18 OR NOT adult AS STRING) = 'false'",
 			spark: "CAST(age > 18 OR NOT adult AS STRING) = 'false'", opensearch: "CAST(age > 18 OR NOT adult = true AS STRING) = 'false'",
+		},
+		// A literal cannot be NULL, so it keeps the shorter form.
+		`string(false) == "false"`: {
+			postgres: "CAST(FALSE AS TEXT) = 'false'",
+			mysql:    "CASE WHEN FALSE THEN 'true' ELSE 'false' END = 'false'",
+			sqlite:   "CASE WHEN FALSE THEN 'true' ELSE 'false' END = 'false'",
+			duckdb:   "CAST(FALSE AS VARCHAR) = 'false'", bigquery: "CAST(FALSE AS STRING) = 'false'",
+			spark: "CAST(FALSE AS STRING) = 'false'", opensearch: "CAST(FALSE AS STRING) = 'false'",
 		},
 		// A source that is not a boolean is still a plain cast.
 		`string(age) == "1"`: {
@@ -183,12 +192,12 @@ var timezoneAccessors = []struct {
 	{"getMonth", "EXTRACT(MONTH FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1"},
 	{"getDate", "EXTRACT(DAY FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))"},
 	{"getDayOfMonth", "EXTRACT(DAY FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1"},
-	{"getDayOfWeek", "(DAYOFWEEK(CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) + 5) % 7"},
-	{"getDayOfYear", "EXTRACT(DOY FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1"},
+	{"getDayOfWeek", "DAYOFWEEK(CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1"},
+	{"getDayOfYear", "DAYOFYEAR(CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1"},
 	{"getHours", "EXTRACT(HOUR FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))"},
 	{"getMinutes", "EXTRACT(MINUTE FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))"},
 	{"getSeconds", "EXTRACT(SECOND FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))"},
-	{"getMilliseconds", "EXTRACT(MILLISECONDS FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))"},
+	{"getMilliseconds", "EXTRACT(MICROSECOND FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) DIV 1000"},
 }
 
 // MySQL has no AT TIME ZONE and converts with CONVERT_TZ. SQLite has no time

@@ -160,7 +160,7 @@ func (d *Dialect) WriteBoolToInt(w *strings.Builder, writeExpr func() error) err
 }
 
 // WriteBoolToString writes CAST(expr AS <string type>) for Spark, which gives 'true' or 'false'.
-func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr func() error) error {
+func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr, _ func() error) error {
 	w.WriteString("CAST(")
 	if err := writeExpr(); err != nil {
 		return err
@@ -376,6 +376,12 @@ func (d *Dialect) WriteInterval(w *strings.Builder, writeValue func() error, uni
 // WriteExtract writes a Spark EXTRACT expression.
 // Spark dayofweek() returns 1=Sunday..7=Saturday; CEL convention is 0=Sunday..6=Saturday.
 func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func() error, writeTZ func() error) error {
+	// Spark's EXTRACT has no millisecond field: the documented fields end at
+	// SECOND. Until a form has been run on Spark, the accessor is rejected
+	// rather than written as SQL that Spark does not accept.
+	if part == "MILLISECONDS" {
+		return fmt.Errorf("%w: getMilliseconds", dialect.ErrUnsupportedFeature)
+	}
 	isDOW := part == "DOW"
 	if isDOW {
 		w.WriteString("(dayofweek(")

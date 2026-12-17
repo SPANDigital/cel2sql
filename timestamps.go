@@ -196,3 +196,79 @@ func (con *converter) callTimestampFromString(_ *exprpb.Expr, args []*exprpb.Exp
 
 	return fmt.Errorf("%w: timestamp function expects 1 or 2 arguments, got %d", ErrInvalidArguments, len(args))
 }
+
+// isTimestampAccessor reports whether expr is a call to one of the timestamp
+// accessors, such as getMonth() or getDayOfWeek().
+func isTimestampAccessor(expr *exprpb.Expr) bool {
+	call := expr.GetCallExpr()
+	if call == nil {
+		return false
+	}
+	switch call.GetFunction() {
+	case overloads.TimeGetFullYear, overloads.TimeGetMonth, overloads.TimeGetDate,
+		overloads.TimeGetHours, overloads.TimeGetMinutes, overloads.TimeGetSeconds,
+		overloads.TimeGetMilliseconds, overloads.TimeGetDayOfYear,
+		overloads.TimeGetDayOfMonth, overloads.TimeGetDayOfWeek:
+		return true
+	}
+	return false
+}
+
+// isArithmeticOperator reports whether fun is an arithmetic operator.
+func isArithmeticOperator(fun string) bool {
+	switch fun {
+	case operators.Add, operators.Subtract, operators.Multiply, operators.Divide,
+		operators.Modulo, operators.Negate:
+		return true
+	}
+	return false
+}
+
+// visitAccessorOperand writes a timestamp accessor that is an operand of an
+// arithmetic operator.
+//
+// An accessor is not always one SQL term: getMonth() is EXTRACT(MONTH FROM x) - 1,
+// and getMilliseconds() ends in % 1000 on some dialects. Written bare beside
+// another operator, 2 * EXTRACT(MONTH FROM x) - 1 would mean something else,
+// so anything that is not a single term is put in parentheses.
+func (con *converter) visitAccessorOperand(expr *exprpb.Expr) error {
+	before := con.str.String()
+	con.str.Reset()
+	err := con.visit(expr)
+	written := con.str.String()
+	con.str.Reset()
+	con.str.WriteString(before)
+	if err != nil {
+		return err
+	}
+	if isSingleSQLTerm(written) {
+		con.str.WriteString(written)
+		return nil
+	}
+	con.str.WriteString("(")
+	con.str.WriteString(written)
+	con.str.WriteString(")")
+	return nil
+}
+
+// isSingleSQLTerm reports whether sql is one term, such as a function call or
+// a parenthesized expression: it has no white space outside parentheses and
+// quoted strings.
+func isSingleSQLTerm(sql string) bool {
+	depth := 0
+	quoted := false
+	for _, r := range sql {
+		switch {
+		case r == '\'':
+			quoted = !quoted
+		case quoted:
+		case r == '(':
+			depth++
+		case r == ')':
+			depth--
+		case r == ' ' && depth == 0:
+			return false
+		}
+	}
+	return true
+}
