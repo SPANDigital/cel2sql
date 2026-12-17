@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [3.11.2] - 2026-12-17
+### Changed
+- **Dependencies updated**, including `cel.dev/cel-go` 0.32.0 to 0.33.4, `github.com/jackc/pgx/v5` to 5.13.0, `github.com/go-sql-driver/mysql` to 1.11.0 and `modernc.org/sqlite` to 1.61.1.
+- **Stricter type checking from cel-go 0.33**: inside a comprehension (`all`, `exists`, `filter`, `map`), the iteration variable is now typed precisely. An expression that compares a double field with an integer literal, such as `employees.all(e, e.salary > 80000)`, no longer compiles. Write the literal as a double: `80000.0`. This is CEL's own type check and happens before cel2sql is called.
+
+### Fixed
+- **Documentation**: examples under `docs/` and `examples/` used the reserved word `user` as a variable and did not run; they now use `usr`. Output shown for bare booleans no longer includes `IS TRUE`, which is emitted only for `== true`. The getting started guide compared a double column with an integer literal.
+- **CI**: the benchmark job no longer fails on pull requests when it cannot post its alert comment.
+
 ## [3.11.1] - 2026-12-15
 ### Security
 - **Backslashes in inline string literals** (MySQL, BigQuery, Spark, OpenSearch SQL): `Convert` escaped quotes but not backslashes. On databases where a backslash is an escape character inside a quoted string, a value ending in `\'` closed the literal early and the rest of the value was read as SQL. String literals, `LIKE` patterns, regular expression patterns and JSON key names are now escaped by each dialect's own rules. `ConvertParameterized` was not affected for bound values; PostgreSQL, SQLite and DuckDB were not affected with default settings. MySQL servers running with `NO_BACKSLASH_ESCAPES`, and Spark sessions with `spark.sql.parser.escapedStringLiterals=true`, are not supported by inline `Convert`; use `ConvertParameterized` there.
