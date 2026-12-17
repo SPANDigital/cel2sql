@@ -176,11 +176,12 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 | Feature | PostgreSQL | MySQL | SQLite | DuckDB | BigQuery | Spark | OpenSearch |
 |---------|-----------|-------|--------|--------|----------|-------|------------|
 | String concat | `\|\|` | `CONCAT()` | `\|\|` | `\|\|` | `\|\|` | `concat()` | `CONCAT()` |
-| Regex | `~ / ~*` | `REGEXP` | unsupported | `~ / ~*` | `REGEXP_CONTAINS()` | `RLIKE` | `(x REGEXP) = 1` |
-| JSON access | `->>'f'` | `->>'$.f'` | `json_extract()` | `->>'f'` | `JSON_VALUE()` | `get_json_object()` | dot path `a.b.f` |
+| Regex | `~ / ~*` | `REGEXP` | unsupported | `regexp_matches()` | `REGEXP_CONTAINS()` | `RLIKE` | `(x REGEXP) = 1` |
+| JSON access | `->>'f'` | `->>'$.f'`, nested `->>'$.a.f'` | `json_extract()` | `->>'f'`, nested `(x->'a'->>'f')` | `JSON_VALUE()` | `get_json_object()` | dot path `a.b.f` |
+| List membership | `= ANY(...)` | `JSON_OVERLAPS(JSON_ARRAY(x), ...)` | `IN (SELECT value FROM json_each(...))` | `= ANY(...)` | `IN UNNEST(...)` | `array_contains()` | `IN (...)` |
 | Arrays | `ARRAY[...]` | JSON arrays | JSON arrays | `[...]` | `[...]` | `array(...)` | `IN (...)` lists only |
-| Array index | 1-indexed | n/a | n/a | 1-indexed | 0-indexed (`OFFSET`) | 0-indexed | n/a |
-| UNNEST | `UNNEST(x)` | `JSON_TABLE(...)` | `json_each(x)` | `UNNEST(x)` | `UNNEST(x)` | `EXPLODE(x)` | nested `EXISTS (SELECT * FROM p.x AS v …)` |
+| Array index | 1-indexed; a literal is parenthesized, `(ARRAY[...])[1]` | n/a | n/a | 1-indexed | 0-indexed (`OFFSET`) | 0-indexed | n/a |
+| UNNEST | `UNNEST(x)` | `JSON_TABLE(...)` | `json_each(x)` | `UNNEST(x) AS _t(v)` | `UNNEST(x)` | `EXPLODE(x)` | nested `EXISTS (SELECT * FROM p.x AS v …)` |
 | Param placeholder&nbsp;[^ph] | `$1, $2` | `?, ?` | `?, ?` | `$1, $2` | `@p1, @p2` | `?, ?` | `?, ?` |
 | Timestamp cast | `TIMESTAMP WITH TIME ZONE` | `DATETIME` | `datetime()` | `TIMESTAMPTZ` | `TIMESTAMP` | `TIMESTAMP` | `TIMESTAMP` |
 | Contains | `POSITION()` | `LOCATE()` | `INSTR()` | `CONTAINS()` | `STRPOS()` | `LOCATE()` | `LOCATE()` |

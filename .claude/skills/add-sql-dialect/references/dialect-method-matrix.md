@@ -30,9 +30,9 @@ When implementing a new dialect, scan each row to find which existing dialect's 
 | Method | PostgreSQL | DuckDB | MySQL | SQLite | BigQuery | Spark | OpenSearch |
 |---|---|---|---|---|---|---|---|
 | `WriteStringConcat` | `lhs \|\| rhs` | `lhs \|\| rhs` | `CONCAT(lhs, rhs)` | `lhs \|\| rhs` | `lhs \|\| rhs` | `concat(lhs, rhs)` | `CONCAT(lhs, rhs)` |
-| `WriteRegexMatch` | `t ~ 'p'` / `~* 'p'` | `t ~ 'p'` / `~* 'p'` | `t REGEXP 'p'` | unsupported | `REGEXP_CONTAINS(t, 'p')` | `t RLIKE 'p'` | `(t REGEXP 'p') = 1` |
+| `WriteRegexMatch` | `t ~ 'p'` / `~* 'p'` | `regexp_matches(t, 'p')` / `regexp_matches(t, 'p', 'i')` | `t REGEXP 'p'` | unsupported | `REGEXP_CONTAINS(t, 'p')` | `t RLIKE 'p'` | `(t REGEXP 'p') = 1` |
 | `WriteLikeEscape` | `ESCAPE E'\\\\'` | `ESCAPE '\\\\'` | `ESCAPE '\\\\'` | `ESCAPE '\\'` | (no-op; default backslash) | `ESCAPE '\\\\'` | (no-op; no ESCAPE in grammar) |
-| `WriteArrayMembership` | `e = ANY(a)` | `e = ANY(a)` | `JSON_CONTAINS(a, CAST(e AS JSON))` | `e IN (SELECT value FROM json_each(a))` | `e IN UNNEST(a)` | `array_contains(a, e)` | `e IN (v1, v2, …)` — literal lists only, else unsupported |
+| `WriteArrayMembership` | `e = ANY(a)` | `e = ANY(a)` | `JSON_OVERLAPS(JSON_ARRAY(e), a)` | `e IN (SELECT value FROM json_each(a))` | `e IN UNNEST(a)` | `array_contains(a, e)` | `e IN (v1, v2, …)` — literal lists only, else unsupported |
 
 ## Type casting
 
@@ -54,7 +54,7 @@ When implementing a new dialect, scan each row to find which existing dialect's 
 | `WriteArrayLiteralClose` | `]` | `]` | `]` | `)` | n/a |
 | `WriteArrayLength` | `COALESCE(ARRAY_LENGTH(e, dim), 0)` | `COALESCE(array_length(e), 0)` | `ARRAY_LENGTH(e)` | `COALESCE(size(e), 0)` (errors on dim>1) | varies |
 | `WriteListIndex` | `a[i + 1]` | `a[i + 1]` | `a[OFFSET(i)]` | `a[i]` | varies |
-| `WriteListIndexConst` | `a[i+1]` | `a[i+1]` | `a[OFFSET(i)]` | `a[i]` | varies |
+| `WriteListIndexConst` | `a[i+1]`; `(lit)[i+1]` for a literal or call | `a[i+1]` | `a[OFFSET(i)]` | `a[i]` | varies |
 | `WriteEmptyTypedArray` | `ARRAY[]::T[]` | `[]::T[]` | `ARRAY<T>[]` | `CAST(array() AS ARRAY<T>)` | `JSON_ARRAY()` (MySQL); `json_array()` (SQLite) |
 
 ## JSON
@@ -65,13 +65,13 @@ When implementing a new dialect, scan each row to find which existing dialect's 
 | `WriteJSONFieldAccess` (intermediate) | `b->'f'` | `b->'f'` | `b->'$.f'` | `json_extract(b, '$.f')` | `JSON_QUERY(b, '$.f')` | `get_json_object(b, '$.f')` |
 | `WriteJSONExistence` | `b ? 'f'` | `json_exists(b, '$.f')` | `JSON_CONTAINS_PATH(b, 'one', '$.f')` | `json_type(b, '$.f') IS NOT NULL` | `JSON_VALUE(b, '$.f') IS NOT NULL` | `get_json_object(b, '$.f') IS NOT NULL` |
 | `WriteJSONArrayElements` | `jsonb_array_elements(e)` (must be set-returning!) | `json_each(e)` | varies | `json_each(e)` | `UNNEST(JSON_QUERY_ARRAY(e))` | `EXPLODE(from_json(e, 'ARRAY<STRING>'))` |
-| `WriteJSONArrayMembership` (RHS of `lhs = `) | `ANY(ARRAY(SELECT jsonb_func(e)))` | `(SELECT value FROM json_each(e))` | `JSON_CONTAINS(e, CAST(? AS JSON))` | `(SELECT value FROM json_each(e))` | `UNNEST(JSON_VALUE_ARRAY(e))` | `(SELECT col FROM (SELECT EXPLODE(from_json(e, 'ARRAY<STRING>')) AS col) t)` |
+| `WriteJSONArrayMembership` (RHS of `lhs = `) | `ANY(ARRAY(SELECT jsonb_func(e)))` | `EXISTS (SELECT 1 FROM json_each(e) WHERE json_extract_string(value, '$') = elem)` | `JSON_OVERLAPS(JSON_ARRAY(elem), e)` | `(SELECT value FROM json_each(e))` | `UNNEST(JSON_VALUE_ARRAY(e))` | `(SELECT col FROM (SELECT EXPLODE(from_json(e, 'ARRAY<STRING>')) AS col) t)` |
 
 ## Timestamps
 
 | Method | PostgreSQL | DuckDB | MySQL | SQLite | BigQuery | Spark |
 |---|---|---|---|---|---|---|
-| `WriteDuration` | `INTERVAL N UNIT` | `INTERVAL N UNIT` | `INTERVAL N UNIT` | `'+N units'` | `INTERVAL N UNIT` | `INTERVAL N UNIT` |
+| `WriteDuration` | `INTERVAL N UNIT` | `INTERVAL N UNIT`; negative `INTERVAL (-N) UNIT` | `INTERVAL N UNIT` | `'+N units'` | `INTERVAL N UNIT` | `INTERVAL N UNIT` |
 | `WriteTimestampArithmetic` | `ts +/- iv` | `ts +/- iv` | `ts +/- iv` | `datetime(ts, '...')` | `TIMESTAMP_ADD/SUB(ts, iv)` | `ts +/- iv` |
 | `WriteExtract` (DOW) | `EXTRACT(DOW FROM e)` | `EXTRACT(DOW FROM e)` | `DAYOFWEEK(e) - 1` | `strftime('%w', e)` | `(EXTRACT(DAYOFWEEK FROM e) - 1)` | `(dayofweek(e) - 1)` | OpenSearch: `DAYOFWEEK(e) - 1` |
 
@@ -111,3 +111,16 @@ DOW convention: CEL wants `Sunday=0..Saturday=6`. PostgreSQL, DuckDB and SQLite 
 `SupportsSubqueryExpressions` gates `filter`, `map`, `exists_one` and `transformList`: those are written as value-position subqueries (`ARRAY(SELECT …)`, `(SELECT COUNT(*) …) = 1`), which OpenSearch cannot run. `WriteArraySubqueryOpen`/`WriteStructOpen` return nothing, so this capability is the only way a dialect can refuse them.
 
 OpenSearch JSON/comprehension forms: `WriteJSONFieldAccess` → `b.f` (dot path), `WriteJSONExistence` → `b.f IS NOT NULL`, `WriteUnnest`/`WriteJSONArrayElements` → bare source, `WriteComprehensionExists` → `EXISTS (SELECT * FROM <body>)`, `WriteComprehensionNotExists` → unsupported (the nested handler rejects NOT in the subquery, which `all()` always needs); array length, list index, split/join and multi-value membership are unsupported.
+
+## Optional interfaces
+
+A dialect implements these only when its SQL differs from what the converter writes without them. They are optional so that `dialect.Dialect` does not change.
+
+| Interface | Implemented by | What it changes |
+|---|---|---|
+| `BytesLengthWriter` | DuckDB | `size()` of bytes: `octet_length(e)` instead of `LENGTH(e)` |
+| `TypedBytesLiteralWriter` | PostgreSQL, DuckDB | a bytes literal that nothing else types: `'\x…'::bytea`, `'\xHH…'::BLOB` |
+| `TypedBytesParamWriter` | PostgreSQL | the same for a bound parameter: `$1::bytea` |
+| `ListIndexOperandParenthesizer` | PostgreSQL | a subscripted list that is not a variable or field is parenthesized: `(ARRAY[1, 2])[1]` |
+| `UnnestAliasWriter` | DuckDB | the alias after a comprehension's `UNNEST`: `AS _t(x)` (before DuckDB 2.0 `AS x` binds a struct) |
+| `JSONPathAccessWriter` | MySQL, DuckDB | nested JSON access in one call: `b->>'$.a.f'` (MySQL); `(b->'a'->>'f')` (DuckDB) |

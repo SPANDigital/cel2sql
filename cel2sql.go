@@ -2131,18 +2131,36 @@ func (con *converter) visitCallListIndex(expr *exprpb.Expr) error {
 			return fmt.Errorf("%w: negative array index %d is not supported", ErrInvalidArguments, idx)
 		}
 		return con.dialect.WriteListIndexConst(&con.str, func() error {
-			nested := isBinaryOrTernaryOperator(l)
-			return con.visitMaybeNested(l, nested)
+			return con.visitMaybeNested(l, con.listIndexOperandNeedsParens(l))
 		}, idx)
 	}
 
 	// Dynamic index
 	return con.dialect.WriteListIndex(&con.str, func() error {
-		nested := isBinaryOrTernaryOperator(l)
-		return con.visitMaybeNested(l, nested)
+		return con.visitMaybeNested(l, con.listIndexOperandNeedsParens(l))
 	}, func() error {
 		return con.visit(index)
 	})
+}
+
+// listIndexOperandNeedsParens reports whether the list being indexed is written
+// in parentheses. An operator expression always is. On a dialect that
+// implements dialect.ListIndexOperandParenthesizer, anything other than a
+// variable or a field is too, such as a list literal or a function call:
+// PostgreSQL rejects ARRAY[1, 2, 3][1] and accepts (ARRAY[1, 2, 3])[1].
+func (con *converter) listIndexOperandNeedsParens(l *exprpb.Expr) bool {
+	if isBinaryOrTernaryOperator(l) {
+		return true
+	}
+	p, ok := con.dialect.(dialect.ListIndexOperandParenthesizer)
+	if !ok || !p.ParenthesizeListIndexOperand() {
+		return false
+	}
+	switch l.GetExprKind().(type) {
+	case *exprpb.Expr_IdentExpr, *exprpb.Expr_SelectExpr:
+		return false
+	}
+	return true
 }
 
 func (con *converter) visitCallUnary(expr *exprpb.Expr) error {
@@ -2228,11 +2246,9 @@ func (con *converter) visitAllComprehension(expr *exprpb.Expr, info *Comprehensi
 	iterRange := comprehension.GetIterRange()
 
 	return con.dialect.WriteComprehensionNotExists(&con.str, func() error {
-		if err := con.writeComprehensionSource(iterRange); err != nil {
+		if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
 			return wrapConversionError(err, "visiting iter range in ALL comprehension")
 		}
-		con.str.WriteString(" AS ")
-		con.str.WriteString(info.IterVar)
 
 		if info.Predicate != nil {
 			con.str.WriteString(" WHERE NOT (")
@@ -2263,11 +2279,9 @@ func (con *converter) visitExistsComprehension(expr *exprpb.Expr, info *Comprehe
 	iterRange := comprehension.GetIterRange()
 
 	return con.dialect.WriteComprehensionExists(&con.str, func() error {
-		if err := con.writeComprehensionSource(iterRange); err != nil {
+		if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
 			return wrapConversionError(err, "visiting iter range in EXISTS comprehension")
 		}
-		con.str.WriteString(" AS ")
-		con.str.WriteString(info.IterVar)
 
 		if info.Predicate != nil {
 			con.str.WriteString(" WHERE ")
@@ -2300,11 +2314,9 @@ func (con *converter) visitExistsOneComprehension(expr *exprpb.Expr, info *Compr
 	iterRange := comprehension.GetIterRange()
 
 	con.str.WriteString("(SELECT COUNT(*) FROM ")
-	if err := con.writeComprehensionSource(iterRange); err != nil {
+	if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
 		return wrapConversionError(err, "visiting iter range in EXISTS_ONE comprehension")
 	}
-	con.str.WriteString(" AS ")
-	con.str.WriteString(info.IterVar)
 
 	if info.Predicate != nil {
 		con.str.WriteString(" WHERE ")
@@ -2347,11 +2359,9 @@ func (con *converter) visitMapComprehension(expr *exprpb.Expr, info *Comprehensi
 	}
 	con.dialect.WriteArraySubqueryExprClose(&con.str)
 	con.str.WriteString(" FROM ")
-	if err := con.writeComprehensionSource(iterRange); err != nil {
+	if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
 		return wrapConversionError(err, "visiting iter range in MAP comprehension")
 	}
-	con.str.WriteString(" AS ")
-	con.str.WriteString(info.IterVar)
 
 	if info.Filter != nil {
 		con.str.WriteString(" WHERE ")
@@ -2392,11 +2402,9 @@ func (con *converter) visitFilterComprehension(expr *exprpb.Expr, info *Comprehe
 	}
 	con.dialect.WriteArraySubqueryExprClose(&con.str)
 	con.str.WriteString(" FROM ")
-	if err := con.writeComprehensionSource(iterRange); err != nil {
+	if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
 		return wrapConversionError(err, "visiting iter range in FILTER comprehension")
 	}
-	con.str.WriteString(" AS ")
-	con.str.WriteString(info.IterVar)
 
 	if info.Predicate != nil {
 		con.str.WriteString(" WHERE ")
@@ -2428,11 +2436,9 @@ func (con *converter) visitTransformListComprehension(expr *exprpb.Expr, info *C
 	}
 	con.dialect.WriteArraySubqueryExprClose(&con.str)
 	con.str.WriteString(" FROM ")
-	if err := con.writeComprehensionSource(comprehension.GetIterRange()); err != nil {
+	if err := con.writeComprehensionSource(comprehension.GetIterRange(), info.IterVar); err != nil {
 		return wrapConversionError(err, "visiting iter range in TRANSFORM_LIST comprehension")
 	}
-	con.str.WriteString(" AS ")
-	con.str.WriteString(info.IterVar)
 
 	if info.Filter != nil {
 		con.str.WriteString(" WHERE ")
@@ -2810,21 +2816,41 @@ func (con *converter) visitStructMap(expr *exprpb.Expr) error {
 	return nil
 }
 
-// writeComprehensionSource writes the source expression for a comprehension (UNNEST or JSON function).
-func (con *converter) writeComprehensionSource(iterRange *exprpb.Expr) error {
+// writeComprehensionSource writes the source expression for a comprehension
+// (UNNEST or JSON function) and the alias that binds the iteration variable.
+//
+// An UNNEST source's alias goes through dialect.UnnestAliasWriter when the
+// dialect has one: DuckDB before 2.0 binds UNNEST(list) AS x to a struct, not
+// to the element. A JSON array source is always " AS <alias>", because its
+// rows have more than one column.
+func (con *converter) writeComprehensionSource(iterRange *exprpb.Expr, iterVar string) error {
 	isJSONArray := con.isJSONArrayField(iterRange)
 	if isJSONArray {
 		jsonFunc := con.getJSONArrayFunction(iterRange)
 		isJSONB := con.isJSONBField(iterRange)
 		// Determine if we need text extraction or object extraction
 		asText := strings.HasSuffix(jsonFunc, "_text")
-		return con.dialect.WriteJSONArrayElements(&con.str, isJSONB, asText, func() error {
+		if err := con.dialect.WriteJSONArrayElements(&con.str, isJSONB, asText, func() error {
 			return con.visit(iterRange)
-		})
+		}); err != nil {
+			return err
+		}
+		con.str.WriteString(" AS ")
+		con.str.WriteString(iterVar)
+		return nil
 	}
-	return con.dialect.WriteUnnest(&con.str, func() error {
+	if err := con.dialect.WriteUnnest(&con.str, func() error {
 		return con.visit(iterRange)
-	})
+	}); err != nil {
+		return err
+	}
+	if aw, ok := con.dialect.(dialect.UnnestAliasWriter); ok {
+		aw.WriteUnnestAlias(&con.str, iterVar)
+		return nil
+	}
+	con.str.WriteString(" AS ")
+	con.str.WriteString(iterVar)
+	return nil
 }
 
 // bindIterVar records how a comprehension's iteration variable was bound, for

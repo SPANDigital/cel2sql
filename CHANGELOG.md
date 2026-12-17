@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Fixed
+The remaining defects recorded in `conformance/gaps.yaml`, each confirmed by running the generated SQL on the engine versions the conformance suite tests (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6 and 2.0.x). `gaps.yaml` is now empty: 21 case and dialect pairs closed. Each fix changes the SQL text only on the dialect named.
+- **List membership on MySQL** (`name in ["a", "b"]`, `"a" in tags`) is now `JSON_OVERLAPS(JSON_ARRAY(elem), list)`. It was `JSON_CONTAINS(list, CAST(elem AS JSON))`, and `CAST(... AS JSON)` parses a string as JSON text, so any string element failed with error 3141 "Invalid JSON text in argument 1 to function cast_as_json". `JSON_OVERLAPS` needs MySQL 8.0.17 or later.
+- **Indexing a list literal or a function result on PostgreSQL** is now parenthesized: `[1, 2, 3][0]` is `(ARRAY[1, 2, 3])[1]` and `name.split(",")[1]` is `(STRING_TO_ARRAY(name, ','))[2]`. Without the parentheses PostgreSQL reports `syntax error at or near "["`. A variable or field is subscripted as before (`tags[1]`).
+- **`matches()` on DuckDB** is now `regexp_matches(target, 'pattern')`, with `'i'` as a third argument for `(?i)`. It was `target ~ 'pattern'`, which before DuckDB 2.0 must match the whole string, so `name.matches("a+")` selected only names made entirely of a's; and `~*` does not exist before 2.0.
+- **Comprehensions on DuckDB** (`all`, `exists`, `exists_one`, `filter`, `map`) now alias the source `UNNEST(list) AS _t(x)`. Before DuckDB 2.0, `UNNEST(list) AS x` names a table and `x` is a struct holding the element, so `x = 'good'` failed with a conversion error and `x || '_suffix'` gave `{'unnest': a}_suffix`. A JSON array source (`json_each`) keeps `AS x`.
+- **A negative duration on DuckDB** is now `INTERVAL (-30) MINUTE`. `INTERVAL -30 MINUTE` is a DuckDB parser error. The count of `interval(n, UNIT)` is parenthesized for the same reason unless it is an unsigned literal, so with `ConvertParameterized` it is now `INTERVAL ($1) MONTH`, which DuckDB parses, where `INTERVAL $1 MONTH` was a syntax error on every version.
+- **Nested JSON access on MySQL** (`product.metadata.specs.color`) is now one path, `product.metadata->>'$.specs.color'`. It was `product.metadata->'$.specs'->>'$.color'`, a syntax error (1064): MySQL allows `->` and `->>` only directly after a column. This also applies to a nested JSON array used in a membership test.
+- **Nested JSON access on DuckDB** is now parenthesized, `(product.metadata->'specs'->>'color') = 'red'`. DuckDB 2.0.0 reads the unparenthesized form as `metadata->('specs'->>('color' = 'red'))` and fails with a binder error. One level (`metadata->>'brand'`) is unchanged.
+- **JSON array membership on DuckDB** (`"electronics" in product.tags`) now compares `json_extract_string(value, '$') = elem` inside `json_each`. `value` is JSON, so `value = 'electronics'` cast the string to JSON and failed with "Malformed JSON".
+
+### Changed
+- **Parameter order for MySQL list membership.** Because the element now comes first in `JSON_OVERLAPS(JSON_ARRAY(elem), list)`, `ConvertParameterized` binds the element's parameter before the list's: `"x" in tags.map(t, t + "_s")` gives `["x", "_s"]` where it gave `["_s", "x"]`. Callers that pass `Result.Parameters` as returned are not affected.
+- **Three new optional dialect interfaces**, `dialect.ListIndexOperandParenthesizer` (PostgreSQL), `dialect.UnnestAliasWriter` (DuckDB) and `dialect.JSONPathAccessWriter` (MySQL, DuckDB). `dialect.Dialect` does not change; a dialect that implements none of them writes what it wrote before.
+
 ## [4.0.0] - 2026-12-17
 
 **This is a major version: the module path is now `github.com/spandigital/cel2sql/v4`.**

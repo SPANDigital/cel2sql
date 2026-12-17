@@ -10,7 +10,7 @@ func ArrayTests() []ConvertTestCase {
 			CELExpr:  `[1, 2, 3][0] == 1`,
 			Category: CategoryArray,
 			WantSQL: map[dialect.Name]string{
-				dialect.PostgreSQL: "ARRAY[1, 2, 3][1] = 1",
+				dialect.PostgreSQL: "(ARRAY[1, 2, 3])[1] = 1",
 				dialect.DuckDB:     "[1, 2, 3][1] = 1",
 				dialect.BigQuery:   "[1, 2, 3][OFFSET(0)] = 1",
 				dialect.Spark:      "array(1, 2, 3)[0] = 1",

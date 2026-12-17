@@ -24,7 +24,7 @@ Decide by which existing dialect's syntax shape your target most resembles:
 
 | Question | Operator-style → use DuckDB | Function-style → use BigQuery |
 |---|---|---|
-| Regex match | `target ~ 'p'` (PG, DuckDB) | `REGEXP_CONTAINS(target, 'p')` (BQ); `RLIKE` (Spark) |
+| Regex match | `target ~ 'p'` (PG); `regexp_matches(target, 'p')` (DuckDB) | `REGEXP_CONTAINS(target, 'p')` (BQ); `RLIKE` (Spark) |
 | JSON access | `b->>'f'` (PG, DuckDB) | `JSON_VALUE(b, '$.f')` (BQ); `get_json_object()` (Spark) |
 | Array literal | `ARRAY[…]` (PG); `[…]` (DuckDB, BQ) | `array(…)` (Spark) |
 | Array index | 1-indexed (PG, DuckDB) | 0-indexed (BQ via OFFSET, Spark direct) |

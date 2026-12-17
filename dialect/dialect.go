@@ -340,3 +340,44 @@ type TypedBytesParamWriter interface {
 	// For PostgreSQL: $1::bytea.
 	WriteTypedBytesParam(w *strings.Builder, writePlaceholder func())
 }
+
+// ListIndexOperandParenthesizer is an optional interface for a dialect on
+// which a subscript may follow only a column reference or a parenthesized
+// expression. On PostgreSQL ARRAY[1, 2, 3][1] and STRING_TO_ARRAY(s, ',')[1]
+// are syntax errors; (ARRAY[1, 2, 3])[1] is not. A dialect that implements it
+// and returns true gets the indexed list in parentheses whenever it is not a
+// variable or a field; a dialect that does not implement it gets them only
+// around an operator expression, which every dialect needs.
+type ListIndexOperandParenthesizer interface {
+	// ParenthesizeListIndexOperand reports whether an indexed list that is
+	// not a variable or a field must be written in parentheses.
+	ParenthesizeListIndexOperand() bool
+}
+
+// UnnestAliasWriter is an optional interface for a dialect whose alias after
+// a comprehension's UNNEST source is not " AS <alias>". On DuckDB before 2.0,
+// UNNEST(list) AS x names a one-column table x, so x is a struct and not the
+// element; UNNEST(list) AS _t(x) names the column, and means the element on
+// every version. The converter uses it only after UNNEST, never after a JSON
+// array source such as json_each, whose rows have several columns. A dialect
+// that does not implement it gets " AS <alias>".
+type UnnestAliasWriter interface {
+	// WriteUnnestAlias writes the alias of an UNNEST source, including the
+	// leading space. For DuckDB: " AS _t(x)".
+	WriteUnnestAlias(w *strings.Builder, alias string)
+}
+
+// JSONPathAccessWriter is an optional interface for a dialect that writes a
+// nested JSON field access as one expression, rather than as the chain of
+// WriteJSONFieldAccess steps the converter otherwise builds. MySQL allows ->
+// and ->> only directly after a column, so a.b.c must be a->>'$.b.c'; DuckDB
+// before and after 2.0 reads a->'b'->>'c' = 'v' differently, so the chain is
+// written in parentheses.
+type JSONPathAccessWriter interface {
+	// WriteJSONPathAccess writes the access of path, one or more field names
+	// in order, below the JSON value that writeBase writes. isFinal is true
+	// when the result is compared or returned as text (->> on PostgreSQL),
+	// false when it is used as JSON, such as the source of an array
+	// membership test.
+	WriteJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, isFinal bool) error
+}
