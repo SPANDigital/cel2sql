@@ -108,6 +108,49 @@
     dataset: people
     ids: [2, 5, 6, 10, 22]
 
+- id: strings/size_bytes_comparison
+  note: |-
+    size() of bytes counts bytes. Row 22's data is zoë in UTF-8, three characters in four bytes, and row 3's is four ASCII bytes; row 2's is empty and the rest are NULL. DuckDB has no LENGTH for BLOB on any tested version (1.4.5 to 2.0.0 reject length(BLOB) as a binder error), so it is octet_length there. LENGTH counts bytes for bytea on PostgreSQL, for a binary string on MySQL, for a BLOB on SQLite, for BYTES on BigQuery ("in bytes for the BYTES argument") and for binary data on Spark ("number of bytes of binary data").
+  cel: size(data) == 4
+  env: default
+  sql:
+    postgresql: LENGTH(data) = 4
+    mysql: LENGTH(data) = 4
+    sqlite: LENGTH(data) = 4
+    duckdb: octet_length(data) = 4
+    bigquery: LENGTH(data) = 4
+    spark: LENGTH(data) = 4
+  unsupported:
+    opensearch: The suite has no OpenSearch form for a bytes value (see casts/cast_bytes), and nothing can be run there, so how its size is measured is not settled.
+  rows:
+    dataset: people
+    ids: [3, 22]
+
+- id: strings/size_bytes_literal
+  note: |-
+    b"\xc3\xab" is two bytes, the UTF-8 encoding of ë. Where nothing else gives the literal a type, it must be written as a binary value. On PostgreSQL an untyped '\xc3ab' is text, and LENGTH counts its 6 characters; '\xc3ab'::bytea is 2 bytes. On DuckDB a string cast to BLOB reads \xHH as one byte and any other character as itself, so '\xc3ab'::BLOB is 3 bytes and each byte must be escaped; an untyped string is text there too. The bytes themselves are written, not the escapes of the CEL source: a literal of the 8 characters \xc3\xab is wrong. casts/cast_bytes_comparison writes the literal untyped on PostgreSQL, which is also right there, because the comparison with a bytea gives it its type.
+  cel: |-
+    size(b"\xc3\xab") == 2
+  env: default
+  sql:
+    postgresql: |-
+      LENGTH('\xc3ab'::bytea) = 2
+    mysql: |-
+      LENGTH(X'c3ab') = 2
+    sqlite: |-
+      LENGTH(X'c3ab') = 2
+    duckdb: |-
+      octet_length('\xC3\xAB'::BLOB) = 2
+    bigquery: |-
+      LENGTH(b"\303\253") = 2
+    spark: |-
+      LENGTH(X'C3AB') = 2
+  unsupported:
+    opensearch: OpenSearch SQL has no binary literal syntax.
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+
 - id: strings/starts_with_and_ends_with
   cel: |-
     name.startsWith("a") && name.endsWith("z")
