@@ -191,7 +191,7 @@ func TestComprehensionWithPostgreSQLSchemas(t *testing.T) {
 	}{
 		{
 			name:        "all_high_earners",
-			expression:  `employees.all(e, e.salary > 80000)`,
+			expression:  `employees.all(e, e.salary > 80000.0)`,
 			description: "Check if all employees are high earners",
 		},
 		{

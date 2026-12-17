@@ -43,7 +43,7 @@ func exampleWithPredefinedSchema() {
 	// Create CEL environment
 	env, err := cel.NewEnv(
 		cel.CustomTypeProvider(provider),
-		cel.Variable("user", cel.ObjectType("users")),
+		cel.Variable("usr", cel.ObjectType("users")),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -51,11 +51,11 @@ func exampleWithPredefinedSchema() {
 
 	// Example CEL expressions
 	expressions := []string{
-		`user.name == "John Doe"`,
-		`user.age > 30 && user.is_active`,
-		`user.email.contains("@example.com")`,
-		`"admin" in user.tags`,
-		`user.created_at > timestamp("2023-01-01T00:00:00Z")`,
+		`usr.name == "John Doe"`,
+		`usr.age > 30 && usr.is_active`,
+		`usr.email.contains("@example.com")`,
+		`"admin" in usr.tags`,
+		`usr.created_at > timestamp("2023-01-01T00:00:00Z")`,
 	}
 
 	for _, expr := range expressions {

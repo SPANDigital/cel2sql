@@ -62,20 +62,20 @@ go run main.go
 
 ```
 === Example 1: Pre-defined Schema ===
-CEL: user.name == "John Doe"
-SQL: user.name = 'John Doe'
+CEL: usr.name == "John Doe"
+SQL: usr.name = 'John Doe'
 
-CEL: user.age > 30 && user.is_active
-SQL: user.age > 30 AND user.is_active
+CEL: usr.age > 30 && usr.is_active
+SQL: usr.age > 30 AND usr.is_active
 
-CEL: user.email.contains("@example.com")
-SQL: POSITION('@example.com' IN user.email) > 0
+CEL: usr.email.contains("@example.com")
+SQL: POSITION('@example.com' IN usr.email) > 0
 
-CEL: "admin" in user.tags
-SQL: 'admin' = ANY(user.tags)
+CEL: "admin" in usr.tags
+SQL: 'admin' = ANY(usr.tags)
 
-CEL: user.created_at > timestamp("2023-01-01T00:00:00Z")
-SQL: user.created_at > '2023-01-01T00:00:00Z'
+CEL: usr.created_at > timestamp("2023-01-01T00:00:00Z")
+SQL: usr.created_at > '2023-01-01T00:00:00Z'
 ```
 
 ## Key Benefits

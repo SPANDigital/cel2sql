@@ -19,11 +19,11 @@ provider := pg.NewTypeProvider(map[string]pg.Schema{
 schemas := provider.GetSchemas()
 
 // CEL: Access JSON field
-user.preferences.theme == "dark"
+usr.preferences.theme == "dark"
 
 // Generated SQL (with WithSchemas option):
 sql, _ := cel2sql.Convert(ast, cel2sql.WithSchemas(schemas))
-// user.preferences->>'theme' = 'dark'
+// usr.preferences->>'theme' = 'dark'
 ```
 
 > **🔒 Security Note**: Single quotes in JSON field names are automatically escaped to prevent SQL injection. All field names are validated for safety.
@@ -45,24 +45,24 @@ PostgreSQL has two JSON types:
 
 ```go
 // CEL
-user.preferences.theme
-// SQL: user.preferences->>'theme'
+usr.preferences.theme
+// SQL: usr.preferences->>'theme'
 
 // CEL with comparison
-user.preferences.theme == "dark"
-// SQL: user.preferences->>'theme' = 'dark'
+usr.preferences.theme == "dark"
+// SQL: usr.preferences->>'theme' = 'dark'
 ```
 
 ### Nested Field Access
 
 ```go
 // CEL: Access nested fields
-user.profile.settings.notifications
-// SQL: user.profile->'settings'->>'notifications'
+usr.profile.settings.notifications
+// SQL: usr.profile->'settings'->>'notifications'
 
 // CEL: Comparison with nested field
-user.profile.settings.notifications == "enabled"
-// SQL: user.profile->'settings'->>'notifications' = 'enabled'
+usr.profile.settings.notifications == "enabled"
+// SQL: usr.profile->'settings'->>'notifications' = 'enabled'
 ```
 
 ### Deep Nesting
@@ -71,8 +71,8 @@ cel2sql handles arbitrarily deep JSON paths:
 
 ```go
 // CEL: 4+ levels of nesting
-user.metadata.config.api.version
-// SQL: user.metadata->'config'->'api'->>'version'
+usr.metadata.config.api.version
+// SQL: usr.metadata->'config'->'api'->>'version'
 ```
 
 ## Field Existence Checking
@@ -81,16 +81,16 @@ Use the `has()` macro to check if JSON fields exist:
 
 ```go
 // Check if field exists
-has(user.preferences.theme)
-// SQL: user.preferences ? 'theme'
+has(usr.preferences.theme)
+// SQL: usr.preferences ? 'theme'
 
 // Check nested field existence
-has(user.profile.settings.notifications)
-// SQL: user.profile->'settings' ? 'notifications'
+has(usr.profile.settings.notifications)
+// SQL: usr.profile->'settings' ? 'notifications'
 
 // Combine existence check with value comparison
-has(user.preferences.theme) && user.preferences.theme == "dark"
-// SQL: user.preferences ? 'theme' AND user.preferences->>'theme' = 'dark'
+has(usr.preferences.theme) && usr.preferences.theme == "dark"
+// SQL: usr.preferences ? 'theme' AND usr.preferences->>'theme' = 'dark'
 ```
 
 ## Numeric Fields
@@ -125,10 +125,10 @@ userSchema := pg.Schema{
 }
 
 // Check if array contains element
-user.tags.exists(tag, tag == "developer")
-// SQL: EXISTS (SELECT 1 FROM jsonb_array_elements_text(user.tags) AS tag
-//              WHERE user.tags IS NOT NULL
-//              AND jsonb_typeof(user.tags) = 'array'
+usr.tags.exists(tag, tag == "developer")
+// SQL: EXISTS (SELECT 1 FROM jsonb_array_elements_text(usr.tags) AS tag
+//              WHERE usr.tags IS NOT NULL
+//              AND jsonb_typeof(usr.tags) = 'array'
 //              AND tag = 'developer')
 ```
 
@@ -178,7 +178,7 @@ func main() {
 
     env, err := cel.NewEnv(
         cel.CustomTypeProvider(provider),
-        cel.Variable("user", cel.ObjectType("User")),
+        cel.Variable("usr", cel.ObjectType("User")),
     )
     if err != nil {
         log.Fatal(err)
@@ -188,28 +188,28 @@ func main() {
     schemas := provider.GetSchemas()
 
     // Example 1: Simple JSON field access
-    ast, _ := env.Compile(`user.preferences.theme == "dark"`)
+    ast, _ := env.Compile(`usr.preferences.theme == "dark"`)
     sql, _ := cel2sql.Convert(ast, cel2sql.WithSchemas(schemas))
     fmt.Println(sql)
-    // Output: user.preferences->>'theme' = 'dark'
+    // Output: usr.preferences->>'theme' = 'dark'
 
     // Example 2: Nested JSON fields
-    ast, _ = env.Compile(`user.profile.settings.language == "en"`)
+    ast, _ = env.Compile(`usr.profile.settings.language == "en"`)
     sql, _ = cel2sql.Convert(ast, cel2sql.WithSchemas(schemas))
     fmt.Println(sql)
-    // Output: user.profile->'settings'->>'language' = 'en'
+    // Output: usr.profile->'settings'->>'language' = 'en'
 
     // Example 3: Field existence check
-    ast, _ = env.Compile(`has(user.preferences.theme)`)
+    ast, _ = env.Compile(`has(usr.preferences.theme)`)
     sql, _ = cel2sql.Convert(ast, cel2sql.WithSchemas(schemas))
     fmt.Println(sql)
-    // Output: user.preferences ? 'theme'
+    // Output: usr.preferences ? 'theme'
 
     // Example 4: Combined conditions
-    ast, _ = env.Compile(`has(user.preferences.theme) && user.preferences.theme == "dark"`)
+    ast, _ = env.Compile(`has(usr.preferences.theme) && usr.preferences.theme == "dark"`)
     sql, _ = cel2sql.Convert(ast, cel2sql.WithSchemas(schemas))
     fmt.Println(sql)
-    // Output: user.preferences ? 'theme' AND user.preferences->>'theme' = 'dark'
+    // Output: usr.preferences ? 'theme' AND usr.preferences->>'theme' = 'dark'
 }
 ```
 
@@ -230,20 +230,20 @@ When working with JSON fields, you may need explicit type conversion:
 
 ```go
 // String field (default)
-user.preferences.theme == "dark"
-// SQL: user.preferences->>'theme' = 'dark'
+usr.preferences.theme == "dark"
+// SQL: usr.preferences->>'theme' = 'dark'
 
 // Integer field
-int(user.preferences.page_size) > 20
-// SQL: (user.preferences->>'page_size')::bigint > 20
+int(usr.preferences.page_size) > 20
+// SQL: (usr.preferences->>'page_size')::bigint > 20
 
 // Boolean field
-bool(user.preferences.dark_mode) == true
-// SQL: (user.preferences->>'dark_mode')::boolean IS TRUE
+bool(usr.preferences.dark_mode) == true
+// SQL: (usr.preferences->>'dark_mode')::boolean IS TRUE
 
 // Double field
-double(user.preferences.font_size) >= 14.5
-// SQL: (user.preferences->>'font_size')::double precision >= 14.5
+double(usr.preferences.font_size) >= 14.5
+// SQL: (usr.preferences->>'font_size')::double precision >= 14.5
 ```
 
 ## Complex Queries
@@ -252,26 +252,26 @@ double(user.preferences.font_size) >= 14.5
 
 ```go
 // CEL: Multiple JSON field comparisons
-user.preferences.theme == "dark" &&
-user.preferences.language == "en" &&
-has(user.profile.avatar)
+usr.preferences.theme == "dark" &&
+usr.preferences.language == "en" &&
+has(usr.profile.avatar)
 
 // Generated SQL:
-// user.preferences->>'theme' = 'dark'
-// AND user.preferences->>'language' = 'en'
-// AND user.profile ? 'avatar'
+// usr.preferences->>'theme' = 'dark'
+// AND usr.preferences->>'language' = 'en'
+// AND usr.profile ? 'avatar'
 ```
 
 ### Mixed JSON and Regular Fields
 
 ```go
 // CEL: Combine JSON and regular column filters
-user.email.endsWith("@company.com") &&
-user.preferences.notifications == "enabled"
+usr.email.endsWith("@company.com") &&
+usr.preferences.notifications == "enabled"
 
 // Generated SQL:
-// user.email LIKE '%@company.com'
-// AND user.preferences->>'notifications' = 'enabled'
+// usr.email LIKE '%@company.com'
+// AND usr.preferences->>'notifications' = 'enabled'
 ```
 
 ## Performance Tips
@@ -302,10 +302,10 @@ CREATE INDEX idx_user_theme ON users ((preferences->>'theme'));
 
 ```go
 // ✅ Good: Check existence first
-has(user.preferences.theme) && user.preferences.theme == "dark"
+has(usr.preferences.theme) && usr.preferences.theme == "dark"
 
 // ❌ Less efficient: Direct comparison may fail on missing keys
-user.preferences.theme == "dark"
+usr.preferences.theme == "dark"
 ```
 
 ## Common Patterns
@@ -319,13 +319,13 @@ schema := pg.Schema{
 }
 
 // Dark mode users
-user.preferences.theme == "dark"
+usr.preferences.theme == "dark"
 
 // Language preference
-user.preferences.language == "es"
+usr.preferences.language == "es"
 
 // Notification settings
-bool(user.preferences.notifications) == true
+bool(usr.preferences.notifications) == true
 ```
 
 ### Product Metadata
@@ -367,18 +367,18 @@ Common JSON-related errors:
 
 ```go
 // ❌ Wrong: Field doesn't exist in schema
-user.invalid_json_field.key == "value"
+usr.invalid_json_field.key == "value"
 // Error: unknown field 'invalid_json_field'
 
 // ✅ Correct: Use fields defined in schema
-user.preferences.key == "value"
+usr.preferences.key == "value"
 
 // ❌ Wrong: Type mismatch
-user.preferences.count == "5"  // count is number, not string
+usr.preferences.count == "5"  // count is number, not string
 // May work but inefficient
 
 // ✅ Correct: Use proper type conversion
-int(user.preferences.count) == 5
+int(usr.preferences.count) == 5
 ```
 
 ## Security Considerations
@@ -391,14 +391,14 @@ Single quotes in JSON field names are automatically escaped to prevent SQL injec
 
 ```go
 // CEL expression with quote in field name
-user.preferences.user'name == "test"
+usr.preferences.user'name == "test"
 
 // Generated SQL (safely escaped)
-user.preferences->>'user''name' = 'test'
+usr.preferences->>'user''name' = 'test'
 
 // Malicious field names are neutralized
-user.data.field' OR '1'='1 == "value"
-// Becomes: user.data->>'field'' OR ''1''=''1' = 'value'
+usr.data.field' OR '1'='1 == "value"
+// Becomes: usr.data->>'field'' OR ''1''=''1' = 'value'
 ```
 
 This protection is applied in all JSON operations:
