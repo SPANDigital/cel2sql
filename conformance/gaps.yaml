@@ -8,7 +8,8 @@
 # reason, and optionally issue. A gap is for a difference in behaviour, never
 # for a mistake in the suite: report those to the suite instead.
 #
-# Every reason below quotes what a run against suite fea5aee observed on
+# Every reason below quotes what a run against the suite (fea5aee for the
+# first entries, v0.2.0 for those added after it) observed on
 # PostgreSQL 17, MySQL 8.4, SQLite 3.54 and DuckDB 2.0.1. Where the generated
 # SQL still selected the right rows on those versions, the reason says so.
 #
@@ -145,3 +146,92 @@
   reason: >-
     Emits name ~ '.*pattern.*'; the suite expects regexp_matches(name, '.*pattern.*'). Right rows on
     DuckDB 2.0.1.
+
+# Added with suite v0.2.0.
+
+- id: casts/cast_string_bool_column
+  dialects: [mysql, sqlite]
+  reason: >-
+    string() of a boolean column is emitted as CASE WHEN adult THEN 'true' ELSE 'false' END = 'false',
+    which turns a NULL column into 'false': it selected ids [2 12 13 24] where [2 12 13] is expected
+    (row 24 has a NULL adult). The suite expects CASE WHEN adult THEN 'true' WHEN NOT adult THEN 'false' END.
+
+- id: timestamps/timestamp_getSeconds
+  dialects: [postgresql]
+  reason: >-
+    Emits EXTRACT(SECOND FROM created_at), which keeps the fraction of a second on PostgreSQL. The
+    suite expects FLOOR(EXTRACT(SECOND FROM created_at)). The case is not executed.
+
+- id: timestamps/timestamp_getSeconds_comparison
+  dialects: [postgresql]
+  reason: >-
+    Emits EXTRACT(SECOND FROM created_at) = 45; the suite expects FLOOR(EXTRACT(SECOND FROM created_at)) = 45.
+    The emitted form selected the right rows here, because the row it matches is on a whole second.
+
+- id: timestamps/timestamp_getSeconds_fraction
+  dialects: [postgresql]
+  reason: >-
+    Emits EXTRACT(SECOND FROM created_at) = 7, which is 7.123 for the row at 15:25:07.123: it selected
+    no rows where [23] is expected. The suite expects FLOOR(EXTRACT(SECOND FROM created_at)) = 7.
+
+- id: timestamps/timestamp_getSeconds_withTimezone_comparison
+  dialects: [postgresql]
+  reason: >-
+    Emits EXTRACT(SECOND FROM created_at AT TIME ZONE 'Asia/Tokyo') = 7 (parameterized:
+    EXTRACT(SECOND FROM created_at AT TIME ZONE $1) = $2), which keeps the fraction: both selected no
+    rows where [23] is expected. The suite expects the EXTRACT wrapped in FLOOR(...).
+
+- id: timestamps/timestamp_getDayOfWeek_comparison
+  dialects: [postgresql, mysql, duckdb, opensearch]
+  reason: >-
+    getDayOfWeek() is emitted with Monday as 0, where CEL has Sunday as 0. PostgreSQL and DuckDB:
+    (EXTRACT(DOW FROM created_at) + 6) % 7 = 5, suite expects EXTRACT(DOW FROM created_at) = 5.
+    MySQL and OpenSearch: (DAYOFWEEK(created_at) + 5) % 7 = 5, suite expects DAYOFWEEK(created_at) - 1 = 5.
+    On PostgreSQL, MySQL and DuckDB the emitted form selected the 20 rows dated Saturday,
+    [4 5 6 7 8 9 10 11 12 13 15 16 17 18 19 20 21 22 24 25], where the Friday row [23] is expected.
+
+- id: timestamps/timestamp_getDayOfWeek_withTimezone_comparison
+  dialects: [postgresql, mysql, duckdb]
+  reason: >-
+    Same Monday-as-0 numbering with a time zone. PostgreSQL and DuckDB:
+    (EXTRACT(DOW FROM created_at AT TIME ZONE 'Asia/Tokyo') + 6) % 7 = 1. MySQL:
+    (DAYOFWEEK(CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) + 5) % 7 = 1. The inline and the
+    parameterized form both selected no rows where [1 2 3] is expected. The suite expects
+    EXTRACT(DOW FROM ... AT TIME ZONE 'Asia/Tokyo') = 1 and DAYOFWEEK(CONVERT_TZ(...)) - 1 = 1.
+
+- id: timestamps/timestamp_getDayOfYear_comparison
+  dialects: [mysql, bigquery]
+  reason: >-
+    Emits EXTRACT(DOY FROM created_at) - 1 = 67 on both. MySQL has no DOY unit: error 1064 near
+    'DOY FROM created_at) - 1 = 67'; the suite expects DAYOFYEAR(created_at) - 1 = 67. BigQuery is
+    checked as text only: the suite expects EXTRACT(DAYOFYEAR FROM created_at) - 1 = 67.
+
+- id: timestamps/timestamp_getDayOfYear_withTimezone_comparison
+  dialects: [mysql, bigquery]
+  reason: >-
+    MySQL: emits EXTRACT(DOY FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1 = 0, error 1064
+    near 'DOY FROM CONVERT_TZ(' in the inline and the parameterized form; the suite expects
+    DAYOFYEAR(CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1 = 0. BigQuery (text only): emits
+    EXTRACT(DOY FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0, suite expects EXTRACT(DAYOFYEAR FROM ...).
+
+- id: timestamps/timestamp_getMilliseconds_comparison
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: >-
+    getMilliseconds() is not reduced to the milliseconds within the second. PostgreSQL and DuckDB:
+    EXTRACT(MILLISECONDS FROM created_at) = 123 gives seconds times 1000 plus the fraction (7123) and
+    selected no rows where [23] is expected; the suite expects FLOOR(EXTRACT(MILLISECONDS FROM created_at)) % 1000
+    on PostgreSQL and EXTRACT(MILLISECONDS FROM created_at) % 1000 on DuckDB. MySQL: the same text
+    fails with error 1064 near 'MILLISECONDS FROM created_at) = 123'; the suite expects
+    EXTRACT(MICROSECOND FROM created_at) DIV 1000 = 123. SQLite: CAST(strftime('%f', created_at) AS INTEGER) = 123
+    gives the whole seconds and selected no rows where [23] is expected; the suite expects
+    CAST(substr(strftime('%f', created_at), 4) AS INTEGER) = 123. BigQuery (text only): emits
+    EXTRACT(MILLISECONDS FROM created_at), suite expects EXTRACT(MILLISECOND FROM created_at).
+
+- id: timestamps/timestamp_getMilliseconds_withTimezone_comparison
+  dialects: [postgresql, mysql, duckdb, bigquery]
+  reason: >-
+    Same defect with a time zone, in the inline and the parameterized form. PostgreSQL and DuckDB:
+    EXTRACT(MILLISECONDS FROM created_at AT TIME ZONE 'Asia/Tokyo') = 123 selected no rows where [23]
+    is expected. MySQL: EXTRACT(MILLISECONDS FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) = 123
+    fails with error 1064 near 'MILLISECONDS FROM CONVERT_TZ('. BigQuery (text only): emits
+    EXTRACT(MILLISECONDS FROM created_at AT TIME ZONE 'Asia/Tokyo'), suite expects EXTRACT(MILLISECOND FROM ...).
