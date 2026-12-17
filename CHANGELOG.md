@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Fixed
-The remaining defects recorded in `conformance/gaps.yaml`, each confirmed by running the generated SQL on the engine versions the conformance suite tests (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6 and 2.0.x). `gaps.yaml` is now empty: 21 case and dialect pairs closed. Each fix changes the SQL text only on the dialect named.
+The remaining defects recorded in `conformance/gaps.yaml`, each confirmed by running the generated SQL on the engine versions the conformance suite tests (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6 and 2.0.x). This closed all 21 case and dialect pairs then in `gaps.yaml`, against suite v0.3.0. Each fix changes the SQL text only on the dialect named.
 - **List membership on MySQL** (`name in ["a", "b"]`, `"a" in tags`) is now `JSON_OVERLAPS(JSON_ARRAY(elem), list)`. It was `JSON_CONTAINS(list, CAST(elem AS JSON))`, and `CAST(... AS JSON)` parses a string as JSON text, so any string element failed with error 3141 "Invalid JSON text in argument 1 to function cast_as_json". `JSON_OVERLAPS` needs MySQL 8.0.17 or later.
 - **Indexing a list literal or a function result on PostgreSQL** is now parenthesized: `[1, 2, 3][0]` is `(ARRAY[1, 2, 3])[1]` and `name.split(",")[1]` is `(STRING_TO_ARRAY(name, ','))[2]`. Without the parentheses PostgreSQL reports `syntax error at or near "["`. A variable or field is subscripted as before (`tags[1]`).
 - **`matches()` on DuckDB** is now `regexp_matches(target, 'pattern')`, with `'i'` as a third argument for `(?i)`. It was `target ~ 'pattern'`, which before DuckDB 2.0 must match the whole string, so `name.matches("a+")` selected only names made entirely of a's; and `~*` does not exist before 2.0.
