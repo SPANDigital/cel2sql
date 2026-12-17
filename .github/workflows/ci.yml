@@ -75,8 +75,14 @@ jobs:
         tool: 'go'
         output-file-path: benchmark-results.txt
         github-token: ${{ secrets.GITHUB_TOKEN }}
-        auto-push: true
-        comment-on-alert: true
+        # Only runs on main may write: they push the result to gh-pages and
+        # comment on the commit when a benchmark slows down. A pull request
+        # compares against that baseline without storing its own numbers, and
+        # reports through the job summary. Its token cannot post the alert as
+        # a review (always read-only for Dependabot and forks), which used to
+        # fail the job.
+        auto-push: ${{ github.event_name == 'push' }}
+        comment-on-alert: ${{ github.event_name == 'push' }}
         alert-threshold: '150%'
         fail-on-alert: false
         summary-always: true
