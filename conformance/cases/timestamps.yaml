@@ -47,10 +47,11 @@
   unexecuted: 'Not a condition: the expression is a duration, so it cannot be a WHERE clause. durations/timestamp_minus_duration runs an interval of the same form in arithmetic.'
 
 - id: timestamps/timestamp_getSeconds
+  note: On PostgreSQL EXTRACT(SECOND ...) keeps the fraction, 7.123 for row 23, and CEL returns the whole second. See timestamps/timestamp_getSeconds_fraction.
   cel: created_at.getSeconds()
   env: default
   sql:
-    postgresql: EXTRACT(SECOND FROM created_at)
+    postgresql: FLOOR(EXTRACT(SECOND FROM created_at))
     mysql: EXTRACT(SECOND FROM created_at)
     sqlite: |-
       CAST(strftime('%S', created_at) AS INTEGER)
@@ -64,7 +65,7 @@
   cel: created_at.getSeconds() == 45
   env: default
   sql:
-    postgresql: EXTRACT(SECOND FROM created_at) = 45
+    postgresql: FLOOR(EXTRACT(SECOND FROM created_at)) = 45
     mysql: EXTRACT(SECOND FROM created_at) = 45
     sqlite: |-
       CAST(strftime('%S', created_at) AS INTEGER) = 45
@@ -119,6 +120,489 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: timestamps/timestamp_getFullYear_comparison
+  cel: created_at.getFullYear() == 2023
+  env: default
+  sql:
+    postgresql: EXTRACT(YEAR FROM created_at) = 2023
+    mysql: EXTRACT(YEAR FROM created_at) = 2023
+    sqlite: |-
+      CAST(strftime('%Y', created_at) AS INTEGER) = 2023
+    duckdb: EXTRACT(YEAR FROM created_at) = 2023
+    bigquery: EXTRACT(YEAR FROM created_at) = 2023
+    spark: EXTRACT(YEAR FROM created_at) = 2023
+    opensearch: EXTRACT(YEAR FROM created_at) = 2023
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: timestamps/timestamp_getFullYear_withTimezone_comparison
+  note: Row 25 is 20:00 UTC on 31 December 2022, which is 2023 in Tokyo. Row 3, in 2023 by UTC, is in 2024 there. A conversion that ignores the zone selects row 3 instead.
+  cel: |-
+    created_at.getFullYear("Asia/Tokyo") == 2023
+  env: default
+  sql:
+    postgresql: |-
+      EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 2023
+    mysql: |-
+      EXTRACT(YEAR FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) = 2023
+    duckdb: |-
+      EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 2023
+    bigquery: |-
+      EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 2023
+    spark: |-
+      EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 2023
+  params:
+    sql:
+      postgresql: EXTRACT(YEAR FROM created_at AT TIME ZONE $1) = $2
+      mysql: |-
+        EXTRACT(YEAR FROM CONVERT_TZ(created_at, '+00:00', ?)) = ?
+      duckdb: EXTRACT(YEAR FROM created_at AT TIME ZONE $1) = $2
+      bigquery: EXTRACT(YEAR FROM created_at AT TIME ZONE @p1) = @p2
+      spark: EXTRACT(YEAR FROM created_at AT TIME ZONE ?) = ?
+    values:
+      - string: Asia/Tokyo
+      - {int: 2023}
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [25]
+
+- id: timestamps/timestamp_getMonth_comparison
+  note: |-
+    CEL language definition (cel-spec, doc/langdef.md): getMonth is "zero-based, 0 for January", so December is 11. Without the - 1 this selects November.
+  cel: created_at.getMonth() == 11
+  env: default
+  sql:
+    postgresql: EXTRACT(MONTH FROM created_at) - 1 = 11
+    mysql: EXTRACT(MONTH FROM created_at) - 1 = 11
+    sqlite: |-
+      CAST(strftime('%m', created_at) AS INTEGER) - 1 = 11
+    duckdb: EXTRACT(MONTH FROM created_at) - 1 = 11
+    bigquery: EXTRACT(MONTH FROM created_at) - 1 = 11
+    spark: EXTRACT(MONTH FROM created_at) - 1 = 11
+    opensearch: EXTRACT(MONTH FROM created_at) - 1 = 11
+  rows:
+    dataset: people
+    ids: [3, 25]
+
+- id: timestamps/timestamp_getMonth_withTimezone_comparison
+  note: Rows 3 and 25 are in December by UTC and in January in Tokyo.
+  cel: |-
+    created_at.getMonth("Asia/Tokyo") == 0
+  env: default
+  sql:
+    postgresql: |-
+      EXTRACT(MONTH FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
+    mysql: |-
+      EXTRACT(MONTH FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1 = 0
+    duckdb: |-
+      EXTRACT(MONTH FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
+    bigquery: |-
+      EXTRACT(MONTH FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
+    spark: |-
+      EXTRACT(MONTH FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
+  params:
+    sql:
+      postgresql: EXTRACT(MONTH FROM created_at AT TIME ZONE $1) - 1 = $2
+      mysql: |-
+        EXTRACT(MONTH FROM CONVERT_TZ(created_at, '+00:00', ?)) - 1 = ?
+      duckdb: EXTRACT(MONTH FROM created_at AT TIME ZONE $1) - 1 = $2
+      bigquery: EXTRACT(MONTH FROM created_at AT TIME ZONE @p1) - 1 = @p2
+      spark: EXTRACT(MONTH FROM created_at AT TIME ZONE ?) - 1 = ?
+    values:
+      - string: Asia/Tokyo
+      - {int: 0}
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 25]
+
+- id: timestamps/timestamp_getDate_comparison
+  note: |-
+    CEL language definition (cel-spec, doc/langdef.md): getDate is the day of the month with "one-based indexing".
+  cel: created_at.getDate() == 8
+  env: default
+  sql:
+    postgresql: EXTRACT(DAY FROM created_at) = 8
+    mysql: EXTRACT(DAY FROM created_at) = 8
+    sqlite: |-
+      CAST(strftime('%d', created_at) AS INTEGER) = 8
+    duckdb: EXTRACT(DAY FROM created_at) = 8
+    bigquery: EXTRACT(DAY FROM created_at) = 8
+    spark: EXTRACT(DAY FROM created_at) = 8
+    opensearch: EXTRACT(DAY FROM created_at) = 8
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getDate_withTimezone_comparison
+  note: Row 23 is 15:25 UTC on the 8th, which is the 9th in Tokyo.
+  cel: |-
+    created_at.getDate("Asia/Tokyo") == 9
+  env: default
+  sql:
+    postgresql: |-
+      EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') = 9
+    mysql: |-
+      EXTRACT(DAY FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) = 9
+    duckdb: |-
+      EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') = 9
+    bigquery: |-
+      EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') = 9
+    spark: |-
+      EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') = 9
+  params:
+    sql:
+      postgresql: EXTRACT(DAY FROM created_at AT TIME ZONE $1) = $2
+      mysql: |-
+        EXTRACT(DAY FROM CONVERT_TZ(created_at, '+00:00', ?)) = ?
+      duckdb: EXTRACT(DAY FROM created_at AT TIME ZONE $1) = $2
+      bigquery: EXTRACT(DAY FROM created_at AT TIME ZONE @p1) = @p2
+      spark: EXTRACT(DAY FROM created_at AT TIME ZONE ?) = ?
+    values:
+      - string: Asia/Tokyo
+      - {int: 9}
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getDayOfMonth_comparison
+  note: |-
+    CEL language definition (cel-spec, doc/langdef.md): getDayOfMonth is the day of the month with "zero-based indexing", so the 8th is 7.
+  cel: created_at.getDayOfMonth() == 7
+  env: default
+  sql:
+    postgresql: EXTRACT(DAY FROM created_at) - 1 = 7
+    mysql: EXTRACT(DAY FROM created_at) - 1 = 7
+    sqlite: |-
+      CAST(strftime('%d', created_at) AS INTEGER) - 1 = 7
+    duckdb: EXTRACT(DAY FROM created_at) - 1 = 7
+    bigquery: EXTRACT(DAY FROM created_at) - 1 = 7
+    spark: EXTRACT(DAY FROM created_at) - 1 = 7
+    opensearch: EXTRACT(DAY FROM created_at) - 1 = 7
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getDayOfMonth_withTimezone_comparison
+  note: Row 23 is the 9th in Tokyo, which is 8 counting from zero.
+  cel: |-
+    created_at.getDayOfMonth("Asia/Tokyo") == 8
+  env: default
+  sql:
+    postgresql: |-
+      EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 8
+    mysql: |-
+      EXTRACT(DAY FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1 = 8
+    duckdb: |-
+      EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 8
+    bigquery: |-
+      EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 8
+    spark: |-
+      EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 8
+  params:
+    sql:
+      postgresql: EXTRACT(DAY FROM created_at AT TIME ZONE $1) - 1 = $2
+      mysql: |-
+        EXTRACT(DAY FROM CONVERT_TZ(created_at, '+00:00', ?)) - 1 = ?
+      duckdb: EXTRACT(DAY FROM created_at AT TIME ZONE $1) - 1 = $2
+      bigquery: EXTRACT(DAY FROM created_at AT TIME ZONE @p1) - 1 = @p2
+      spark: EXTRACT(DAY FROM created_at AT TIME ZONE ?) - 1 = ?
+    values:
+      - string: Asia/Tokyo
+      - {int: 8}
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getDayOfWeek_comparison
+  note: |-
+    CEL language definition (cel-spec, doc/langdef.md): getDayOfWeek is "zero-based, zero for Sunday". Row 23 is a Friday, 5. A form that counts from Monday gives 4 and selects the Saturdays instead.
+  cel: created_at.getDayOfWeek() == 5
+  env: default
+  sql:
+    postgresql: EXTRACT(DOW FROM created_at) = 5
+    mysql: DAYOFWEEK(created_at) - 1 = 5
+    sqlite: |-
+      CAST(strftime('%w', created_at) AS INTEGER) = 5
+    duckdb: EXTRACT(DOW FROM created_at) = 5
+    bigquery: (EXTRACT(DAYOFWEEK FROM created_at) - 1) = 5
+    spark: (dayofweek(created_at) - 1) = 5
+    opensearch: DAYOFWEEK(created_at) - 1 = 5
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getDayOfWeek_withTimezone_comparison
+  note: Rows 1, 2 and 3 are Monday 1 January 2024 in Tokyo; row 3 is still Sunday by UTC.
+  cel: |-
+    created_at.getDayOfWeek("Asia/Tokyo") == 1
+  env: default
+  sql:
+    postgresql: |-
+      EXTRACT(DOW FROM created_at AT TIME ZONE 'Asia/Tokyo') = 1
+    mysql: |-
+      DAYOFWEEK(CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1 = 1
+    duckdb: |-
+      EXTRACT(DOW FROM created_at AT TIME ZONE 'Asia/Tokyo') = 1
+    bigquery: |-
+      (EXTRACT(DAYOFWEEK FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1) = 1
+    spark: |-
+      (dayofweek(created_at AT TIME ZONE 'Asia/Tokyo') - 1) = 1
+  params:
+    sql:
+      postgresql: EXTRACT(DOW FROM created_at AT TIME ZONE $1) = $2
+      mysql: |-
+        DAYOFWEEK(CONVERT_TZ(created_at, '+00:00', ?)) - 1 = ?
+      duckdb: EXTRACT(DOW FROM created_at AT TIME ZONE $1) = $2
+      bigquery: (EXTRACT(DAYOFWEEK FROM created_at AT TIME ZONE @p1) - 1) = @p2
+      spark: (dayofweek(created_at AT TIME ZONE ?) - 1) = ?
+    values:
+      - string: Asia/Tokyo
+      - {int: 1}
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: timestamps/timestamp_getDayOfYear_comparison
+  note: |-
+    CEL language definition (cel-spec, doc/langdef.md): getDayOfYear has "zero-based indexing". 8 March 2024 is the 68th day of a leap year, so 67.
+  cel: created_at.getDayOfYear() == 67
+  env: default
+  sql:
+    postgresql: EXTRACT(DOY FROM created_at) - 1 = 67
+    mysql: DAYOFYEAR(created_at) - 1 = 67
+    sqlite: |-
+      CAST(strftime('%j', created_at) AS INTEGER) - 1 = 67
+    duckdb: EXTRACT(DOY FROM created_at) - 1 = 67
+    bigquery: EXTRACT(DAYOFYEAR FROM created_at) - 1 = 67
+    spark: EXTRACT(DOY FROM created_at) - 1 = 67
+    opensearch: DAYOFYEAR(created_at) - 1 = 67
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getDayOfYear_withTimezone_comparison
+  note: 1 January in Tokyo. Rows 3 and 25 are 31 December by UTC.
+  cel: |-
+    created_at.getDayOfYear("Asia/Tokyo") == 0
+  env: default
+  sql:
+    postgresql: |-
+      EXTRACT(DOY FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
+    mysql: |-
+      DAYOFYEAR(CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1 = 0
+    duckdb: |-
+      EXTRACT(DOY FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
+    bigquery: |-
+      EXTRACT(DAYOFYEAR FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
+    spark: |-
+      EXTRACT(DOY FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
+  params:
+    sql:
+      postgresql: EXTRACT(DOY FROM created_at AT TIME ZONE $1) - 1 = $2
+      mysql: |-
+        DAYOFYEAR(CONVERT_TZ(created_at, '+00:00', ?)) - 1 = ?
+      duckdb: EXTRACT(DOY FROM created_at AT TIME ZONE $1) - 1 = $2
+      bigquery: EXTRACT(DAYOFYEAR FROM created_at AT TIME ZONE @p1) - 1 = @p2
+      spark: EXTRACT(DOY FROM created_at AT TIME ZONE ?) - 1 = ?
+    values:
+      - string: Asia/Tokyo
+      - {int: 0}
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 25]
+
+- id: timestamps/timestamp_getHours_comparison
+  cel: created_at.getHours() == 15
+  env: default
+  sql:
+    postgresql: EXTRACT(HOUR FROM created_at) = 15
+    mysql: EXTRACT(HOUR FROM created_at) = 15
+    sqlite: |-
+      CAST(strftime('%H', created_at) AS INTEGER) = 15
+    duckdb: EXTRACT(HOUR FROM created_at) = 15
+    bigquery: EXTRACT(HOUR FROM created_at) = 15
+    spark: EXTRACT(HOUR FROM created_at) = 15
+    opensearch: EXTRACT(HOUR FROM created_at) = 15
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getMinutes_comparison
+  cel: created_at.getMinutes() == 25
+  env: default
+  sql:
+    postgresql: EXTRACT(MINUTE FROM created_at) = 25
+    mysql: EXTRACT(MINUTE FROM created_at) = 25
+    sqlite: |-
+      CAST(strftime('%M', created_at) AS INTEGER) = 25
+    duckdb: EXTRACT(MINUTE FROM created_at) = 25
+    bigquery: EXTRACT(MINUTE FROM created_at) = 25
+    spark: EXTRACT(MINUTE FROM created_at) = 25
+    opensearch: EXTRACT(MINUTE FROM created_at) = 25
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getMinutes_withTimezone_comparison
+  note: India is five and a half hours ahead of UTC, so the half hours of rows 2 and 3 become whole hours and the whole hours of the other rows do not.
+  cel: |-
+    created_at.getMinutes("Asia/Kolkata") == 0
+  env: default
+  sql:
+    postgresql: |-
+      EXTRACT(MINUTE FROM created_at AT TIME ZONE 'Asia/Kolkata') = 0
+    mysql: |-
+      EXTRACT(MINUTE FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Kolkata')) = 0
+    duckdb: |-
+      EXTRACT(MINUTE FROM created_at AT TIME ZONE 'Asia/Kolkata') = 0
+    bigquery: |-
+      EXTRACT(MINUTE FROM created_at AT TIME ZONE 'Asia/Kolkata') = 0
+    spark: |-
+      EXTRACT(MINUTE FROM created_at AT TIME ZONE 'Asia/Kolkata') = 0
+  params:
+    sql:
+      postgresql: EXTRACT(MINUTE FROM created_at AT TIME ZONE $1) = $2
+      mysql: |-
+        EXTRACT(MINUTE FROM CONVERT_TZ(created_at, '+00:00', ?)) = ?
+      duckdb: EXTRACT(MINUTE FROM created_at AT TIME ZONE $1) = $2
+      bigquery: EXTRACT(MINUTE FROM created_at AT TIME ZONE @p1) = @p2
+      spark: EXTRACT(MINUTE FROM created_at AT TIME ZONE ?) = ?
+    values:
+      - string: Asia/Kolkata
+      - {int: 0}
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: timestamps/timestamp_getSeconds_fraction
+  note: |-
+    Row 23 is at 07.123 seconds. getSeconds is the whole second, 7. PostgreSQL's EXTRACT(SECOND ...) gives 7.123, which equals no integer, so it is wrapped in FLOOR.
+  cel: created_at.getSeconds() == 7
+  env: default
+  sql:
+    postgresql: FLOOR(EXTRACT(SECOND FROM created_at)) = 7
+    mysql: EXTRACT(SECOND FROM created_at) = 7
+    sqlite: |-
+      CAST(strftime('%S', created_at) AS INTEGER) = 7
+    duckdb: EXTRACT(SECOND FROM created_at) = 7
+    bigquery: EXTRACT(SECOND FROM created_at) = 7
+    opensearch: EXTRACT(SECOND FROM created_at) = 7
+  unsupported:
+    spark: |-
+      Spark's EXTRACT(SECOND ...) keeps the fraction ("the seconds field, including fractional parts", a DECIMAL), so it does not equal the whole second CEL returns. Nothing here can be run on Spark, so the right form is not settled.
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getSeconds_withTimezone_comparison
+  note: No zone moves the seconds; this checks that the form with a zone runs and still drops the fraction.
+  cel: |-
+    created_at.getSeconds("Asia/Tokyo") == 7
+  env: default
+  sql:
+    postgresql: |-
+      FLOOR(EXTRACT(SECOND FROM created_at AT TIME ZONE 'Asia/Tokyo')) = 7
+    mysql: |-
+      EXTRACT(SECOND FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) = 7
+    duckdb: |-
+      EXTRACT(SECOND FROM created_at AT TIME ZONE 'Asia/Tokyo') = 7
+    bigquery: |-
+      EXTRACT(SECOND FROM created_at AT TIME ZONE 'Asia/Tokyo') = 7
+  params:
+    sql:
+      postgresql: FLOOR(EXTRACT(SECOND FROM created_at AT TIME ZONE $1)) = $2
+      mysql: |-
+        EXTRACT(SECOND FROM CONVERT_TZ(created_at, '+00:00', ?)) = ?
+      duckdb: EXTRACT(SECOND FROM created_at AT TIME ZONE $1) = $2
+      bigquery: EXTRACT(SECOND FROM created_at AT TIME ZONE @p1) = @p2
+    values:
+      - string: Asia/Tokyo
+      - {int: 7}
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  unsupported:
+    spark: |-
+      Spark's EXTRACT(SECOND ...) keeps the fraction ("the seconds field, including fractional parts", a DECIMAL), so it does not equal the whole second CEL returns. Nothing here can be run on Spark, so the right form is not settled.
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getMilliseconds_comparison
+  note: Row 23 is at 07.123 seconds. getMilliseconds is the milliseconds within the second, 0 to 999. EXTRACT(MILLISECONDS ...) on PostgreSQL and DuckDB counts the seconds too and gives 7123.
+  cel: created_at.getMilliseconds() == 123
+  env: default
+  sql:
+    postgresql: FLOOR(EXTRACT(MILLISECONDS FROM created_at)) % 1000 = 123
+    mysql: EXTRACT(MICROSECOND FROM created_at) DIV 1000 = 123
+    sqlite: |-
+      CAST(substr(strftime('%f', created_at), 4) AS INTEGER) = 123
+    duckdb: EXTRACT(MILLISECONDS FROM created_at) % 1000 = 123
+    bigquery: EXTRACT(MILLISECOND FROM created_at) = 123
+    opensearch: FLOOR(MICROSECOND(created_at) / 1000) = 123
+  unsupported:
+    spark: |-
+      Spark's EXTRACT has no millisecond field: the documented fields end at SECOND. The implementations emit MILLISECONDS or MILLISECOND, which Spark does not list. The right form is not settled.
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getMilliseconds_withTimezone_comparison
+  note: No zone moves the milliseconds; this checks that the form with a zone runs and is still 0 to 999.
+  cel: |-
+    created_at.getMilliseconds("Asia/Tokyo") == 123
+  env: default
+  sql:
+    postgresql: |-
+      FLOOR(EXTRACT(MILLISECONDS FROM created_at AT TIME ZONE 'Asia/Tokyo')) % 1000 = 123
+    mysql: |-
+      EXTRACT(MICROSECOND FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) DIV 1000 = 123
+    duckdb: |-
+      EXTRACT(MILLISECONDS FROM created_at AT TIME ZONE 'Asia/Tokyo') % 1000 = 123
+    bigquery: |-
+      EXTRACT(MILLISECOND FROM created_at AT TIME ZONE 'Asia/Tokyo') = 123
+  params:
+    sql:
+      postgresql: FLOOR(EXTRACT(MILLISECONDS FROM created_at AT TIME ZONE $1)) % 1000 = $2
+      mysql: |-
+        EXTRACT(MICROSECOND FROM CONVERT_TZ(created_at, '+00:00', ?)) DIV 1000 = ?
+      duckdb: EXTRACT(MILLISECONDS FROM created_at AT TIME ZONE $1) % 1000 = $2
+      bigquery: EXTRACT(MILLISECOND FROM created_at AT TIME ZONE @p1) = @p2
+    values:
+      - string: Asia/Tokyo
+      - {int: 123}
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  unsupported:
+    spark: |-
+      Spark's EXTRACT has no millisecond field: the documented fields end at SECOND. The implementations emit MILLISECONDS or MILLISECOND, which Spark does not list. The right form is not settled.
+  rows:
+    dataset: people
+    ids: [23]
 
 - id: timestamps/timestamp_sub_duration
   cel: |-

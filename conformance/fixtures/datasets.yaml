@@ -95,6 +95,18 @@ people:
     # Three characters, four bytes in UTF-8.
     - { id: 22, name: "zoë", age: 38, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+    # The rows below are for the timestamp accessors. Row 23 is a Friday with a
+    # fraction of a second; in Tokyo it is already Saturday the 9th.
+    - { id: 23, name: Erin, age: 20, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-03-08T15:25:07.123Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+    # A boolean that is NULL. CEL cannot negate or convert it; SQL must not
+    # turn it into false.
+    - { id: 24, name: Finn, age: 20, adult: null, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+    # The last evening of 2022 in UTC, a Saturday; in Tokyo it is already
+    # Sunday 1 January 2023. Row 3 crosses into 2024 the same way.
+    - { id: 25, name: Gwen, age: 20, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2022-12-31T20:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
 
 # The table behind the `product` environment, whose one variable is a row of
 # it. `metadata` and `tags` are JSONB on PostgreSQL and `attributes` is JSON,
