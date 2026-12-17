@@ -1,4 +1,5 @@
 - id: strings/starts_with
+  note: 'startsWith is case-sensitive: Alice does not start with a.'
   cel: |-
     name.startsWith("a")
   env: default
@@ -17,6 +18,11 @@
       name LIKE 'a%' ESCAPE '\\'
     opensearch: |-
       name LIKE 'a%'
+  rows:
+    dataset: people
+    ids: [10, 11, 12, 15, 21]
+    except:
+      sqlite: LIKE ignores the case of ASCII letters on SQLite unless PRAGMA case_sensitive_like is on, so row 1, Alice, is selected too. No implementation emits a case-sensitive form yet.
 
 - id: strings/ends_with
   cel: |-
@@ -37,6 +43,9 @@
       name LIKE '%z' ESCAPE '\\'
     opensearch: |-
       name LIKE '%z'
+  rows:
+    dataset: people
+    ids: [15, 16]
 
 - id: strings/contains
   cel: |-
@@ -57,8 +66,12 @@
       LOCATE('abc', name) > 0
     opensearch: |-
       LOCATE('abc', name) > 0
+  rows:
+    dataset: people
+    ids: [15]
 
 - id: strings/size_string
+  note: size() counts characters. On MySQL LENGTH counts bytes, so it is CHAR_LENGTH there.
   cel: |-
     size("test")
   env: default
@@ -66,7 +79,7 @@
     postgresql: |-
       LENGTH('test')
     mysql: |-
-      LENGTH('test')
+      CHAR_LENGTH('test')
     sqlite: |-
       LENGTH('test')
     duckdb: |-
@@ -77,6 +90,23 @@
       LENGTH('test')
     opensearch: |-
       LENGTH('test')
+  unexecuted: 'Not a condition: the expression is an int, so it cannot be a WHERE clause. strings/size_string_comparison runs the same SQL inside a comparison.'
+
+- id: strings/size_string_comparison
+  note: Row 22, zoë, is three characters and four bytes.
+  cel: size(name) == 3
+  env: default
+  sql:
+    postgresql: LENGTH(name) = 3
+    mysql: CHAR_LENGTH(name) = 3
+    sqlite: LENGTH(name) = 3
+    duckdb: LENGTH(name) = 3
+    bigquery: LENGTH(name) = 3
+    spark: LENGTH(name) = 3
+    opensearch: LENGTH(name) = 3
+  rows:
+    dataset: people
+    ids: [2, 5, 6, 10, 22]
 
 - id: strings/starts_with_and_ends_with
   cel: |-
@@ -97,3 +127,6 @@
       name LIKE 'a%' ESCAPE '\\' AND name LIKE '%z' ESCAPE '\\'
     opensearch: |-
       name LIKE 'a%' AND name LIKE '%z'
+  rows:
+    dataset: people
+    ids: [15]

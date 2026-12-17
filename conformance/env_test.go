@@ -22,6 +22,7 @@ type environment struct {
 	Dataset   string                   `yaml:"dataset"`
 	Requires  []string                 `yaml:"requires"`
 	Variables map[string]string        `yaml:"variables"`
+	Functions []string                 `yaml:"functions"`
 	Schemas   map[string][]schemaField `yaml:"schemas"`
 }
 
@@ -50,12 +51,16 @@ const (
 
 // buildEnv builds the named environment.
 //
-//   - default: the declared variables, mapped to cel-go types.
+//   - default: the declared variables and functions, mapped to cel-go types.
 //   - sql-datetime: testutil.NewTimestampEnv, which SPEC.md names as the
 //     reference declaration; the variables listed in the suite are then checked
 //     against it, so the two cannot drift apart silently.
 //   - product: the declared variables, with a type provider and the
 //     WithSchemas option built from the environment's schemas block.
+//
+// In every environment, each map<K,V> variable is named to WithJSONVariables:
+// SPEC.md makes that part of building the environment, because such a variable
+// is one JSON column and its type alone does not say so.
 //
 // stringsExt adds the CEL strings extension, for cases that require the
 // strings-ext or format capability.
@@ -68,13 +73,11 @@ func buildEnv(name string, spec environment, stringsExt bool) (*builtEnv, error)
 		if declErr != nil {
 			return nil, declErr
 		}
-		// The cast cases call bool(int) and int(bool), which CEL does not
-		// define and environments.yaml does not declare. They are declared
-		// here as testutil.NewDefaultEnv declares them.
-		opts = append(opts,
-			cel.Function("bool", cel.Overload("bool_from_int", []*cel.Type{cel.IntType}, cel.BoolType)),
-			cel.Function("int", cel.Overload("int_from_bool", []*cel.Type{cel.BoolType}, cel.IntType)),
-		)
+		funcs, declErr := functionDecls(spec.Functions)
+		if declErr != nil {
+			return nil, declErr
+		}
+		opts = append(opts, funcs...)
 		built.env, err = cel.NewEnv(opts...)
 	case envSQLDatetime:
 		var res *testutil.EnvResult
@@ -107,6 +110,12 @@ func buildEnv(name string, spec environment, stringsExt bool) (*builtEnv, error)
 	if err != nil {
 		return nil, err
 	}
+	if name != envDefault && len(spec.Functions) > 0 {
+		return nil, fmt.Errorf("environment %q declares functions, which this runner reads for %q only", name, envDefault)
+	}
+	if jsonVars := mapVariables(spec.Variables); len(jsonVars) > 0 {
+		built.opts = append(built.opts, cel2sql.WithJSONVariables(jsonVars...))
+	}
 	if stringsExt {
 		if built.env, err = built.env.Extend(ext.Strings()); err != nil {
 			return nil, err
@@ -123,6 +132,54 @@ func variableDecls(variables map[string]string) ([]cel.EnvOption, error) {
 			return nil, fmt.Errorf("variable %s: %w", name, err)
 		}
 		opts = append(opts, cel.Variable(name, typ))
+	}
+	return opts, nil
+}
+
+// mapVariables returns the names of the map<K,V> variables, sorted.
+func mapVariables(variables map[string]string) []string {
+	var names []string
+	for name, typeName := range variables {
+		if strings.HasPrefix(strings.TrimSpace(typeName), "map<") {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// functionDecls declares each function of an environment's functions list,
+// written as "name(argument types) -> result type", as a global overload.
+// cel2sql translates the call, so the function needs no implementation.
+func functionDecls(functions []string) ([]cel.EnvOption, error) {
+	opts := make([]cel.EnvOption, 0, len(functions))
+	for _, decl := range functions {
+		signature, resultName, ok := strings.Cut(decl, "->")
+		name, argList, ok2 := strings.Cut(strings.TrimSpace(signature), "(")
+		argList, ok3 := strings.CutSuffix(argList, ")")
+		if !ok || !ok2 || !ok3 || strings.TrimSpace(name) == "" {
+			return nil, fmt.Errorf("function %q is not written as name(types) -> type", decl)
+		}
+		result, err := celType(resultName)
+		if err != nil {
+			return nil, fmt.Errorf("function %q: %w", decl, err)
+		}
+		var args []*cel.Type
+		overload := []string{strings.TrimSpace(name)}
+		for rest := strings.TrimSpace(argList); rest != ""; {
+			argName, tail, more := splitTopLevel(rest)
+			if !more {
+				argName, tail = rest, ""
+			}
+			arg, err := celType(argName)
+			if err != nil {
+				return nil, fmt.Errorf("function %q: %w", decl, err)
+			}
+			args = append(args, arg)
+			overload = append(overload, strings.TrimSpace(argName))
+			rest = strings.TrimSpace(tail)
+		}
+		opts = append(opts, cel.Function(strings.TrimSpace(name), cel.Overload(strings.Join(overload, "_"), args, result)))
 	}
 	return opts, nil
 }
@@ -231,14 +288,15 @@ func needsStringsExt(requires []string) bool {
 // and convert for PostgreSQL (or, for type-check, must be rejected).
 // TestCapabilityClaims runs the probes, so a claim cannot outlive the feature.
 var capabilities = map[string]probe{
-	"regex":          {env: envDefault, cel: `name.matches("a+")`, want: "~"},
-	"format":         {env: envDefault, ext: true, cel: `"%s!".format([name]) == "a!"`, want: "FORMAT("},
-	"strings-ext":    {env: envDefault, ext: true, cel: `name.lowerAscii() == "a" && name.split(",").join("-") == "a"`, want: "LOWER("},
-	"native-arrays":  {env: envDefault, cel: `"a" in string_list && string_list[0] == "a"`, want: "ANY(string_list)"},
-	"json":           {env: envProduct, cel: `product.metadata.brand == "Acme"`, want: "->>"},
-	"object-types":   {env: envProduct, cel: `product.price > 1.0`, want: "product.price"},
-	"sql-date-types": {env: envSQLDatetime, cel: `birthday > date("2000-01-01") && scheduled_at.getMonth() == 1`, want: "birthday"},
-	"type-check":     {env: envDefault, cel: `name == 1`, rejected: true},
+	"regex":            {env: envDefault, cel: `name.matches("a+")`, want: "~"},
+	"matches-function": {env: envDefault, cel: `matches(name, "a+")`, want: "~"},
+	"format":           {env: envDefault, ext: true, cel: `"%s!".format([name]) == "a!"`, want: "FORMAT("},
+	"strings-ext":      {env: envDefault, ext: true, cel: `name.lowerAscii() == "a" && name.split(",").join("-") == "a"`, want: "LOWER("},
+	"native-arrays":    {env: envDefault, cel: `"a" in string_list && string_list[0] == "a"`, want: "ANY(string_list)"},
+	"json":             {env: envProduct, cel: `product.metadata.brand == "Acme"`, want: "->>"},
+	"object-types":     {env: envProduct, cel: `product.price > 1.0`, want: "product.price"},
+	"sql-date-types":   {env: envSQLDatetime, cel: `birthday > date("2000-01-01") && scheduled_at.getMonth() == 1`, want: "birthday"},
+	"type-check":       {env: envDefault, cel: `name == 1`, rejected: true},
 }
 
 type probe struct {

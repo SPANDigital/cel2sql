@@ -12,6 +12,7 @@
     bigquery: INTERVAL 10 SECOND
     spark: INTERVAL 10 SECOND
     opensearch: INTERVAL 10 SECOND
+  unexecuted: 'Not a condition: the expression is a duration, so it cannot be a WHERE clause. durations/timestamp_plus_duration runs an interval of the same form in arithmetic.'
 
 - id: timestamps/duration_minute
   cel: |-
@@ -27,6 +28,7 @@
     bigquery: INTERVAL 61 MINUTE
     spark: INTERVAL 61 MINUTE
     opensearch: INTERVAL 61 MINUTE
+  unexecuted: 'Not a condition: the expression is a duration, so it cannot be a WHERE clause. durations/timestamp_minus_negative_duration runs an interval of the same form in arithmetic.'
 
 - id: timestamps/duration_hour
   cel: |-
@@ -42,6 +44,7 @@
     bigquery: INTERVAL 1 HOUR
     spark: INTERVAL 1 HOUR
     opensearch: INTERVAL 1 HOUR
+  unexecuted: 'Not a condition: the expression is a duration, so it cannot be a WHERE clause. durations/timestamp_minus_duration runs an interval of the same form in arithmetic.'
 
 - id: timestamps/timestamp_getSeconds
   cel: created_at.getSeconds()
@@ -55,8 +58,26 @@
     bigquery: EXTRACT(SECOND FROM created_at)
     spark: EXTRACT(SECOND FROM created_at)
     opensearch: EXTRACT(SECOND FROM created_at)
+  unexecuted: 'Not a condition: the expression is an int, so it cannot be a WHERE clause. timestamps/timestamp_getSeconds_comparison runs the same SQL inside a comparison.'
+
+- id: timestamps/timestamp_getSeconds_comparison
+  cel: created_at.getSeconds() == 45
+  env: default
+  sql:
+    postgresql: EXTRACT(SECOND FROM created_at) = 45
+    mysql: EXTRACT(SECOND FROM created_at) = 45
+    sqlite: |-
+      CAST(strftime('%S', created_at) AS INTEGER) = 45
+    duckdb: EXTRACT(SECOND FROM created_at) = 45
+    bigquery: EXTRACT(SECOND FROM created_at) = 45
+    spark: EXTRACT(SECOND FROM created_at) = 45
+    opensearch: EXTRACT(SECOND FROM created_at) = 45
+  rows:
+    dataset: people
+    ids: [18]
 
 - id: timestamps/timestamp_getHours_withTimezone
+  note: MySQL has no AT TIME ZONE. CONVERT_TZ does the conversion from UTC, which is what a DATETIME column holds here; it needs the time zone tables, which the official container image loads, and returns NULL without them. SQLite has no time zone data at all, so the conversion must fail there and not silently return the UTC hour.
   cel: |-
     created_at.getHours("Asia/Tokyo")
   env: default
@@ -64,9 +85,7 @@
     postgresql: |-
       EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')
     mysql: |-
-      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')
-    sqlite: |-
-      CAST(strftime('%H', created_at) AS INTEGER)
+      EXTRACT(HOUR FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))
     duckdb: |-
       EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')
     bigquery: |-
@@ -74,7 +93,32 @@
     spark: |-
       EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')
   error:
-    dialects: [opensearch]
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  unexecuted: 'Not a condition: the expression is an int, so it cannot be a WHERE clause. timestamps/timestamp_getHours_withTimezone_comparison runs the same SQL inside a comparison.'
+
+- id: timestamps/timestamp_getHours_withTimezone_comparison
+  note: Row 1 is 10:00 UTC, which is 19:00 in Tokyo. See timestamps/timestamp_getHours_withTimezone.
+  cel: |-
+    created_at.getHours("Asia/Tokyo") == 19
+  env: default
+  sql:
+    postgresql: |-
+      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 19
+    mysql: |-
+      EXTRACT(HOUR FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) = 19
+    duckdb: |-
+      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 19
+    bigquery: |-
+      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 19
+    spark: |-
+      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 19
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
 
 - id: timestamps/timestamp_sub_duration
   cel: |-
@@ -95,6 +139,9 @@
       created_at - INTERVAL 1 HOUR <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMP)
     opensearch: |-
       DATE_SUB(created_at, INTERVAL 1 HOUR) <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [14]
 
 - id: timestamps/interval_month
   cel: interval(1, MONTH)
@@ -110,6 +157,32 @@
     bigquery: INTERVAL 1 MONTH
     spark: INTERVAL 1 MONTH
     opensearch: INTERVAL 1 MONTH
+  unexecuted: 'Not a condition: the expression is an interval, so it cannot be a WHERE clause. timestamps/date_plus_interval runs it in arithmetic, on the engines where that is settled.'
+
+- id: timestamps/date_plus_interval
+  cel: |-
+    birthday + interval(1, MONTH) > date("2000-01-01")
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: |-
+      birthday + INTERVAL '1 MONTH' > DATE('2000-01-01')
+    mysql: |-
+      birthday + INTERVAL 1 MONTH > DATE('2000-01-01')
+    duckdb: |-
+      birthday + INTERVAL 1 MONTH > DATE('2000-01-01')
+    bigquery: |-
+      birthday + INTERVAL 1 MONTH > DATE('2000-01-01')
+    spark: |-
+      birthday + INTERVAL 1 MONTH > DATE('2000-01-01')
+    opensearch: |-
+      birthday + INTERVAL 1 MONTH > DATE('2000-01-01')
+  unsupported:
+    sqlite: |-
+      The Go library emits birthday + '+'||1||' months', which SQLite evaluates as a number and compares as less than any text, so no row is selected. The right form, with date(), is not settled.
+  rows:
+    dataset: people
+    ids: [2]
 
 - id: timestamps/date_getFullYear
   cel: birthday.getFullYear()
@@ -124,6 +197,24 @@
     bigquery: EXTRACT(YEAR FROM birthday)
     spark: EXTRACT(YEAR FROM birthday)
     opensearch: EXTRACT(YEAR FROM birthday)
+  unexecuted: 'Not a condition: the expression is an int, so it cannot be a WHERE clause. timestamps/date_getFullYear_comparison runs the same SQL inside a comparison.'
+
+- id: timestamps/date_getFullYear_comparison
+  cel: birthday.getFullYear() == 1994
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: EXTRACT(YEAR FROM birthday) = 1994
+    mysql: EXTRACT(YEAR FROM birthday) = 1994
+    sqlite: |-
+      CAST(strftime('%Y', birthday) AS INTEGER) = 1994
+    duckdb: EXTRACT(YEAR FROM birthday) = 1994
+    bigquery: EXTRACT(YEAR FROM birthday) = 1994
+    spark: EXTRACT(YEAR FROM birthday) = 1994
+    opensearch: EXTRACT(YEAR FROM birthday) = 1994
+  rows:
+    dataset: people
+    ids: [1]
 
 - id: timestamps/datetime_getMonth
   cel: scheduled_at.getMonth()
@@ -138,3 +229,22 @@
     bigquery: EXTRACT(MONTH FROM scheduled_at) - 1
     spark: EXTRACT(MONTH FROM scheduled_at) - 1
     opensearch: EXTRACT(MONTH FROM scheduled_at) - 1
+  unexecuted: 'Not a condition: the expression is an int, so it cannot be a WHERE clause. timestamps/datetime_getMonth_comparison runs the same SQL inside a comparison.'
+
+- id: timestamps/datetime_getMonth_comparison
+  note: 'getMonth() counts from 0: January is 0.'
+  cel: scheduled_at.getMonth() == 0
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: EXTRACT(MONTH FROM scheduled_at) - 1 = 0
+    mysql: EXTRACT(MONTH FROM scheduled_at) - 1 = 0
+    sqlite: |-
+      CAST(strftime('%m', scheduled_at) AS INTEGER) - 1 = 0
+    duckdb: EXTRACT(MONTH FROM scheduled_at) - 1 = 0
+    bigquery: EXTRACT(MONTH FROM scheduled_at) - 1 = 0
+    spark: EXTRACT(MONTH FROM scheduled_at) - 1 = 0
+    opensearch: EXTRACT(MONTH FROM scheduled_at) - 1 = 0
+  rows:
+    dataset: people
+    ids: [1]
