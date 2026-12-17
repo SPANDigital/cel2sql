@@ -144,7 +144,8 @@ func TestStringFromBool(t *testing.T) {
 }
 
 // size() of a string counts characters, and LENGTH counts bytes on MySQL.
-// size() of a bytes value counts bytes, which LENGTH does everywhere.
+// size() of a bytes value counts bytes: LENGTH, or octet_length on DuckDB,
+// which has no LENGTH for a BLOB.
 func TestStringAndBytesLength(t *testing.T) {
 	runByDialect(t, map[string]wantByDialect{
 		`size(name) == 3`: {
@@ -161,7 +162,11 @@ func TestStringAndBytesLength(t *testing.T) {
 			opensearch: "LENGTH((CONCAT(name, 'x'))) = 3",
 		},
 		`size(data) == 3`: {
-			postgres: "LENGTH(data) = 3", mysql: "LENGTH(data) = 3", sqlite: "LENGTH(data) = 3", duckdb: "LENGTH(data) = 3",
+			postgres: "LENGTH(data) = 3", mysql: "LENGTH(data) = 3", sqlite: "LENGTH(data) = 3", duckdb: "octet_length(data) = 3",
+			bigquery: "LENGTH(data) = 3", spark: "LENGTH(data) = 3", opensearch: "LENGTH(data) = 3",
+		},
+		`data.size() == 3`: {
+			postgres: "LENGTH(data) = 3", mysql: "LENGTH(data) = 3", sqlite: "LENGTH(data) = 3", duckdb: "octet_length(data) = 3",
 			bigquery: "LENGTH(data) = 3", spark: "LENGTH(data) = 3", opensearch: "LENGTH(data) = 3",
 		},
 	})
@@ -180,6 +185,110 @@ func TestStringAndBytesLength(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "CASE WHEN POSITION(REVERSE('a') IN REVERSE(name)) > 0 THEN LENGTH(name) - "+
 		"POSITION(REVERSE('a') IN REVERSE(name)) - LENGTH('a') + 1 ELSE -1 END = 1", got)
+}
+
+// A bytes literal inside size() has nothing else to give it a type, so it is
+// written as a binary value by itself: '\x...'::bytea on PostgreSQL and
+// '\xHH...'::BLOB on DuckDB, where an untyped '\x...' is text. The literals of
+// MySQL, SQLite, Spark and BigQuery are binary already. Elsewhere, as in a
+// comparison with a bytes column, the literal stays untyped.
+func TestBytesLiteralLength(t *testing.T) {
+	cases := map[string]wantByDialect{
+		// b"\xc3\xab" is ë in UTF-8: two bytes.
+		`size(b"\xc3\xab") == 2`: {
+			postgres: `LENGTH('\xc3ab'::bytea) = 2`, mysql: `LENGTH(X'c3ab') = 2`, sqlite: `LENGTH(X'c3ab') = 2`,
+			duckdb: `octet_length('\xC3\xAB'::BLOB) = 2`, bigquery: `LENGTH(b"\303\253") = 2`, spark: `LENGTH(X'C3AB') = 2`,
+		},
+		// UTF-8 text: zoë is three characters in four bytes.
+		`size(b"zoë") == 4`: {
+			postgres: `LENGTH('\x7a6fc3ab'::bytea) = 4`, mysql: `LENGTH(X'7a6fc3ab') = 4`, sqlite: `LENGTH(X'7a6fc3ab') = 4`,
+			duckdb: `octet_length('\x7A\x6F\xC3\xAB'::BLOB) = 4`, bigquery: `LENGTH(b"\172\157\303\253") = 4`,
+			spark: `LENGTH(X'7A6FC3AB') = 4`,
+		},
+		// A quote, a backslash and a zero byte are written as hex like any other byte.
+		`b"a'\\\x00".size() == 4`: {
+			postgres: `LENGTH('\x61275c00'::bytea) = 4`, mysql: `LENGTH(X'61275c00') = 4`, sqlite: `LENGTH(X'61275c00') = 4`,
+			duckdb: `octet_length('\x61\x27\x5C\x00'::BLOB) = 4`, bigquery: `LENGTH(b"\141\047\134\000") = 4`,
+			spark: `LENGTH(X'61275C00') = 4`,
+		},
+		`size(b"") == 0`: {
+			postgres: `LENGTH('\x'::bytea) = 0`, mysql: `LENGTH(X'') = 0`, sqlite: `LENGTH(X'') = 0`,
+			duckdb: `octet_length(''::BLOB) = 0`, bigquery: `LENGTH(b"") = 0`, spark: `LENGTH(X'') = 0`,
+		},
+		// In a comparison the other operand gives the literal its type.
+		`data == b"ab"`: {
+			postgres: `data = '\x6162'`, mysql: `data = X'6162'`, sqlite: `data = X'6162'`,
+			duckdb: `data = '\x6162'`, bigquery: `data = b"\141\142"`, spark: `data = X'6162'`,
+		},
+	}
+	env := peopleEnv(t)
+	for expr, want := range cases {
+		want.each(func(name string, d dialect.Dialect, wantSQL string) {
+			if name == "opensearch" {
+				return
+			}
+			t.Run(expr+"/"+name, func(t *testing.T) {
+				got, err := convertIn(t, env, d, expr)
+				require.NoError(t, err)
+				assert.Equal(t, wantSQL, got)
+			})
+		})
+	}
+
+	// OpenSearch SQL has no binary literal syntax.
+	_, err := convertIn(t, env, opensearch.New(), `size(b"ab") == 2`)
+	require.Error(t, err)
+
+	// With parameters a bytes literal is a bound []byte. PostgreSQL types a
+	// parameter by the statement, and resolves LENGTH($1) to LENGTH(text), so
+	// the placeholder is cast there; the other drivers bind a binary value.
+	ast, issues := env.Compile(`size(b"\xc3\xab") == 2`)
+	require.NoError(t, issues.Err())
+	for d, want := range map[dialect.Dialect]string{
+		postgres.New(): "LENGTH($1::bytea) = $2",
+		mysql.New():    "LENGTH(?) = ?",
+		sqlite.New():   "LENGTH(?) = ?",
+		duckdb.New():   "octet_length($1) = $2",
+		bigquery.New(): "LENGTH(@p1) = @p2",
+		spark.New():    "LENGTH(?) = ?",
+	} {
+		res, err := cel2sql.ConvertParameterized(ast, cel2sql.WithDialect(d))
+		require.NoError(t, err)
+		assert.Equal(t, want, res.SQL)
+		assert.Equal(t, []any{[]byte{0xc3, 0xab}, int64(2)}, res.Parameters)
+	}
+
+	// In a comparison the column gives the placeholder its type.
+	ast, issues = env.Compile(`data == b"ab"`)
+	require.NoError(t, issues.Err())
+	res, err := cel2sql.ConvertParameterized(ast, cel2sql.WithDialect(postgres.New()))
+	require.NoError(t, err)
+	assert.Equal(t, "data = $1", res.SQL)
+}
+
+// Spark's EXTRACT(SECOND ...) keeps the fraction of a second, so getSeconds()
+// is second(...), with the zone inside it. It is one term, so arithmetic does
+// not parenthesize it, and with parameters the zone is bound first.
+func TestSparkGetSeconds(t *testing.T) {
+	env := peopleEnv(t)
+	for expr, want := range map[string]string{
+		`created_at.getSeconds() == 7`:                           "second(created_at) = 7",
+		`created_at.getSeconds("Asia/Tokyo") == 7`:               "second(created_at AT TIME ZONE 'Asia/Tokyo') = 7",
+		`created_at.getSeconds() * 2 == 14`:                      "second(created_at) * 2 = 14",
+		`60 - created_at.getSeconds("UTC") == 53`:                "60 - second(created_at AT TIME ZONE 'UTC') = 53",
+		`created_at.getSeconds() + created_at.getMinutes() == 1`: "second(created_at) + EXTRACT(MINUTE FROM created_at) = 1",
+	} {
+		got, err := convertIn(t, env, spark.New(), expr)
+		require.NoError(t, err, expr)
+		assert.Equal(t, want, got, expr)
+	}
+
+	ast, issues := env.Compile(`created_at.getSeconds("Asia/Tokyo") == 7`)
+	require.NoError(t, issues.Err())
+	res, err := cel2sql.ConvertParameterized(ast, cel2sql.WithDialect(spark.New()))
+	require.NoError(t, err)
+	assert.Equal(t, "second(created_at AT TIME ZONE ?) = ?", res.SQL)
+	assert.Equal(t, []any{"Asia/Tokyo", int64(7)}, res.Parameters)
 }
 
 // timezoneAccessors is every timestamp accessor that takes a time zone, with

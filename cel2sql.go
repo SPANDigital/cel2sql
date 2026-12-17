@@ -2013,12 +2013,23 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 					return con.visitMaybeNested(argExpr, isBinaryOrTernaryOperator(argExpr))
 				})
 			case argType.GetPrimitive() == exprpb.Type_BYTES:
-				// size() of a bytes value counts bytes, which LENGTH does for a
-				// binary value on every dialect.
+				// size() of a bytes value counts bytes, chosen by the checked
+				// type. A bytes literal here has nothing else to give it a
+				// type, so it is written as a binary value by itself.
+				writeArg := func() error {
+					if lit := argExpr.GetConstExpr(); lit != nil {
+						if _, ok := lit.GetConstantKind().(*exprpb.Constant_BytesValue); ok {
+							return con.writeBytesConstant(lit.GetBytesValue(), true)
+						}
+					}
+					return con.visitMaybeNested(argExpr, isBinaryOrTernaryOperator(argExpr))
+				}
+				if lw, ok := con.dialect.(dialect.BytesLengthWriter); ok {
+					return lw.WriteBytesLength(&con.str, writeArg)
+				}
+				// LENGTH counts bytes for a binary value on the other dialects.
 				con.str.WriteString("LENGTH(")
-				nested := isBinaryOrTernaryOperator(argExpr)
-				err := con.visitMaybeNested(argExpr, nested)
-				if err != nil {
+				if err := writeArg(); err != nil {
 					return err
 				}
 				con.str.WriteString(")")
@@ -2511,24 +2522,40 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 			con.dialect.WriteStringLiteral(&con.str, str)
 		}
 	case *exprpb.Constant_BytesValue:
-		b := c.GetBytesValue()
-
-		if con.parameterize {
-			con.writeParamPlaceholder()
-			con.parameters = append(con.parameters, b)
-		} else {
-			// Validate byte array length to prevent resource exhaustion (CWE-400)
-			if len(b) > maxByteArrayLength {
-				return fmt.Errorf("%w: %d bytes exceeds limit of %d bytes", ErrInvalidByteArrayLength, len(b), maxByteArrayLength)
-			}
-			if err := con.dialect.WriteBytesLiteral(&con.str, b); err != nil {
-				return err
-			}
-		}
+		return con.writeBytesConstant(c.GetBytesValue(), false)
 	default:
 		return newConversionErrorf(errMsgUnsupportedExpression, "constant type: %T", c.ConstantKind)
 	}
 	return nil
+}
+
+// writeBytesConstant writes a bytes constant: a bound parameter in
+// parameterized mode, and otherwise a literal. typed asks for a value that is
+// binary by itself, for a place where nothing else gives it a type (the
+// operand of size()); it uses the dialect's dialect.TypedBytesLiteralWriter or
+// dialect.TypedBytesParamWriter when it has one. Elsewhere, as in a comparison
+// with a bytes column, the plain literal or placeholder takes its type from
+// the other operand.
+func (con *converter) writeBytesConstant(b []byte, typed bool) error {
+	if con.parameterize {
+		if pw, ok := con.dialect.(dialect.TypedBytesParamWriter); ok && typed {
+			pw.WriteTypedBytesParam(&con.str, con.writeParamPlaceholder)
+		} else {
+			con.writeParamPlaceholder()
+		}
+		con.parameters = append(con.parameters, b)
+		return nil
+	}
+	// Validate byte array length to prevent resource exhaustion (CWE-400)
+	if len(b) > maxByteArrayLength {
+		return fmt.Errorf("%w: %d bytes exceeds limit of %d bytes", ErrInvalidByteArrayLength, len(b), maxByteArrayLength)
+	}
+	if typed {
+		if tw, ok := con.dialect.(dialect.TypedBytesLiteralWriter); ok {
+			return tw.WriteTypedBytesLiteral(&con.str, b)
+		}
+	}
+	return con.dialect.WriteBytesLiteral(&con.str, b)
 }
 
 func (con *converter) visitIdent(expr *exprpb.Expr) error {

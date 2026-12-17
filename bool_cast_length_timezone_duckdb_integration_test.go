@@ -29,5 +29,6 @@ func TestBoolCastLengthAndTimeZoneOnDuckDB(t *testing.T) {
 		`CREATE TABLE people (id BIGINT PRIMARY KEY, name VARCHAR, adult BOOLEAN, age BIGINT, data BLOB, created_at TIMESTAMPTZ)`,
 		`'\xC3\xAB'::BLOB`)
 	runCastLengthChecks(ctx, t, conn, duckdb.New())
+	runBytesLengthChecks(ctx, t, conn, duckdb.New())
 	runAccessorValues(ctx, t, conn, duckdb.New(), true)
 }
