@@ -151,7 +151,7 @@ func BasicTests() []ConvertTestCase {
 			Category: CategoryBasic,
 			WantSQL: map[dialect.Name]string{
 				dialect.PostgreSQL: "name = ANY(ARRAY['a', 'b', 'c'])",
-				dialect.MySQL:      "JSON_CONTAINS(JSON_ARRAY('a', 'b', 'c'), CAST(name AS JSON))",
+				dialect.MySQL:      "JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY('a', 'b', 'c'))",
 				dialect.SQLite:     "name IN (SELECT value FROM json_each(json_array('a', 'b', 'c')))",
 				dialect.DuckDB:     "name = ANY(['a', 'b', 'c'])",
 				dialect.BigQuery:   "name IN UNNEST(['a', 'b', 'c'])",

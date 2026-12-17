@@ -24,10 +24,12 @@ func init() {
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
 
-// PostgreSQL implements the optional typed bytes interfaces.
+// PostgreSQL implements the optional typed bytes interfaces, and needs a
+// subscripted list literal or function call in parentheses.
 var (
-	_ dialect.TypedBytesLiteralWriter = (*Dialect)(nil)
-	_ dialect.TypedBytesParamWriter   = (*Dialect)(nil)
+	_ dialect.TypedBytesLiteralWriter       = (*Dialect)(nil)
+	_ dialect.TypedBytesParamWriter         = (*Dialect)(nil)
+	_ dialect.ListIndexOperandParenthesizer = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -594,6 +596,12 @@ func (d *Dialect) SupportsIndexAnalysis() bool { return true }
 
 // SupportsSubqueryExpressions returns true: subqueries may be used as values.
 func (d *Dialect) SupportsSubqueryExpressions() bool { return true }
+
+// ParenthesizeListIndexOperand returns true. It implements
+// dialect.ListIndexOperandParenthesizer: PostgreSQL allows a subscript only
+// after a column reference, a parameter or a parenthesized expression, so
+// ARRAY[1, 2, 3][1] is a syntax error and (ARRAY[1, 2, 3])[1] is not.
+func (d *Dialect) ParenthesizeListIndexOperand() bool { return true }
 
 // WriteBooleanFieldPredicate writes the boolean column unchanged: it is a
 // valid predicate on its own.

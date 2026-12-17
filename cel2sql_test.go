@@ -213,7 +213,7 @@ func TestConvert(t *testing.T) {
 		{
 			name:    "list",
 			args:    args{source: `[1, 2, 3][0] == 1`},
-			want:    "ARRAY[1, 2, 3][1] = 1", // PostgreSQL arrays are 1-indexed
+			want:    "(ARRAY[1, 2, 3])[1] = 1", // PostgreSQL arrays are 1-indexed; a literal is parenthesized to be subscripted
 			wantErr: false,
 		},
 		{

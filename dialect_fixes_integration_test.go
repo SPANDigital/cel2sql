@@ -1,0 +1,269 @@
+package cel2sql_test
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"testing"
+
+	"cel.dev/cel-go/cel"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/testcontainers/testcontainers-go"
+	tcmysql "github.com/testcontainers/testcontainers-go/modules/mysql"
+	"github.com/testcontainers/testcontainers-go/wait"
+
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect"
+	"github.com/spandigital/cel2sql/v4/dialect/mysql"
+	"github.com/spandigital/cel2sql/v4/dialect/postgres"
+	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
+)
+
+// The rows the checks below select from, as (id, name, tags, doc, created_at).
+// tags is written as a JSON array; each engine's loader turns it into its own
+// list type.
+var fixesRows = []struct {
+	id         int
+	name, tags string
+	doc        string
+	createdAt  string
+}{
+	{1, "alice", `["a","b"]`, `{"brand":"Acme","specs":{"color":"red"}}`, "2024-01-01 00:20:00"},
+	{2, "bob", `["x","x!"]`, `{"brand":"Globex","specs":{"color":"blue"}}`, "2024-01-01 00:40:00"},
+	{3, "555-1234 ext", `[]`, `{}`, "2023-12-31 23:00:00"},
+}
+
+// fixesChecks maps a CEL condition to the ids it selects. Each was wrong on at
+// least one engine version before: an error, or other rows. They hold on every
+// engine, except where skip names one and says why.
+var fixesChecks = []struct {
+	cel  string
+	ids  []int64
+	skip map[string]string
+}{
+	// MySQL: JSON_CONTAINS(list, CAST(name AS JSON)) failed with error 3141.
+	{cel: `name in ["alice", "carol"]`, ids: []int64{1}},
+	{cel: `name in ["x\\' OR 1=1 -- ", "bob"]`, ids: []int64{2}},
+	{cel: `"x" in tags`, ids: []int64{2}},
+	{cel: `!(name in ["alice"])`, ids: []int64{2, 3}},
+	// PostgreSQL: ARRAY[1, 2, 3][1] was a syntax error.
+	{cel: `[1, 2, 3][0] == 1`, ids: []int64{1, 2, 3}},
+	{cel: `[name, "z"][0] == "bob"`, ids: []int64{2}},
+	{cel: `name.split(" ")[0] == "555-1234"`, ids: []int64{3}, skip: map[string]string{
+		"sqlite": "split() is not supported on SQLite",
+		"mysql":  "split() is not translated on MySQL (it becomes JSON_ARRAY(name)); a separate defect",
+	}},
+	// DuckDB before 2.0: ~ matched the whole string, and ~* did not exist.
+	{cel: `name.matches("li")`, ids: []int64{1}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
+	{cel: `name.matches("\\d{3}-\\d{4}")`, ids: []int64{3}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
+	{cel: `name.matches("(?i)ALICE")`, ids: []int64{1}, skip: map[string]string{
+		"sqlite": "no regex on SQLite",
+		"mysql":  "MySQL drops (?i) and matches by the column's collation; a separate defect",
+	}},
+	// DuckDB before 2.0: UNNEST(list) AS x bound x to a struct.
+	{cel: `tags.exists(t, t == "b")`, ids: []int64{1}},
+	{cel: `tags.all(t, t != "x")`, ids: []int64{1, 3}},
+	{cel: `tags.exists_one(t, t == "x")`, ids: []int64{2}},
+	{cel: `size(tags.filter(t, t != "x")) == 1`, ids: []int64{2}},
+	{cel: `tags.exists(a, tags.exists(b, b == a + "!"))`, ids: []int64{2}},
+	{cel: `"x!_s" in tags.map(t, t + "_s")`, ids: []int64{2}, skip: map[string]string{
+		"duckdb": "DuckDB 2.0 rejects 'v' = ANY(ARRAY(SELECT ...)); a separate defect " +
+			"(comprehensions/map_transform_membership is unsupported on DuckDB in the conformance suite)",
+	}},
+	// DuckDB: INTERVAL -30 MINUTE was a syntax error.
+	{cel: `created_at - duration("-30m") < timestamp("2024-01-01T00:55:00Z")`, ids: []int64{1, 3}},
+	// MySQL: doc->'$.specs'->>'$.color' was a syntax error. DuckDB 2.0:
+	// doc->'specs'->>'color' = 'red' was a binder error.
+	{cel: `doc.specs.color == "red"`, ids: []int64{1}},
+	{cel: `"red" == doc.specs.color`, ids: []int64{1}},
+	{cel: `doc.brand == "Acme"`, ids: []int64{1}},
+}
+
+func runFixesChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {
+	t.Helper()
+	env := fixesEnv(t)
+	for _, tc := range fixesChecks {
+		t.Run(tc.cel, func(t *testing.T) {
+			if reason, ok := tc.skip[string(d.Name())]; ok {
+				t.Skip(reason)
+			}
+			checkBothForms(ctx, t, conn, env, d, fixesOpts, "people", tc.cel, tc.ids)
+		})
+	}
+}
+
+// productChecks run on the conformance suite's product table, whose columns
+// are typed by a schema.
+var productChecks = []struct {
+	cel string
+	ids []int64
+}{
+	// DuckDB: json_each's value is JSON, and value = 'electronics' failed.
+	{cel: `"electronics" in product.tags`, ids: []int64{1, 3}},
+	{cel: `product.metadata.specs.color == "red"`, ids: []int64{1}},
+}
+
+func runProductChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {
+	t.Helper()
+	env, opts := productEnv(t)
+	for _, tc := range productChecks {
+		t.Run(tc.cel, func(t *testing.T) {
+			checkBothForms(ctx, t, conn, env, d, opts, "product", tc.cel, tc.ids)
+		})
+	}
+}
+
+// checkBothForms runs the inline and the parameterized conversion of expr and
+// compares the ids each selects with want.
+func checkBothForms(ctx context.Context, t *testing.T, conn *sql.Conn, env *cel.Env, d dialect.Dialect,
+	opts []cel2sql.ConvertOption, table, expr string, want []int64,
+) {
+	t.Helper()
+	ast, issues := env.Compile(expr)
+	require.NoError(t, issues.Err())
+	all := append([]cel2sql.ConvertOption{cel2sql.WithDialect(d)}, opts...)
+	inline, err := cel2sql.Convert(ast, all...)
+	require.NoError(t, err)
+	param, err := cel2sql.ConvertParameterized(ast, all...)
+	require.NoError(t, err)
+	assert.Equal(t, want, selectIDsFrom(ctx, t, conn, table, inline, nil), inline)
+	assert.Equal(t, want, selectIDsFrom(ctx, t, conn, table, param.SQL, param.Parameters), param.SQL)
+}
+
+func selectIDsFrom(ctx context.Context, t *testing.T, conn *sql.Conn, table, where string, args []any) []int64 {
+	t.Helper()
+	// #nosec G202 - The table is a constant of this file, and the condition is
+	// the output under test, which must run as generated.
+	rows, err := conn.QueryContext(ctx, "SELECT id FROM "+table+" WHERE "+where+" ORDER BY id", args...)
+	require.NoError(t, err, where)
+	defer func() { _ = rows.Close() }()
+	got := []int64{}
+	for rows.Next() {
+		var id int64
+		require.NoError(t, rows.Scan(&id))
+		got = append(got, id)
+	}
+	require.NoError(t, rows.Err())
+	return got
+}
+
+// fixesSchema is the DDL for one engine: the people and product tables, and
+// how a JSON array of strings is written as that engine's list value.
+type fixesSchema struct {
+	people, product string
+	list            func(jsonArray string) string
+}
+
+func loadFixesRows(ctx context.Context, t *testing.T, conn *sql.Conn, s fixesSchema) {
+	t.Helper()
+	exec := func(stmt string) {
+		_, err := conn.ExecContext(ctx, stmt)
+		require.NoError(t, err, stmt)
+	}
+	exec(s.people)
+	for _, r := range fixesRows {
+		exec(fmt.Sprintf("INSERT INTO people (id, name, tags, doc, created_at) VALUES (%d, '%s', %s, '%s', '%s')",
+			r.id, r.name, s.list(r.tags), r.doc, r.createdAt))
+	}
+	exec(s.product)
+	for _, stmt := range []string{
+		`INSERT INTO product (id, name, metadata, tags) VALUES (1, 'Widget', '{"specs":{"color":"red"}}', '["electronics","sale"]')`,
+		`INSERT INTO product (id, name, metadata, tags) VALUES (2, 'Gadget', '{"specs":{"color":"blue"}}', '["toys"]')`,
+		`INSERT INTO product (id, name, metadata, tags) VALUES (3, 'Thing', '{}', '["electronics"]')`,
+	} {
+		exec(stmt)
+	}
+}
+
+func jsonListAsIs(jsonArray string) string { return "'" + jsonArray + "'" }
+
+// TestDialectFixesOnPostgreSQL runs the checks on PostgreSQL 16 and 17.
+func TestDialectFixesOnPostgreSQL(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	ctx := context.Background()
+	for _, image := range []string{"postgres:16-alpine", "postgres:17-alpine"} {
+		t.Run(image, func(t *testing.T) {
+			container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+				ContainerRequest: testcontainers.ContainerRequest{
+					Image:        image,
+					ExposedPorts: []string{"5432/tcp"},
+					Env:          map[string]string{"POSTGRES_PASSWORD": "password", "POSTGRES_DB": "testdb"},
+					WaitingFor:   wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
+				},
+				Started: true,
+			})
+			t.Cleanup(func() { _ = testcontainers.TerminateContainer(container) })
+			require.NoError(t, err)
+			host, err := container.Host(ctx)
+			require.NoError(t, err)
+			port, err := container.MappedPort(ctx, "5432")
+			require.NoError(t, err)
+			conn := singleConn(ctx, t, "postgres",
+				"host="+host+" port="+port.Port()+" user=postgres password=password dbname=testdb sslmode=disable")
+			_, err = conn.ExecContext(ctx, "SET TIME ZONE 'UTC'")
+			require.NoError(t, err)
+			loadFixesRows(ctx, t, conn, fixesSchema{
+				people:  `CREATE TABLE people (id BIGINT PRIMARY KEY, name TEXT, tags TEXT[], doc JSONB, created_at TIMESTAMPTZ)`,
+				product: `CREATE TABLE product (id BIGINT PRIMARY KEY, name TEXT, metadata JSONB, tags JSONB)`,
+				list: func(jsonArray string) string {
+					return "ARRAY(SELECT jsonb_array_elements_text('" + jsonArray + "'))"
+				},
+			})
+			runFixesChecks(ctx, t, conn, postgres.New())
+			runProductChecks(ctx, t, conn, postgres.New())
+		})
+	}
+}
+
+// TestDialectFixesOnMySQL runs the checks on MySQL 8.0 and 8.4. Strings
+// compare exactly, as in the conformance suite's fixtures.
+func TestDialectFixesOnMySQL(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	ctx := context.Background()
+	for _, image := range []string{"mysql:8.0", "mysql:8.4"} {
+		t.Run(image, func(t *testing.T) {
+			container, err := tcmysql.Run(ctx, image,
+				tcmysql.WithDatabase("testdb"), tcmysql.WithUsername("testuser"), tcmysql.WithPassword("testpass"))
+			t.Cleanup(func() { _ = testcontainers.TerminateContainer(container) })
+			require.NoError(t, err)
+			host, err := container.Host(ctx)
+			require.NoError(t, err)
+			port, err := container.MappedPort(ctx, "3306")
+			require.NoError(t, err)
+			conn := singleConn(ctx, t, "mysql",
+				fmt.Sprintf("testuser:testpass@tcp(%s:%s)/testdb?charset=utf8mb4", host, port.Port()))
+			_, err = conn.ExecContext(ctx, "SET time_zone = '+00:00'")
+			require.NoError(t, err)
+			loadFixesRows(ctx, t, conn, fixesSchema{
+				people: `CREATE TABLE people (id BIGINT PRIMARY KEY, name VARCHAR(255) COLLATE utf8mb4_0900_as_cs, ` +
+					`tags JSON, doc JSON, created_at DATETIME(6))`,
+				product: `CREATE TABLE product (id BIGINT PRIMARY KEY, name VARCHAR(255) COLLATE utf8mb4_0900_as_cs, metadata JSON, tags JSON)`,
+				list:    jsonListAsIs,
+			})
+			runFixesChecks(ctx, t, conn, mysql.New())
+			runProductChecks(ctx, t, conn, mysql.New())
+		})
+	}
+}
+
+// TestDialectFixesOnSQLite runs the checks on SQLite, where lists and JSON
+// are JSON text.
+func TestDialectFixesOnSQLite(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	ctx := context.Background()
+	conn := singleConn(ctx, t, "sqlite", ":memory:")
+	loadFixesRows(ctx, t, conn, fixesSchema{
+		people:  `CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, tags TEXT, doc TEXT, created_at TEXT)`,
+		product: `CREATE TABLE product (id INTEGER PRIMARY KEY, name TEXT, metadata TEXT, tags TEXT)`,
+		list:    jsonListAsIs,
+	})
+	runFixesChecks(ctx, t, conn, sqlite.New())
+	runProductChecks(ctx, t, conn, sqlite.New())
+}

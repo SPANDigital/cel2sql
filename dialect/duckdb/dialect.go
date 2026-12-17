@@ -23,10 +23,13 @@ func init() {
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
 
-// DuckDB implements the optional bytes interfaces.
+// DuckDB implements the optional bytes interfaces, and writes its own UNNEST
+// alias and nested JSON access.
 var (
 	_ dialect.BytesLengthWriter       = (*Dialect)(nil)
 	_ dialect.TypedBytesLiteralWriter = (*Dialect)(nil)
+	_ dialect.UnnestAliasWriter       = (*Dialect)(nil)
+	_ dialect.JSONPathAccessWriter    = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -93,20 +96,24 @@ func (d *Dialect) WriteStringConcat(w *strings.Builder, writeLHS, writeRHS func(
 	return writeRHS()
 }
 
-// WriteRegexMatch writes a DuckDB regex match expression using ~ or ~*.
+// WriteRegexMatch writes regexp_matches(target, 'pattern'), with the option
+// 'i' when the match ignores case.
+//
+// regexp_matches is true when the pattern matches any part of the string, as
+// CEL's matches() is, on every DuckDB version. The ~ operator is not: before
+// DuckDB 2.0 it must match the whole string, and ~* does not exist before 2.0.
 func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, pattern string, caseInsensitive bool) error {
+	w.WriteString("regexp_matches(")
 	if err := writeTarget(); err != nil {
 		return err
 	}
+	w.WriteString(", '")
+	w.WriteString(strings.ReplaceAll(pattern, "'", "''"))
+	w.WriteString("'")
 	if caseInsensitive {
-		w.WriteString(" ~* ")
-	} else {
-		w.WriteString(" ~ ")
+		w.WriteString(", 'i'")
 	}
-	escaped := strings.ReplaceAll(pattern, "'", "''")
-	w.WriteString("'")
-	w.WriteString(escaped)
-	w.WriteString("'")
+	w.WriteString(")")
 	return nil
 }
 
@@ -282,6 +289,35 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// WriteJSONPathAccess writes a JSON field access below writeBase. It
+// implements dialect.JSONPathAccessWriter. One field is base->>'f' (or
+// base->'f'). A text access of more than one field is written in
+// parentheses, (base->'a'->>'b'): DuckDB 2.0 reads base->'a'->>'b' = 'v' as
+// base->('a'->>('b' = 'v')), which is an error, where 1.x reads it as a
+// comparison of the access.
+func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, isFinal bool) error {
+	wrap := isFinal && len(path) > 1
+	if wrap {
+		w.WriteString("(")
+	}
+	if err := writeBase(); err != nil {
+		return err
+	}
+	for i, field := range path {
+		if isFinal && i == len(path)-1 {
+			w.WriteString("->>'")
+		} else {
+			w.WriteString("->'")
+		}
+		w.WriteString(escapeJSONFieldName(field))
+		w.WriteString("'")
+	}
+	if wrap {
+		w.WriteString(")")
+	}
+	return nil
+}
+
 // WriteJSONExistence writes a DuckDB JSON key existence check using json_exists.
 func (d *Dialect) WriteJSONExistence(w *strings.Builder, _ bool, fieldName string, writeBase func() error) error {
 	w.WriteString("json_exists(")
@@ -331,13 +367,16 @@ func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string
 }
 
 // WriteJSONArrayMembership writes DuckDB JSON array membership using
-// EXISTS (SELECT 1 FROM json_each(arr) WHERE value = elem).
+// EXISTS (SELECT 1 FROM json_each(arr) WHERE json_extract_string(value, '$') = elem).
+//
+// json_each's value column is JSON, so value = 'x' casts 'x' to JSON and fails
+// as malformed JSON; json_extract_string gives the element as text.
 func (d *Dialect) WriteJSONArrayMembership(w *strings.Builder, _ string, writeElem func() error, writeArray func() error) error {
 	w.WriteString("EXISTS (SELECT 1 FROM json_each(")
 	if err := writeArray(); err != nil {
 		return err
 	}
-	w.WriteString(") WHERE value = ")
+	w.WriteString(") WHERE json_extract_string(value, '$') = ")
 	if err := writeElem(); err != nil {
 		return err
 	}
@@ -346,13 +385,14 @@ func (d *Dialect) WriteJSONArrayMembership(w *strings.Builder, _ string, writeEl
 }
 
 // WriteNestedJSONArrayMembership writes DuckDB nested JSON array membership using
-// EXISTS (SELECT 1 FROM json_each(arr) WHERE value = elem).
+// EXISTS (SELECT 1 FROM json_each(arr) WHERE json_extract_string(value, '$') = elem),
+// for the same reason as WriteJSONArrayMembership.
 func (d *Dialect) WriteNestedJSONArrayMembership(w *strings.Builder, writeElem func() error, writeArray func() error) error {
 	w.WriteString("EXISTS (SELECT 1 FROM json_each(")
 	if err := writeArray(); err != nil {
 		return err
 	}
-	w.WriteString(") WHERE value = ")
+	w.WriteString(") WHERE json_extract_string(value, '$') = ")
 	if err := writeElem(); err != nil {
 		return err
 	}
@@ -362,20 +402,53 @@ func (d *Dialect) WriteNestedJSONArrayMembership(w *strings.Builder, writeElem f
 
 // --- Timestamps ---
 
-// WriteDuration writes a DuckDB INTERVAL literal.
+// WriteDuration writes a DuckDB INTERVAL literal. A negative count is written
+// in parentheses, INTERVAL (-30) MINUTE: DuckDB's parser accepts only an
+// unsigned number or a parenthesized expression after INTERVAL, and rejects
+// INTERVAL -30 MINUTE.
 func (d *Dialect) WriteDuration(w *strings.Builder, value int64, unit string) {
+	if value < 0 {
+		fmt.Fprintf(w, "INTERVAL (%d) %s", value, unit)
+		return
+	}
 	fmt.Fprintf(w, "INTERVAL %d %s", value, unit)
 }
 
-// WriteInterval writes a DuckDB INTERVAL expression.
+// WriteInterval writes a DuckDB INTERVAL expression. The count is written in
+// parentheses unless it is an unsigned integer literal, for the reason given
+// at WriteDuration: INTERVAL $1 MONTH and INTERVAL -1 MONTH are syntax errors
+// on DuckDB, INTERVAL ($1) MONTH and INTERVAL (-1) MONTH are not.
 func (d *Dialect) WriteInterval(w *strings.Builder, writeValue func() error, unit string) error {
 	w.WriteString("INTERVAL ")
+	start := w.Len()
 	if err := writeValue(); err != nil {
 		return err
+	}
+	if written := w.String()[start:]; !isUnsignedInteger(written) {
+		// The value is already written; put it in parentheses.
+		out := w.String()
+		w.Reset()
+		w.WriteString(out[:start])
+		w.WriteString("(")
+		w.WriteString(written)
+		w.WriteString(")")
 	}
 	w.WriteString(" ")
 	w.WriteString(unit)
 	return nil
+}
+
+// isUnsignedInteger reports whether s is one or more ASCII digits.
+func isUnsignedInteger(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // WriteExtract writes a DuckDB EXTRACT expression.
@@ -474,6 +547,16 @@ func (d *Dialect) WriteJoin(w *strings.Builder, writeArray, writeDelim func() er
 }
 
 // --- Comprehensions ---
+
+// WriteUnnestAlias writes " AS _t(alias)". It implements
+// dialect.UnnestAliasWriter: before DuckDB 2.0, UNNEST(list) AS x names the
+// one-column table x, so x is a struct holding the element; naming the column
+// binds the element itself on every version.
+func (d *Dialect) WriteUnnestAlias(w *strings.Builder, alias string) {
+	w.WriteString(" AS _t(")
+	w.WriteString(alias)
+	w.WriteString(")")
+}
 
 // WriteUnnest writes DuckDB UNNEST for array unnesting.
 func (d *Dialect) WriteUnnest(w *strings.Builder, writeSource func() error) error {

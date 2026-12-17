@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/spandigital/cel2sql/v4/dialect"
+
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
 )
 
@@ -128,7 +130,47 @@ func (con *converter) visitNestedJSONForArray(expr *exprpb.Expr) error {
 
 	// For array operations, we need to use -> throughout to preserve JSON type
 	// Use a specialized builder that doesn't convert to text
+	if pw, ok := con.dialect.(dialect.JSONPathAccessWriter); ok {
+		writeBase, path, err := con.jsonArrayPathSteps(expr)
+		if err != nil {
+			return err
+		}
+		if len(path) == 0 {
+			return writeBase()
+		}
+		return pw.WriteJSONPathAccess(&con.str, writeBase, path, false)
+	}
 	return con.buildJSONPathForArray(expr)
+}
+
+// jsonArrayPathSteps splits the access that buildJSONPathForArray writes into
+// its base and the fields below it, for a dialect.JSONPathAccessWriter. It
+// follows the same rules: table.jsonfield is the base itself, with no field
+// below it.
+func (con *converter) jsonArrayPathSteps(expr *exprpb.Expr) (func() error, []string, error) {
+	selectExpr := expr.GetSelectExpr()
+	if selectExpr == nil {
+		return nil, nil, fmt.Errorf("%w: expected select expression for JSON array path", ErrInvalidJSONPath)
+	}
+	operand := selectExpr.GetOperand()
+	field := selectExpr.GetField()
+	if operand.GetSelectExpr() != nil && con.hasJSONFieldInChain(operand) {
+		writeBase, path, err := con.jsonArrayPathSteps(operand)
+		if err != nil {
+			return nil, nil, err
+		}
+		return writeBase, append(path, field), nil
+	}
+	if operandIdent := operand.GetIdentExpr(); operandIdent != nil {
+		tableName := operandIdent.GetName()
+		return func() error {
+			con.str.WriteString(tableName)
+			con.str.WriteString(".")
+			con.str.WriteString(field)
+			return nil
+		}, nil, nil
+	}
+	return func() error { return con.visit(operand) }, []string{field}, nil
 }
 
 // buildJSONPathForArray constructs a JSON path for array operations, using -> throughout
@@ -276,7 +318,45 @@ func (con *converter) getJSONArrayFunction(expr *exprpb.Expr) string {
 // buildJSONPath constructs the full JSON path for nested field access
 func (con *converter) buildJSONPath(expr *exprpb.Expr) error {
 	con.logger.Debug("building JSON path for nested access")
+	if pw, ok := con.dialect.(dialect.JSONPathAccessWriter); ok {
+		writeBase, path, err := con.jsonPathSteps(expr)
+		if err != nil {
+			return err
+		}
+		return pw.WriteJSONPathAccess(&con.str, writeBase, path, true)
+	}
 	return con.buildJSONPathInternal(expr, true)
+}
+
+// jsonPathSteps splits the access that buildJSONPathInternal writes into its
+// base and the one or more fields below it, for a
+// dialect.JSONPathAccessWriter. It follows the same rules for where the JSON
+// value starts.
+func (con *converter) jsonPathSteps(expr *exprpb.Expr) (func() error, []string, error) {
+	selectExpr := expr.GetSelectExpr()
+	if selectExpr == nil {
+		return nil, nil, fmt.Errorf("%w: expected select expression for JSON path", ErrInvalidJSONPath)
+	}
+	operand := selectExpr.GetOperand()
+	field := selectExpr.GetField()
+	if operandSelect := operand.GetSelectExpr(); operandSelect != nil {
+		if tableName, columnName, ok := con.getTableAndFieldFromSelectChain(operand); ok && !con.isJSONVariable(tableName) {
+			return func() error {
+				con.str.WriteString(tableName)
+				con.str.WriteString(".")
+				con.str.WriteString(columnName)
+				return nil
+			}, []string{field}, nil
+		}
+		if con.shouldUseJSONPath(operandSelect.GetOperand(), operandSelect.GetField()) {
+			writeBase, path, err := con.jsonPathSteps(operand)
+			if err != nil {
+				return nil, nil, err
+			}
+			return writeBase, append(path, field), nil
+		}
+	}
+	return func() error { return con.visit(operand) }, []string{field}, nil
 }
 
 // buildJSONPathInternal is the internal implementation that tracks if this is the final field

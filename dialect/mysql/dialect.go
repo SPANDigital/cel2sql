@@ -23,6 +23,9 @@ func init() {
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
 
+// MySQL writes a nested JSON access as one path.
+var _ dialect.JSONPathAccessWriter = (*Dialect)(nil)
+
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.MySQL }
 
@@ -95,17 +98,23 @@ func (d *Dialect) WriteLikeEscape(w *strings.Builder) {
 	w.WriteString(" ESCAPE '\\\\'")
 }
 
-// WriteArrayMembership writes a MySQL array membership test using JSON_CONTAINS.
+// WriteArrayMembership writes a MySQL array membership test,
+// JSON_OVERLAPS(JSON_ARRAY(elem), array).
+//
+// JSON_ARRAY(elem) makes the element a JSON value of its own type. The
+// earlier JSON_CONTAINS(array, CAST(elem AS JSON)) parsed a string element as
+// JSON text, so any string that is not itself JSON failed with error 3141
+// "Invalid JSON text in argument 1 to function cast_as_json".
 func (d *Dialect) WriteArrayMembership(w *strings.Builder, writeElem func() error, writeArray func() error) error {
-	w.WriteString("JSON_CONTAINS(")
-	if err := writeArray(); err != nil {
-		return err
-	}
-	w.WriteString(", CAST(")
+	w.WriteString("JSON_OVERLAPS(JSON_ARRAY(")
 	if err := writeElem(); err != nil {
 		return err
 	}
-	w.WriteString(" AS JSON))")
+	w.WriteString("), ")
+	if err := writeArray(); err != nil {
+		return err
+	}
+	w.WriteString(")")
 	return nil
 }
 
@@ -272,6 +281,27 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 		w.WriteString(escaped)
 		w.WriteString("'")
 	}
+	return nil
+}
+
+// WriteJSONPathAccess writes a JSON field access below writeBase as one path,
+// base->>'$.a.b' (or base->'$.a.b'). It implements
+// dialect.JSONPathAccessWriter: MySQL allows -> and ->> only directly after a
+// column, so the chain base->'$.a'->>'$.b' is a syntax error (1064).
+func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, isFinal bool) error {
+	if err := writeBase(); err != nil {
+		return err
+	}
+	if isFinal {
+		w.WriteString("->>'$")
+	} else {
+		w.WriteString("->'$")
+	}
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
+	w.WriteString("'")
 	return nil
 }
 
