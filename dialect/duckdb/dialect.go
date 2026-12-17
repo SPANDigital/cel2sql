@@ -23,6 +23,12 @@ func init() {
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
 
+// DuckDB implements the optional bytes interfaces.
+var (
+	_ dialect.BytesLengthWriter       = (*Dialect)(nil)
+	_ dialect.TypedBytesLiteralWriter = (*Dialect)(nil)
+)
+
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.DuckDB }
 
@@ -43,6 +49,31 @@ func (d *Dialect) WriteBytesLiteral(w *strings.Builder, value []byte) error {
 		fmt.Fprintf(w, "%02x", b)
 	}
 	w.WriteString("'")
+	return nil
+}
+
+// WriteTypedBytesLiteral writes a DuckDB BLOB literal, '\xHH\xHH...'::BLOB,
+// with every byte escaped. It implements dialect.TypedBytesLiteralWriter: an
+// untyped string is text on DuckDB, and a string cast to BLOB reads \xHH as one
+// byte and any other character as itself, so the hex digits of
+// WriteBytesLiteral must not be run together here.
+func (d *Dialect) WriteTypedBytesLiteral(w *strings.Builder, value []byte) error {
+	w.WriteString("'")
+	for _, b := range value {
+		fmt.Fprintf(w, "\\x%02X", b)
+	}
+	w.WriteString("'::BLOB")
+	return nil
+}
+
+// WriteBytesLength writes octet_length(expr). It implements
+// dialect.BytesLengthWriter: DuckDB has no LENGTH for a BLOB.
+func (d *Dialect) WriteBytesLength(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("octet_length(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
 	return nil
 }
 

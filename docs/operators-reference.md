@@ -83,6 +83,7 @@ status == "active" || status == "pending"
 | `matches()` | Regex pattern match | `email.matches(r".*@test\.com")` | `email ~ '.*@test\.com'` |
 | `+` | String concatenation | `first + " " + last` | `first \|\| ' ' \|\| last` |
 | `size()` | String length in characters | `size(name)` | `LENGTH(name)` (MySQL: `CHAR_LENGTH(name)`, because `LENGTH` counts bytes there) |
+| `size()` | Bytes length in bytes | `size(data)`, `size(b"\xc3\xab")` | `LENGTH(data)`, `LENGTH('\xc3ab'::bytea)` (DuckDB: `octet_length(data)`, `octet_length('\xC3\xAB'::BLOB)`, since DuckDB has no `LENGTH` for a BLOB; MySQL, SQLite and Spark: `LENGTH(X'c3ab')`) |
 | `split()` | Split string to array | `"a,b,c".split(",")` | `STRING_TO_ARRAY('a,b,c', ',')` |
 | `split(limit)` | Split with limit | `text.split(",", 3)` | `(STRING_TO_ARRAY(text, ','))[1:3]` |
 | `join()` | Join array to string | `tags.join(",")` | `ARRAY_TO_STRING(tags, ',', '')` |
@@ -255,7 +256,7 @@ int(created_at)
 | `getDayOfYear()` | Get day of year (0-based) | `created_at.getDayOfYear()` | `EXTRACT(DOY FROM created_at) - 1` |
 | `getHours()` | Get hours | `created_at.getHours()` | `EXTRACT(HOUR FROM created_at)` |
 | `getMinutes()` | Get minutes | `created_at.getMinutes()` | `EXTRACT(MINUTE FROM created_at)` |
-| `getSeconds()` | Get whole seconds | `created_at.getSeconds()` | `FLOOR(EXTRACT(SECOND FROM created_at))` (other dialects: `EXTRACT(SECOND FROM created_at)`) |
+| `getSeconds()` | Get whole seconds | `created_at.getSeconds()` | `FLOOR(EXTRACT(SECOND FROM created_at))` (Spark: `second(created_at)`, since its `EXTRACT(SECOND ...)` keeps the fraction; SQLite: `CAST(strftime('%S', created_at) AS INTEGER)`; other dialects: `EXTRACT(SECOND FROM created_at)`) |
 | `getMilliseconds()` | Milliseconds within the second, 0 to 999 | `created_at.getMilliseconds()` | `FLOOR(EXTRACT(MILLISECONDS FROM created_at)) % 1000` (MySQL: `EXTRACT(MICROSECOND FROM created_at) DIV 1000`; Spark: rejected) |
 | `getHours(tz)` and the other accessors with a time zone | Value in that zone | `created_at.getHours("Asia/Tokyo")` | `EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')` (MySQL: `EXTRACT(HOUR FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))`; SQLite and OpenSearch: rejected with `ErrUnsupportedDialectFeature`) |
 

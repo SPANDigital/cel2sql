@@ -72,12 +72,71 @@ var castLengthChecks = []struct {
 	// size(): characters for a string, bytes for a bytes value.
 	{cel: `size(name) == 3`, ids: []int64{1, 2}},
 	{cel: `name.size() == 4`, ids: []int64{}},
-	{cel: `size(data) == 2`, ids: []int64{1}, skip: map[string]string{
-		"duckdb": "size() of bytes is written LENGTH(data), and DuckDB has no length(BLOB); a separate defect",
-	}},
+	{cel: `size(data) == 2`, ids: []int64{1}},
 	{cel: `name.lastIndexOf("ë") == 2`, ids: []int64{1}, skip: map[string]string{
 		"sqlite": "lastIndexOf() needs POSITION and REVERSE, which SQLite lacks",
 	}},
+}
+
+// bytesLengthChecks measure bytes values: the column (two bytes in row 1,
+// NULL elsewhere) and literals, which have nothing else to give them a type
+// inside size(). Each is run inline and with parameters.
+var bytesLengthChecks = []struct {
+	cel  string
+	ids  []int64
+	skip map[string]string
+}{
+	{cel: `size(data) == 2`, ids: []int64{1}},
+	{cel: `data.size() > 0`, ids: []int64{1}},
+	// ë in UTF-8 is two bytes; as text, its escape would be longer.
+	{cel: `size(b"\xc3\xab") == 2`, ids: []int64{1, 2, 3, 4}},
+	// zoë is three characters in four bytes.
+	{cel: `size(b"zoë") == 4`, ids: []int64{1, 2, 3, 4}},
+	// A quote, a backslash and a zero byte.
+	{cel: `b"a'\\\x00".size() == 4`, ids: []int64{1, 2, 3, 4}},
+	{cel: `size(b"") == 0`, ids: []int64{1, 2, 3, 4}},
+	{cel: `size(data) == size(b"\xc3\xab")`, ids: []int64{1}},
+	// In a comparison the column gives the literal its type.
+	{cel: `data == b"\xc3\xab"`, ids: []int64{1}, skip: map[string]string{
+		"duckdb": "inline, the untyped '\\xc3ab' is read as the characters, not as two bytes; " +
+			"a separate defect (casts/cast_bytes_comparison is unsupported on DuckDB in the conformance suite)",
+	}},
+}
+
+func runBytesLengthChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {
+	t.Helper()
+	env := peopleEnv(t)
+	for _, tc := range bytesLengthChecks {
+		t.Run(tc.cel, func(t *testing.T) {
+			if reason, ok := tc.skip[string(d.Name())]; ok {
+				t.Skip(reason)
+			}
+			ast, issues := env.Compile(tc.cel)
+			require.NoError(t, issues.Err())
+			inline, err := cel2sql.Convert(ast, cel2sql.WithDialect(d))
+			require.NoError(t, err)
+			param, err := cel2sql.ConvertParameterized(ast, cel2sql.WithDialect(d))
+			require.NoError(t, err)
+			assert.Equal(t, tc.ids, selectIDs(ctx, t, conn, inline, nil), inline)
+			assert.Equal(t, tc.ids, selectIDs(ctx, t, conn, param.SQL, param.Parameters), param.SQL)
+		})
+	}
+}
+
+func selectIDs(ctx context.Context, t *testing.T, conn *sql.Conn, where string, args []any) []int64 {
+	t.Helper()
+	// #nosec G202 - The condition is the output under test and must run as generated.
+	rows, err := conn.QueryContext(ctx, "SELECT id FROM people WHERE "+where+" ORDER BY id", args...)
+	require.NoError(t, err, where)
+	defer func() { _ = rows.Close() }()
+	got := []int64{}
+	for rows.Next() {
+		var id int64
+		require.NoError(t, rows.Scan(&id))
+		got = append(got, id)
+	}
+	require.NoError(t, rows.Err())
+	return got
 }
 
 func runCastLengthChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {
@@ -252,6 +311,7 @@ func TestBoolCastLengthAndTimeZoneOnPostgreSQL(t *testing.T) {
 				`CREATE TABLE people (id BIGINT PRIMARY KEY, name TEXT, adult BOOLEAN, age BIGINT, data BYTEA, created_at TIMESTAMPTZ)`,
 				`'\xc3ab'`)
 			runCastLengthChecks(ctx, t, conn, postgres.New())
+			runBytesLengthChecks(ctx, t, conn, postgres.New())
 			runAccessorValues(ctx, t, conn, postgres.New(), true)
 		})
 	}
@@ -283,6 +343,7 @@ func TestBoolCastLengthAndTimeZoneOnMySQL(t *testing.T) {
 				`CREATE TABLE people (id BIGINT PRIMARY KEY, name VARCHAR(255), adult BOOLEAN, age BIGINT, data VARBINARY(255), created_at DATETIME(6))`,
 				`X'C3AB'`)
 			runCastLengthChecks(ctx, t, conn, mysql.New())
+			runBytesLengthChecks(ctx, t, conn, mysql.New())
 			runAccessorValues(ctx, t, conn, mysql.New(), true)
 		})
 	}
@@ -301,5 +362,6 @@ func TestBoolCastAndLengthOnSQLite(t *testing.T) {
 		`CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, adult INTEGER, age INTEGER, data BLOB, created_at TEXT)`,
 		`X'C3AB'`)
 	runCastLengthChecks(ctx, t, conn, sqlite.New())
+	runBytesLengthChecks(ctx, t, conn, sqlite.New())
 	runAccessorValues(ctx, t, conn, sqlite.New(), false)
 }

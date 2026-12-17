@@ -24,6 +24,12 @@ func init() {
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
 
+// PostgreSQL implements the optional typed bytes interfaces.
+var (
+	_ dialect.TypedBytesLiteralWriter = (*Dialect)(nil)
+	_ dialect.TypedBytesParamWriter   = (*Dialect)(nil)
+)
+
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.PostgreSQL }
 
@@ -43,6 +49,26 @@ func (d *Dialect) WriteBytesLiteral(w *strings.Builder, value []byte) error {
 	w.WriteString(hex.EncodeToString(value))
 	w.WriteString("'")
 	return nil
+}
+
+// WriteTypedBytesLiteral writes '\x...'::bytea. It implements
+// dialect.TypedBytesLiteralWriter: an untyped '\x...' is text unless something,
+// such as a comparison with a bytea, gives it a type, and LENGTH of text counts
+// characters.
+func (d *Dialect) WriteTypedBytesLiteral(w *strings.Builder, value []byte) error {
+	if err := d.WriteBytesLiteral(w, value); err != nil {
+		return err
+	}
+	w.WriteString("::bytea")
+	return nil
+}
+
+// WriteTypedBytesParam writes $N::bytea. It implements
+// dialect.TypedBytesParamWriter: PostgreSQL resolves a parameter that nothing
+// else gives a type to text, so LENGTH($1) would measure the bytes as text.
+func (d *Dialect) WriteTypedBytesParam(w *strings.Builder, writePlaceholder func()) {
+	writePlaceholder()
+	w.WriteString("::bytea")
 }
 
 // WriteParamPlaceholder writes a PostgreSQL positional parameter ($1, $2, ...).

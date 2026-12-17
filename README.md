@@ -185,11 +185,19 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 | Timestamp cast | `TIMESTAMP WITH TIME ZONE` | `DATETIME` | `datetime()` | `TIMESTAMPTZ` | `TIMESTAMP` | `TIMESTAMP` | `TIMESTAMP` |
 | Contains | `POSITION()` | `LOCATE()` | `INSTR()` | `CONTAINS()` | `STRPOS()` | `LOCATE()` | `LOCATE()` |
 | String `size()` | `LENGTH()` | `CHAR_LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` |
+| Bytes `size()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `octet_length()` | `LENGTH()` | `LENGTH()` | `LENGTH()` |
+| Bytes literal in `size()`&nbsp;[^bl] | `'\x…'::bytea` | `X'…'` | `X'…'` | `'\xHH\xHH…'::BLOB` | `b"\ooo…"` | `X'…'` | unsupported |
 | `string(bool)` | `CAST` | `CASE WHEN x THEN 'true' WHEN NOT x THEN 'false' END` | same `CASE` | `CAST` | `CAST` | `CAST` | `CAST` |
 | `getDayOfWeek()` (0 = Sunday) | `EXTRACT(DOW …)` | `DAYOFWEEK(x) - 1` | `strftime('%w', x)` | `EXTRACT(DOW …)` | `EXTRACT(DAYOFWEEK …) - 1` | `dayofweek(x) - 1` | `DAYOFWEEK(x) - 1` |
+| `getSeconds()` (whole seconds) | `FLOOR(EXTRACT(SECOND …))` | `EXTRACT(SECOND …)` | `strftime('%S', x)` | `EXTRACT(SECOND …)` | `EXTRACT(SECOND …)` | `second(x)` | `EXTRACT(SECOND …)` |
 | `getMilliseconds()` (0 to 999) | `FLOOR(EXTRACT(MILLISECONDS …)) % 1000` | `EXTRACT(MICROSECOND …) DIV 1000` | `substr(strftime('%f', x), 4)` | `EXTRACT(MILLISECONDS …) % 1000` | `EXTRACT(MILLISECOND …)` | unsupported | `FLOOR(MICROSECOND(x) / 1000)` |
 | Time zone in `getHours(tz)` etc. | `AT TIME ZONE` | `CONVERT_TZ(x, '+00:00', tz)` | unsupported | `AT TIME ZONE` | `AT TIME ZONE` | `AT TIME ZONE` | unsupported |
 | Index analysis | BTREE, GIN, GIN+trgm | BTREE, FULLTEXT | BTREE | ART | CLUSTERING, SEARCH_INDEX | not supported in v1 | not supported |
+
+[^bl]: A bytes literal is typed only where nothing else gives it a type, which is the operand of
+`size()`; on PostgreSQL and DuckDB an untyped `'\x…'` is text. In a comparison with a bytes column it
+is written untyped, as `data = '\x6162'`. With `ConvertParameterized` it is a bound `[]byte`, cast as
+`$1::bytea` inside `size()` on PostgreSQL.
 
 [^ph]: The default. `WithPlaceholderStyle(PlaceholderQuestion)` emits `?` for any
 dialect — see [Placeholder Style](#placeholder-style).

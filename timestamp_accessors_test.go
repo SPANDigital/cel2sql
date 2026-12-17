@@ -64,7 +64,7 @@ var accessorSQL = map[string]wantByDialect{
 	},
 	"getSeconds": {
 		postgres: "FLOOR(EXTRACT(SECOND FROM %s))", mysql: "EXTRACT(SECOND FROM %s)", sqlite: "CAST(strftime('%%S', %s) AS INTEGER)",
-		duckdb: "EXTRACT(SECOND FROM %s)", bigquery: "EXTRACT(SECOND FROM %s)", spark: "EXTRACT(SECOND FROM %s)",
+		duckdb: "EXTRACT(SECOND FROM %s)", bigquery: "EXTRACT(SECOND FROM %s)", spark: "second(%s)",
 		opensearch: "EXTRACT(SECOND FROM %s)",
 	},
 	"getMilliseconds": {
@@ -224,5 +224,5 @@ func TestSparkRejectsGetMilliseconds(t *testing.T) {
 	}
 	got, err := convertIn(t, env, spark.New(), `created_at.getSeconds() == 1`)
 	require.NoError(t, err)
-	assert.Equal(t, "EXTRACT(SECOND FROM created_at) = 1", got)
+	assert.Equal(t, "second(created_at) = 1", got)
 }

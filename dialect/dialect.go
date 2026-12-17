@@ -302,3 +302,41 @@ type Dialect interface {
 	// that only allow a subquery inside an EXISTS or IN predicate.
 	SupportsSubqueryExpressions() bool
 }
+
+// BytesLengthWriter is an optional interface for a dialect whose length of a
+// bytes value is not LENGTH(expr). The converter uses it for CEL size() of a
+// bytes value, chosen by the checked CEL type; a dialect that does not
+// implement it gets LENGTH(expr), which counts bytes for a binary value on
+// PostgreSQL, MySQL, SQLite, BigQuery and Spark. DuckDB implements it, since it
+// has no LENGTH for a BLOB.
+type BytesLengthWriter interface {
+	// WriteBytesLength writes the length of a bytes expression in bytes.
+	// For DuckDB: octet_length(expr).
+	WriteBytesLength(w *strings.Builder, writeExpr func() error) error
+}
+
+// TypedBytesLiteralWriter is an optional interface for a dialect whose bytes
+// literal from WriteBytesLiteral is binary only when something else gives it a
+// type, as a comparison with a binary column does. On PostgreSQL and DuckDB an
+// untyped '\x...' is text. The converter uses it where nothing else gives the
+// literal a type, which is the operand of size(); a dialect that does not
+// implement it gets WriteBytesLiteral there, which is right for a literal that
+// is binary by itself (X'...' on MySQL, SQLite and Spark, b"..." on BigQuery).
+type TypedBytesLiteralWriter interface {
+	// WriteTypedBytesLiteral writes a byte array literal that is a binary
+	// value by itself. For PostgreSQL: '\x...'::bytea.
+	WriteTypedBytesLiteral(w *strings.Builder, value []byte) error
+}
+
+// TypedBytesParamWriter is the counterpart of TypedBytesLiteralWriter for
+// ConvertParameterized, for a dialect where a bound bytes parameter takes its
+// type from the statement rather than from the value. PostgreSQL resolves
+// LENGTH($1) to LENGTH(text), so a placeholder that nothing else gives a type
+// must be cast to bytea there. A dialect that does not implement it writes the
+// placeholder alone, and the driver binds the []byte as a binary value.
+type TypedBytesParamWriter interface {
+	// WriteTypedBytesParam writes a bound bytes parameter that is a binary
+	// value by itself. writePlaceholder writes the placeholder.
+	// For PostgreSQL: $1::bytea.
+	WriteTypedBytesParam(w *strings.Builder, writePlaceholder func())
+}

@@ -57,7 +57,7 @@ func TimestampTests() []ConvertTestCase {
 				dialect.SQLite:     "CAST(strftime('%S', created_at) AS INTEGER)",
 				dialect.DuckDB:     "EXTRACT(SECOND FROM created_at)",
 				dialect.BigQuery:   "EXTRACT(SECOND FROM created_at)",
-				dialect.Spark:      "EXTRACT(SECOND FROM created_at)",
+				dialect.Spark:      "second(created_at)",
 				dialect.OpenSearch: "EXTRACT(SECOND FROM created_at)",
 			},
 		},

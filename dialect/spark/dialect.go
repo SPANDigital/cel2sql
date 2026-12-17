@@ -397,9 +397,16 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 		w.WriteString(") - 1)")
 		return nil
 	}
-	w.WriteString("EXTRACT(")
-	w.WriteString(part)
-	w.WriteString(" FROM ")
+	if part == "SECOND" {
+		// Spark's EXTRACT(SECOND ...) keeps the fraction of a second;
+		// second() is the whole second, which is what CEL's getSeconds() is.
+		// second(...) is one term, so it is never parenthesized in arithmetic.
+		w.WriteString("second(")
+	} else {
+		w.WriteString("EXTRACT(")
+		w.WriteString(part)
+		w.WriteString(" FROM ")
+	}
 	if err := writeExpr(); err != nil {
 		return err
 	}
