@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/spandigital/cel2sql/v3"
-	"github.com/spandigital/cel2sql/v3/pg"
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/pg"
 )
 
 // TestJSONColumnTableReference tests the isTableReference function through JSON column detection

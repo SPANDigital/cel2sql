@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
 
-	"github.com/spandigital/cel2sql/v3/schema"
-	"github.com/spandigital/cel2sql/v3/sqltypes"
+	"github.com/spandigital/cel2sql/v4/schema"
+	"github.com/spandigital/cel2sql/v4/sqltypes"
 )
 
 // Sentinel errors specific to the pg package

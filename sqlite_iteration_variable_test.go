@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 	_ "modernc.org/sqlite"
 
-	"github.com/spandigital/cel2sql/v3"
-	"github.com/spandigital/cel2sql/v3/dialect"
-	_ "github.com/spandigital/cel2sql/v3/dialect/sqlite"
-	"github.com/spandigital/cel2sql/v3/schema"
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect"
+	_ "github.com/spandigital/cel2sql/v4/dialect/sqlite"
+	"github.com/spandigital/cel2sql/v4/schema"
 )
 
 // TestSQLiteComprehensionRunsAgainstSQLite converts a comprehension and then

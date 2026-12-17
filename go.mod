@@ -1,4 +1,4 @@
-module github.com/spandigital/cel2sql/v3
+module github.com/spandigital/cel2sql/v4
 
 go 1.26.12
 

@@ -10,11 +10,11 @@ import (
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/ext"
 
-	"github.com/spandigital/cel2sql/v3"
-	"github.com/spandigital/cel2sql/v3/dialect/postgres"
-	"github.com/spandigital/cel2sql/v3/pg"
-	"github.com/spandigital/cel2sql/v3/schema"
-	"github.com/spandigital/cel2sql/v3/testutil"
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect/postgres"
+	"github.com/spandigital/cel2sql/v4/pg"
+	"github.com/spandigital/cel2sql/v4/schema"
+	"github.com/spandigital/cel2sql/v4/testutil"
 )
 
 // environment is one entry of environments.yaml.

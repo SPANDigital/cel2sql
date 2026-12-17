@@ -1,6 +1,17 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.0.0] - 2026-12-17
+
+**This is a major version: the module path is now `github.com/spandigital/cel2sql/v4`.**
+
+### Migrating from v3
+1. Change every import from `github.com/spandigital/cel2sql/v3` to `github.com/spandigital/cel2sql/v4` (including `.../dialect/...`, `.../pg` and the other subpackages), then run `go get github.com/spandigital/cel2sql/v4@v4.0.0` and `go mod tidy`.
+2. **`getDayOfWeek()` now numbers Sunday as 0**, as the CEL language definition does. Expressions written for the old numbering select different rows, with no error: a Monday filter written `getDayOfWeek() == 0` must become `== 1`. See "Changed" below.
+3. **A dialect implemented outside this module** must add `WriteBoolToInt`, `WriteBoolToString` and `WriteStringLength` to satisfy `dialect.Dialect`.
+4. Review the "Fixed" list: several fixes change the SQL text, and the SQL now returns the right answer where it did not before.
+
 ### Added
 - **Conformance suite runner**: `conformance/` holds a pinned copy of the shared [cel2sql conformance suite](https://github.com/SPANDigital/cel2sql-conformance) and a runner that is part of `go test ./...`. It checks the generated SQL text on all seven dialects, and executes it on PostgreSQL, MySQL, SQLite and DuckDB to compare the rows selected. Known failures are listed in `conformance/gaps.yaml`: an unlisted failure fails the run, and so does a listed case that passes. `make conformance` runs it alone; `make conformance-sync REF=<tag or commit>` updates the pinned copy. See CONTRIBUTING.md.
 - **Conformance suite updated** to commit `fea5aee`: 92 cases, 73 of them executed on real engines. The runner now names every `map<K,V>` variable to `WithJSONVariables`, reads an environment's `functions` list, declares the `matches-function` capability, and connects to MySQL as `utf8mb4`. `conformance/gaps.yaml` was regenerated from a run on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1 and now lists 26 cases (30 case and dialect pairs) where the generated SQL differs from the suite; none is fixed in this change.

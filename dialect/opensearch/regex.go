@@ -3,7 +3,7 @@ package opensearch
 import (
 	"strings"
 
-	"github.com/spandigital/cel2sql/v3/dialect/internal/regexsafe"
+	"github.com/spandigital/cel2sql/v4/dialect/internal/regexsafe"
 )
 
 // convertRE2ToOpenSearch converts an RE2 regex pattern to the form OpenSearch

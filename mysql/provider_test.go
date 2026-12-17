@@ -13,7 +13,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcmysql "github.com/testcontainers/testcontainers-go/modules/mysql"
 
-	"github.com/spandigital/cel2sql/v3/mysql"
+	"github.com/spandigital/cel2sql/v4/mysql"
 )
 
 func TestNewTypeProvider(t *testing.T) {

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 cel2sql converts CEL (Common Expression Language) expressions to SQL conditions. It supports seven SQL dialects: PostgreSQL (default), MySQL, SQLite, DuckDB, BigQuery, Apache Spark SQL, and OpenSearch SQL.
 
-**Module**: `github.com/spandigital/cel2sql/v3`
+**Module**: `github.com/spandigital/cel2sql/v4`
 **Go Version**: 1.26+
 **Current Version**: v3.11.0
 

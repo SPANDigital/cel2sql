@@ -1,6 +1,6 @@
 # Semver Decision Tree for cel2sql
 
-cel2sql uses Go semantic-import-versioning (SIV): the major version is encoded in the module path (`github.com/spandigital/cel2sql/v3`). A major bump is a module-path change that all downstream consumers must update.
+cel2sql uses Go semantic-import-versioning (SIV): the major version is encoded in the module path (`github.com/spandigital/cel2sql/v4`). A major bump is a module-path change that all downstream consumers must update.
 
 ## Contents
 
@@ -28,7 +28,7 @@ cel2sql uses Go semantic-import-versioning (SIV): the major version is encoded i
 
 ## The SIV /v4 caveat
 
-A major version bump in Go means renaming the module path from `github.com/spandigital/cel2sql/v3` to `github.com/spandigital/cel2sql/v4`. Every consumer must update their imports. This is **expensive churn** for the ecosystem — bump major only when the breakage is large enough to justify it.
+A major version bump in Go means renaming the module path from `github.com/spandigital/cel2sql/v4` to `github.com/spandigital/cel2sql/v4`. Every consumer must update their imports. This is **expensive churn** for the ecosystem — bump major only when the breakage is large enough to justify it.
 
 In practice this means:
 - Niche behavior fixes, even if technically breaking, can stay within v3 if accompanied by a prominent `### Changed (BREAKING)` CHANGELOG entry.
@@ -40,6 +40,7 @@ In practice this means:
 - **v3.6.0**: Multi-dialect support added (MySQL, SQLite, DuckDB, BigQuery). Additive. Minor.
 - **v3.7.0**: WithJSONVariables, WithColumnAliases, WithParamStartIndex options added; name-based numeric-cast heuristic removed. Last item was BREAKING but narrow (only affected callers using variables literally named `score` / `value` / `num` / `amount` / `count` / `level` for non-JSON usage). Stayed minor with a `### Changed (BREAKING)` flag.
 - **v3.7.1**: Spurious `##[error]` annotation fix (#115) + dependabot dep bumps. Patch.
+- **v4.0.0**: `dialect.Dialect` gained three methods, and `getDayOfWeek()` changed to number Sunday as 0 (the CEL definition), which changes results silently. The maintainers chose the strict reading of semver and moved to `/v4` rather than a minor bump with a BREAKING note.
 - **v3.8.0** *(forthcoming when Spark merges)*: New Spark dialect. Additive. Minor.
 
 ## Breaking changes that stayed within v3

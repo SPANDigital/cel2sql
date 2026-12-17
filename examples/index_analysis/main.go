@@ -6,14 +6,14 @@ import (
 	"log"
 
 	"cel.dev/cel-go/cel"
-	"github.com/spandigital/cel2sql/v3"
-	"github.com/spandigital/cel2sql/v3/dialect"
-	dialectbq "github.com/spandigital/cel2sql/v3/dialect/bigquery"
-	dialectduckdb "github.com/spandigital/cel2sql/v3/dialect/duckdb"
-	dialectmysql "github.com/spandigital/cel2sql/v3/dialect/mysql"
-	dialectpg "github.com/spandigital/cel2sql/v3/dialect/postgres"
-	dialectsqlite "github.com/spandigital/cel2sql/v3/dialect/sqlite"
-	"github.com/spandigital/cel2sql/v3/pg"
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect"
+	dialectbq "github.com/spandigital/cel2sql/v4/dialect/bigquery"
+	dialectduckdb "github.com/spandigital/cel2sql/v4/dialect/duckdb"
+	dialectmysql "github.com/spandigital/cel2sql/v4/dialect/mysql"
+	dialectpg "github.com/spandigital/cel2sql/v4/dialect/postgres"
+	dialectsqlite "github.com/spandigital/cel2sql/v4/dialect/sqlite"
+	"github.com/spandigital/cel2sql/v4/pg"
 )
 
 func main() {

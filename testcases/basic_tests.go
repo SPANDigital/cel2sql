@@ -1,6 +1,6 @@
 package testcases
 
-import "github.com/spandigital/cel2sql/v3/dialect"
+import "github.com/spandigital/cel2sql/v4/dialect"
 
 // BasicTests returns test cases for basic comparisons and expressions.
 func BasicTests() []ConvertTestCase {

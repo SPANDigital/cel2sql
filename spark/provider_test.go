@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/spandigital/cel2sql/v3/spark"
+	"github.com/spandigital/cel2sql/v4/spark"
 )
 
 func TestNewTypeProvider(t *testing.T) {
