@@ -1,0 +1,59 @@
+# Environments a case can name in `env`.
+#
+# `variables` declares what a CEL type checker needs. `dataset`, when present,
+# names the table in fixtures/datasets.yaml whose columns back those variables,
+# so the generated SQL can be executed. `requires` lists capabilities a port
+# needs before it can build the environment at all.
+
+default:
+  dataset: people
+  variables:
+    name: string
+    age: int
+    adult: bool
+    height: double
+    salary: double
+    active: bool
+    null_var: "null"
+    created_at: timestamp
+    data: bytes
+    string_list: list<string>
+    tags: list<string>
+    scores: list<int>
+    page: map<string,string>
+    string_int_map: map<string,int>
+
+# Variables typed as SQL DATE, TIME and DATETIME values, with the functions
+# date(), time(), datetime(), interval() and current_date(). These are not part
+# of CEL; the Go library declares them through custom types. The exact
+# declarations are in SPEC.md.
+sql-datetime:
+  requires: [sql-date-types]
+  variables:
+    name: string
+    age: int
+    adult: bool
+    height: double
+    null_var: "null"
+    created_at: timestamp
+    string_list: list<string>
+    page: map<string,string>
+    string_int_map: map<string,int>
+    birthday: sql.date
+    fixed_time: sql.time
+    scheduled_at: sql.datetime
+
+# One variable, `product`, typed as a row of the table described under
+# `schemas`. Ports that cannot declare a row-typed variable lack the
+# object-types capability.
+product:
+  requires: [object-types, json]
+  variables:
+    product: object<product>
+  schemas:
+    product:
+      - { name: name, type: text }
+      - { name: price, type: double precision }
+      - { name: metadata, type: jsonb, json: true, jsonb: true }
+      - { name: attributes, type: json, json: true }
+      - { name: tags, type: jsonb, json: true, jsonb: true, repeated: true, element_type: text }

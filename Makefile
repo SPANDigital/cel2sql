@@ -1,6 +1,6 @@
 # Makefile for cel2sql project
 
-.PHONY: build test bench lint fmt clean help install-tools deps vuln-check
+.PHONY: build test bench lint fmt clean help install-tools deps vuln-check conformance conformance-sync
 
 # Build the project
 build:
@@ -9,6 +9,16 @@ build:
 # Run tests
 test:
 	go test -v -race -coverprofile=coverage.out -covermode=atomic ./...
+
+# Run only the shared conformance suite (it is also part of `make test`).
+# Needs Docker or Podman for PostgreSQL and MySQL; add -short to skip execution.
+conformance:
+	go test -race -count=1 -v ./conformance/...
+
+# Replace the pinned copy of the conformance suite. REF is a tag or a commit of
+# SPANDigital/cel2sql-conformance; the default is the ref in conformance/VERSION.
+conformance-sync:
+	./scripts/sync-conformance.sh $(REF)
 
 # Run benchmarks
 bench:
@@ -76,6 +86,8 @@ help:
 	@echo "Available targets:"
 	@echo "  build         - Build the project"
 	@echo "  test          - Run tests"
+	@echo "  conformance   - Run the shared conformance suite"
+	@echo "  conformance-sync - Update the pinned conformance suite (REF=<tag or commit>)"
 	@echo "  bench         - Run benchmarks"
 	@echo "  bench-compare - Run benchmarks and save for comparison"
 	@echo "  test-coverage - Run tests with coverage report"

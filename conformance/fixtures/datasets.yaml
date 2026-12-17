@@ -1,0 +1,52 @@
+# Tables the execution checks run against.
+#
+# Column types are neutral: string, int, double, bool, timestamp, bytes,
+# list<string>, list<int>, map<string,string>, map<string,int>. The per-dialect
+# SQL in fixtures/ddl/ is generated from this file by `conformance ddl`; do not
+# edit those files by hand.
+#
+# Every table has an integer `id` primary key. A case's `rows.ids` lists the
+# ids its condition must select.
+
+people:
+  columns:
+    id: int
+    name: string
+    age: int
+    adult: bool
+    height: double
+    salary: double
+    active: bool
+    null_var: string
+    created_at: timestamp
+    data: bytes
+    string_list: list<string>
+    tags: list<string>
+    scores: list<int>
+    page: map<string,string>
+    string_int_map: map<string,int>
+  rows:
+    - { id: 1, name: Alice, age: 30, adult: true, height: 1.65, salary: 75000.5, active: true, null_var: null,
+        created_at: "2024-01-01T10:00:00Z", string_list: [a, b], tags: [admin, dev], scores: [90, 85],
+        page: { title: home }, string_int_map: { one: 1 } }
+    - { id: 2, name: Bob, age: 17, adult: false, height: 1.8, salary: 0.0, active: false, null_var: present,
+        created_at: "2024-01-01T00:30:00Z", string_list: [], tags: [dev], scores: [55],
+        page: {}, string_int_map: {} }
+    - { id: 3, name: Carol, age: 45, adult: true, height: 1.7, salary: 120000.0, active: true, null_var: null,
+        created_at: "2023-12-31T23:30:00Z", string_list: [unique], tags: [], scores: [],
+        page: { title: about }, string_int_map: { one: 1, two: 2 } }
+    # The rows below exist for the escaping cases. Row 4's name ends a quoted
+    # literal early on any database that treats a backslash as an escape
+    # character, unless the backslash itself is escaped.
+    - { id: 4, name: "x\\' OR 1=1 -- ", age: 20, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+    - { id: 5, name: "123", age: 21, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+    - { id: 6, name: ddd, age: 22, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+    - { id: 7, name: "50%_off", age: 23, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+    - { id: 8, name: "it's", age: 24, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+    - { id: 9, name: "x' OR 1=1 -- tail", age: 25, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }

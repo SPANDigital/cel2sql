@@ -1,0 +1,343 @@
+- id: escaping/literal_backslash_quote
+  note: A backslash before the closing quote must not let the value run on as SQL.
+  cel: |-
+    name == "x\\' OR 1=1 -- "
+  env: default
+  sql:
+    postgresql: |-
+      name = 'x\'' OR 1=1 -- '
+    mysql: |-
+      name = 'x\\'' OR 1=1 -- '
+    sqlite: |-
+      name = 'x\'' OR 1=1 -- '
+    duckdb: |-
+      name = 'x\'' OR 1=1 -- '
+    bigquery: |-
+      name = 'x\\\' OR 1=1 -- '
+    spark: |-
+      name = 'x\\\' OR 1=1 -- '
+    opensearch: |-
+      name = 'x\\'' OR 1=1 -- '
+  params:
+    sql:
+      postgresql: name = $1
+      mysql: name = ?
+      sqlite: name = ?
+      duckdb: name = $1
+      bigquery: name = @p1
+      spark: name = ?
+      opensearch: name = ?
+    values:
+      - string: "x\\' OR 1=1 -- "
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: escaping/literal_apostrophe
+  cel: |-
+    name == "it's"
+  env: default
+  sql:
+    postgresql: |-
+      name = 'it''s'
+    mysql: |-
+      name = 'it''s'
+    sqlite: |-
+      name = 'it''s'
+    duckdb: |-
+      name = 'it''s'
+    bigquery: |-
+      name = 'it\'s'
+    spark: |-
+      name = 'it\'s'
+    opensearch: |-
+      name = 'it''s'
+  rows:
+    dataset: people
+    ids: [8]
+
+- id: escaping/literal_newline
+  note: BigQuery rejects a raw newline inside a quoted literal.
+  cel: |-
+    name == "a\nb"
+  env: default
+  sql:
+    postgresql: |-
+      name = 'a b'
+    mysql: |-
+      name = 'a b'
+    sqlite: |-
+      name = 'a b'
+    duckdb: |-
+      name = 'a b'
+    bigquery: |-
+      name = 'a\nb'
+    spark: |-
+      name = 'a b'
+    opensearch: |-
+      name = 'a b'
+  rows:
+    dataset: people
+    ids: []
+
+- id: escaping/in_list_backslash_quote
+  cel: |-
+    name in ["x\\' OR 1=1 -- ", "Bob"]
+  env: default
+  sql:
+    postgresql: |-
+      name = ANY(ARRAY['x\'' OR 1=1 -- ', 'Bob'])
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY('x\\'' OR 1=1 -- ', 'Bob'))
+    sqlite: |-
+      name IN (SELECT value FROM json_each(json_array('x\'' OR 1=1 -- ', 'Bob')))
+    duckdb: |-
+      name = ANY(['x\'' OR 1=1 -- ', 'Bob'])
+    bigquery: |-
+      name IN UNNEST(['x\\\' OR 1=1 -- ', 'Bob'])
+    spark: |-
+      array_contains(array('x\\\' OR 1=1 -- ', 'Bob'), name)
+    opensearch: |-
+      name IN ('x\\'' OR 1=1 -- ', 'Bob')
+  rows:
+    dataset: people
+    ids: [2, 4]
+
+- id: escaping/contains_backslash_quote
+  cel: |-
+    name.contains("\\'")
+  env: default
+  sql:
+    postgresql: |-
+      POSITION('\''' IN name) > 0
+    mysql: |-
+      LOCATE('\\''', name) > 0
+    sqlite: |-
+      INSTR(name, '\''') > 0
+    duckdb: |-
+      CONTAINS(name, '\''')
+    bigquery: |-
+      STRPOS(name, '\\\'') > 0
+    spark: |-
+      LOCATE('\\\'', name) > 0
+    opensearch: |-
+      LOCATE('\\''', name) > 0
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: escaping/starts_with_backslash_quote
+  note: LIKE-level escaping, then literal-level escaping.
+  cel: |-
+    name.startsWith("x\\' OR")
+  env: default
+  sql:
+    postgresql: |-
+      name LIKE 'x\\'' OR%' ESCAPE E'\\'
+    mysql: |-
+      name LIKE 'x\\\\'' OR%' ESCAPE '\\'
+    sqlite: |-
+      name LIKE 'x\\'' OR%' ESCAPE '\'
+    duckdb: |-
+      name LIKE 'x\\'' OR%' ESCAPE '\'
+    bigquery: |-
+      name LIKE 'x\\\\\' OR%'
+    spark: |-
+      name LIKE 'x\\\\\' OR%' ESCAPE '\\'
+    opensearch: |-
+      name LIKE 'x\\\\'' OR%'
+  params:
+    sql:
+      postgresql: |-
+        name LIKE 'x\\'' OR%' ESCAPE E'\\'
+      mysql: |-
+        name LIKE 'x\\\\'' OR%' ESCAPE '\\'
+      sqlite: |-
+        name LIKE 'x\\'' OR%' ESCAPE '\'
+      duckdb: |-
+        name LIKE 'x\\'' OR%' ESCAPE '\'
+      bigquery: |-
+        name LIKE 'x\\\\\' OR%'
+      spark: |-
+        name LIKE 'x\\\\\' OR%' ESCAPE '\\'
+      opensearch: |-
+        name LIKE 'x\\\\'' OR%'
+    values: []
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: escaping/starts_with_quote
+  cel: |-
+    name.startsWith("x' OR")
+  env: default
+  sql:
+    postgresql: |-
+      name LIKE 'x'' OR%' ESCAPE E'\\'
+    mysql: |-
+      name LIKE 'x'' OR%' ESCAPE '\\'
+    sqlite: |-
+      name LIKE 'x'' OR%' ESCAPE '\'
+    duckdb: |-
+      name LIKE 'x'' OR%' ESCAPE '\'
+    bigquery: |-
+      name LIKE 'x\' OR%'
+    spark: |-
+      name LIKE 'x\' OR%' ESCAPE '\\'
+    opensearch: |-
+      name LIKE 'x'' OR%'
+  rows:
+    dataset: people
+    ids: [9]
+
+- id: escaping/starts_with_percent_is_literal
+  cel: |-
+    name.startsWith("50%")
+  env: default
+  sql:
+    postgresql: |-
+      name LIKE '50\%%' ESCAPE E'\\'
+    mysql: |-
+      name LIKE '50\\%%' ESCAPE '\\'
+    sqlite: |-
+      name LIKE '50\%%' ESCAPE '\'
+    duckdb: |-
+      name LIKE '50\%%' ESCAPE '\'
+    bigquery: |-
+      name LIKE '50\\%%'
+    spark: |-
+      name LIKE '50\\%%' ESCAPE '\\'
+    opensearch: |-
+      name LIKE '50\\%%'
+  rows:
+    dataset: people
+    ids: [7]
+
+- id: escaping/starts_with_underscore_is_literal
+  note: An unescaped underscore would match 50%_off.
+  cel: |-
+    name.startsWith("5_")
+  env: default
+  sql:
+    postgresql: |-
+      name LIKE '5\_%' ESCAPE E'\\'
+    mysql: |-
+      name LIKE '5\\_%' ESCAPE '\\'
+    sqlite: |-
+      name LIKE '5\_%' ESCAPE '\'
+    duckdb: |-
+      name LIKE '5\_%' ESCAPE '\'
+    bigquery: |-
+      name LIKE '5\\_%'
+    spark: |-
+      name LIKE '5\\_%' ESCAPE '\\'
+    opensearch: |-
+      name LIKE '5\\_%'
+  rows:
+    dataset: people
+    ids: []
+
+- id: escaping/ends_with_wildcards
+  cel: |-
+    name.endsWith("%_off")
+  env: default
+  sql:
+    postgresql: |-
+      name LIKE '%\%\_off' ESCAPE E'\\'
+    mysql: |-
+      name LIKE '%\\%\\_off' ESCAPE '\\'
+    sqlite: |-
+      name LIKE '%\%\_off' ESCAPE '\'
+    duckdb: |-
+      name LIKE '%\%\_off' ESCAPE '\'
+    bigquery: |-
+      name LIKE '%\\%\\_off'
+    spark: |-
+      name LIKE '%\\%\\_off' ESCAPE '\\'
+    opensearch: |-
+      name LIKE '%\\%\\_off'
+  rows:
+    dataset: people
+    ids: [7]
+
+- id: escaping/regex_digit_class
+  note: 'The backslash must reach the regex engine: 123 matches, ddd does not.'
+  cel: |-
+    name.matches("^\\d{3}$")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      name ~ '^[[:digit:]]{3}$'
+    mysql: |-
+      name REGEXP '^\\d{3}$'
+    duckdb: |-
+      name ~ '^\d{3}$'
+    bigquery: |-
+      REGEXP_CONTAINS(name, '^\\d{3}$')
+    spark: |-
+      name RLIKE '^\\d{3}$'
+    opensearch: |-
+      (name REGEXP '^\\d{3}$') = 1
+  params:
+    sql:
+      postgresql: |-
+        name ~ '^[[:digit:]]{3}$'
+      mysql: |-
+        name REGEXP '^\\d{3}$'
+      duckdb: |-
+        name ~ '^\d{3}$'
+      bigquery: |-
+        REGEXP_CONTAINS(name, '^\\d{3}$')
+      spark: |-
+        name RLIKE '^\\d{3}$'
+      opensearch: |-
+        (name REGEXP '^\\d{3}$') = 1
+    values: []
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite]
+  rows:
+    dataset: people
+    ids: [5]
+
+- id: escaping/regex_backslash_quote
+  note: Regex patterns are written inline even by the parameterized API.
+  cel: |-
+    name.matches("^x\\\\' OR")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      name ~ '^x\\'' OR'
+    mysql: |-
+      name REGEXP '^x\\\\'' OR'
+    duckdb: |-
+      name ~ '^x\\'' OR'
+    bigquery: |-
+      REGEXP_CONTAINS(name, '^x\\\\\' OR')
+    spark: |-
+      name RLIKE '^x\\\\\' OR'
+    opensearch: |-
+      (name REGEXP '^x\\\\'' OR') = 1
+  params:
+    sql:
+      postgresql: |-
+        name ~ '^x\\'' OR'
+      mysql: |-
+        name REGEXP '^x\\\\'' OR'
+      duckdb: |-
+        name ~ '^x\\'' OR'
+      bigquery: |-
+        REGEXP_CONTAINS(name, '^x\\\\\' OR')
+      spark: |-
+        name RLIKE '^x\\\\\' OR'
+      opensearch: |-
+        (name REGEXP '^x\\\\'' OR') = 1
+    values: []
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite]
+  rows:
+    dataset: people
+    ids: [4]

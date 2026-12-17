@@ -1,0 +1,86 @@
+- id: parameterized/simple_string_equality
+  cel: |-
+    name == "John"
+  env: default
+  params:
+    sql:
+      postgresql: name = $1
+      sqlite: name = ?
+      duckdb: name = $1
+      bigquery: name = @p1
+      spark: name = ?
+      opensearch: name = ?
+    values:
+      - string: John
+
+- id: parameterized/multiple_string_params
+  cel: |-
+    name == "John" && name != "Jane"
+  env: default
+  params:
+    sql:
+      postgresql: name = $1 AND name != $2
+      sqlite: name = ? AND name != ?
+      duckdb: name = $1 AND name != $2
+      bigquery: name = @p1 AND name != @p2
+      spark: name = ? AND name != ?
+      opensearch: name = ? AND name != ?
+    values:
+      - string: John
+      - string: Jane
+
+- id: parameterized/integer_equality
+  cel: age == 18
+  env: default
+  params:
+    sql:
+      postgresql: age = $1
+      sqlite: age = ?
+      duckdb: age = $1
+      bigquery: age = @p1
+      spark: age = ?
+      opensearch: age = ?
+    values:
+      - {int: 18}
+
+- id: parameterized/integer_range
+  cel: age > 21 && age < 65
+  env: default
+  params:
+    sql:
+      postgresql: age > $1 AND age < $2
+      sqlite: age > ? AND age < ?
+      duckdb: age > $1 AND age < $2
+      bigquery: age > @p1 AND age < @p2
+      spark: age > ? AND age < ?
+      opensearch: age > ? AND age < ?
+    values:
+      - {int: 21}
+      - {int: 65}
+
+- id: parameterized/double_equality
+  cel: salary == 50000.50
+  env: default
+  params:
+    sql:
+      postgresql: salary = $1
+      sqlite: salary = ?
+      duckdb: salary = $1
+      bigquery: salary = @p1
+      spark: salary = ?
+      opensearch: salary = ?
+    values:
+      - {double: 50000.5}
+
+- id: parameterized/boolean_true_inline
+  cel: active == true
+  env: default
+  params:
+    sql:
+      postgresql: active IS TRUE
+      sqlite: active IS TRUE
+      duckdb: active IS TRUE
+      bigquery: active IS TRUE
+      spark: active IS TRUE
+      opensearch: active IS TRUE
+    values: []

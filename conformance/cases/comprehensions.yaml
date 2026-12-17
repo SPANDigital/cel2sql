@@ -1,0 +1,95 @@
+- id: comprehensions/all
+  cel: |-
+    string_list.all(x, x != "bad")
+  env: default
+  sql:
+    postgresql: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE NOT (x != 'bad'))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value != 'bad')) = 0
+    sqlite: |-
+      NOT EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE NOT (x.value != 'bad'))
+    duckdb: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE NOT (x != 'bad'))
+    bigquery: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE NOT (x != 'bad'))
+    spark: |-
+      NOT EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE NOT (x != 'bad'))
+  error:
+    dialects: [opensearch]
+
+- id: comprehensions/exists
+  cel: |-
+    string_list.exists(x, x == "good")
+  env: default
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'good')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'good') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE x.value = 'good')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'good')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'good')
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE x = 'good')
+    opensearch: |-
+      EXISTS (SELECT * FROM string_list AS x WHERE x = 'good')
+
+- id: comprehensions/exists_one
+  cel: |-
+    string_list.exists_one(x, x == "unique")
+  env: default
+  sql:
+    postgresql: |-
+      (SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'unique') = 1
+    sqlite: |-
+      (SELECT COUNT(*) FROM json_each(string_list) AS x WHERE x.value = 'unique') = 1
+    duckdb: |-
+      (SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1
+    bigquery: |-
+      (SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1
+    spark: |-
+      (SELECT COUNT(*) FROM EXPLODE(string_list) AS x WHERE x = 'unique') = 1
+  error:
+    dialects: [opensearch]
+
+- id: comprehensions/filter
+  cel: |-
+    string_list.filter(x, x != "bad")
+  env: default
+  sql:
+    postgresql: |-
+      ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')
+    sqlite: |-
+      (SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value != 'bad')
+    duckdb: |-
+      ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')
+    bigquery: |-
+      ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')
+    spark: |-
+      (SELECT collect_list(x) FROM EXPLODE(string_list) AS x WHERE x != 'bad')
+  error:
+    dialects: [opensearch]
+
+- id: comprehensions/map_transform
+  cel: |-
+    string_list.map(x, x + "_suffix")
+  env: default
+  sql:
+    postgresql: |-
+      ARRAY(SELECT x || '_suffix' FROM UNNEST(string_list) AS x)
+    sqlite: |-
+      (SELECT json_group_array(x.value || '_suffix') FROM json_each(string_list) AS x)
+    duckdb: |-
+      ARRAY(SELECT x || '_suffix' FROM UNNEST(string_list) AS x)
+    bigquery: |-
+      ARRAY(SELECT x || '_suffix' FROM UNNEST(string_list) AS x)
+    spark: |-
+      (SELECT collect_list(concat(x, '_suffix')) FROM EXPLODE(string_list) AS x)
+  error:
+    dialects: [opensearch]

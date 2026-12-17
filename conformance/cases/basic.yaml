@@ -1,0 +1,164 @@
+- id: basic/equality_string
+  cel: |-
+    name == "a"
+  env: default
+  sql:
+    postgresql: |-
+      name = 'a'
+    mysql: |-
+      name = 'a'
+    sqlite: |-
+      name = 'a'
+    duckdb: |-
+      name = 'a'
+    bigquery: |-
+      name = 'a'
+    spark: |-
+      name = 'a'
+    opensearch: |-
+      name = 'a'
+
+- id: basic/inequality_int
+  cel: age != 20
+  env: default
+  sql:
+    postgresql: age != 20
+    mysql: age != 20
+    sqlite: age != 20
+    duckdb: age != 20
+    bigquery: age != 20
+    spark: age != 20
+    opensearch: age != 20
+
+- id: basic/less_than
+  cel: age < 20
+  env: default
+  sql:
+    postgresql: age < 20
+    mysql: age < 20
+    sqlite: age < 20
+    duckdb: age < 20
+    bigquery: age < 20
+    spark: age < 20
+    opensearch: age < 20
+
+- id: basic/greater_equal_float
+  cel: height >= 1.6180339887
+  env: default
+  sql:
+    postgresql: height >= 1.6180339887
+    mysql: height >= 1.6180339887
+    sqlite: height >= 1.6180339887
+    duckdb: height >= 1.6180339887
+    bigquery: height >= 1.6180339887
+    spark: height >= 1.6180339887
+    opensearch: height >= 1.6180339887
+
+- id: basic/is_null
+  cel: null_var == null
+  env: default
+  sql:
+    postgresql: null_var IS NULL
+    mysql: null_var IS NULL
+    sqlite: null_var IS NULL
+    duckdb: null_var IS NULL
+    bigquery: null_var IS NULL
+    spark: null_var IS NULL
+    opensearch: null_var IS NULL
+
+- id: basic/is_not_true
+  cel: adult != true
+  env: default
+  sql:
+    postgresql: adult IS NOT TRUE
+    mysql: adult IS NOT TRUE
+    sqlite: adult IS NOT TRUE
+    duckdb: adult IS NOT TRUE
+    bigquery: adult IS NOT TRUE
+    spark: adult IS NOT TRUE
+    opensearch: adult IS NOT TRUE
+
+- id: basic/not
+  cel: '!adult'
+  env: default
+  sql:
+    postgresql: NOT adult
+    mysql: NOT adult
+    sqlite: NOT adult
+    duckdb: NOT adult
+    bigquery: NOT adult
+    spark: NOT adult
+    opensearch: NOT adult = true
+
+- id: basic/negative_int
+  cel: '-1'
+  env: default
+  sql:
+    postgresql: '-1'
+    mysql: '-1'
+    sqlite: '-1'
+    duckdb: '-1'
+    bigquery: '-1'
+    spark: '-1'
+    opensearch: '-1'
+
+- id: basic/ternary
+  cel: |-
+    name == "a" ? "a" : "b"
+  env: default
+  sql:
+    postgresql: |-
+      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+    mysql: |-
+      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+    sqlite: |-
+      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+    duckdb: |-
+      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+    bigquery: |-
+      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+    spark: |-
+      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+    opensearch: |-
+      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+
+- id: basic/field_select
+  cel: |-
+    page.title == "test"
+  env: default
+  sql:
+    postgresql: |-
+      page.title = 'test'
+    mysql: |-
+      page.title = 'test'
+    sqlite: |-
+      page.title = 'test'
+    duckdb: |-
+      page.title = 'test'
+    bigquery: |-
+      page.title = 'test'
+    spark: |-
+      page.title = 'test'
+    opensearch: |-
+      page.title = 'test'
+
+- id: basic/in_list
+  note: On MySQL the column is wrapped in JSON_ARRAY. CAST(name AS JSON) fails for any value that is not itself JSON.
+  cel: |-
+    name in ["a", "b", "c"]
+  env: default
+  sql:
+    postgresql: |-
+      name = ANY(ARRAY['a', 'b', 'c'])
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY('a', 'b', 'c'))
+    sqlite: |-
+      name IN (SELECT value FROM json_each(json_array('a', 'b', 'c')))
+    duckdb: |-
+      name = ANY(['a', 'b', 'c'])
+    bigquery: |-
+      name IN UNNEST(['a', 'b', 'c'])
+    spark: |-
+      array_contains(array('a', 'b', 'c'), name)
+    opensearch: |-
+      name IN ('a', 'b', 'c')

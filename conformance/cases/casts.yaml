@@ -1,0 +1,88 @@
+- id: casts/cast_bool
+  cel: bool(0) == false
+  env: default
+  sql:
+    postgresql: CAST(0 AS BOOLEAN) IS FALSE
+    mysql: CAST(0 AS UNSIGNED) IS FALSE
+    sqlite: CAST(0 AS INTEGER) IS FALSE
+    duckdb: CAST(0 AS BOOLEAN) IS FALSE
+    bigquery: CAST(0 AS BOOL) IS FALSE
+    spark: CAST(0 AS BOOLEAN) IS FALSE
+    opensearch: CAST(0 AS BOOLEAN) IS FALSE
+
+- id: casts/cast_bytes
+  cel: |-
+    bytes("test")
+  env: default
+  sql:
+    postgresql: |-
+      CAST('test' AS BYTEA)
+    mysql: |-
+      CAST('test' AS BINARY)
+    sqlite: |-
+      CAST('test' AS BLOB)
+    duckdb: |-
+      CAST('test' AS BLOB)
+    bigquery: |-
+      CAST('test' AS BYTES)
+    spark: |-
+      CAST('test' AS BINARY)
+  unsupported:
+    opensearch: OpenSearch SQL CAST has no binary target type
+
+- id: casts/cast_int
+  cel: int(true) == 1
+  env: default
+  sql:
+    postgresql: CAST(TRUE AS BIGINT) = 1
+    mysql: CAST(TRUE AS SIGNED) = 1
+    sqlite: CAST(TRUE AS INTEGER) = 1
+    duckdb: CAST(TRUE AS BIGINT) = 1
+    bigquery: CAST(TRUE AS INT64) = 1
+    spark: CAST(TRUE AS BIGINT) = 1
+    opensearch: CAST(TRUE AS LONG) = 1
+
+- id: casts/cast_string
+  cel: |-
+    string(true) == "true"
+  env: default
+  sql:
+    postgresql: |-
+      CAST(TRUE AS TEXT) = 'true'
+    mysql: |-
+      CAST(TRUE AS CHAR) = 'true'
+    sqlite: |-
+      CAST(TRUE AS TEXT) = 'true'
+    duckdb: |-
+      CAST(TRUE AS VARCHAR) = 'true'
+    bigquery: |-
+      CAST(TRUE AS STRING) = 'true'
+    spark: |-
+      CAST(TRUE AS STRING) = 'true'
+    opensearch: |-
+      CAST(TRUE AS STRING) = 'true'
+
+- id: casts/cast_string_from_timestamp
+  cel: string(created_at)
+  env: default
+  sql:
+    postgresql: CAST(created_at AS TEXT)
+    mysql: CAST(created_at AS CHAR)
+    sqlite: CAST(created_at AS TEXT)
+    duckdb: CAST(created_at AS VARCHAR)
+    bigquery: CAST(created_at AS STRING)
+    spark: CAST(created_at AS STRING)
+    opensearch: CAST(created_at AS STRING)
+
+- id: casts/cast_int_epoch
+  cel: int(created_at)
+  env: default
+  sql:
+    postgresql: EXTRACT(EPOCH FROM created_at)::bigint
+    mysql: UNIX_TIMESTAMP(created_at)
+    sqlite: |-
+      CAST(strftime('%s', created_at) AS INTEGER)
+    duckdb: EXTRACT(EPOCH FROM created_at)::BIGINT
+    bigquery: UNIX_SECONDS(created_at)
+    spark: UNIX_TIMESTAMP(created_at)
+    opensearch: CAST(UNIX_TIMESTAMP(created_at) AS LONG)

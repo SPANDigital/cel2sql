@@ -1,6 +1,11 @@
 # Changelog
 
 ## [Unreleased]
+### Added
+- **Conformance suite runner**: `conformance/` holds a pinned copy of the shared [cel2sql conformance suite](https://github.com/SPANDigital/cel2sql-conformance) and a runner that is part of `go test ./...`. It checks the generated SQL text on all seven dialects, and executes it on PostgreSQL, MySQL, SQLite and DuckDB to compare the rows selected. Known failures are listed in `conformance/gaps.yaml`: an unlisted failure fails the run, and so does a listed case that passes. `make conformance` runs it alone; `make conformance-sync REF=<tag or commit>` updates the pinned copy. See CONTRIBUTING.md.
+
+### Changed
+- **Test-only dependencies**: `gopkg.in/yaml.v3` and the DuckDB driver `github.com/duckdb/duckdb-go/v2` are imported by the conformance runner's test files. The library itself does not import them, and still needs no cgo.
 
 ## [3.11.2] - 2026-12-17
 ### Changed
