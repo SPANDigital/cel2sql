@@ -82,7 +82,8 @@ func openMySQL(ctx context.Context, t *testing.T) *engine {
 	}
 	host, port := endpoint(ctx, t, container, "3306")
 	return connect(ctx, t, "mysql", "mysql",
-		fmt.Sprintf("conformance:conformance@tcp(%s:%s)/conformance", host, port))
+		// The fixtures hold text outside ASCII, so the connection is utf8mb4.
+		fmt.Sprintf("conformance:conformance@tcp(%s:%s)/conformance?charset=utf8mb4", host, port))
 }
 
 func terminateOnCleanup(t *testing.T, container testcontainers.Container) {

@@ -4,6 +4,9 @@
 # names the table in fixtures/datasets.yaml whose columns back those variables,
 # so the generated SQL can be executed. `requires` lists capabilities a port
 # needs before it can build the environment at all.
+#
+# A map<K,V> variable is one JSON column. A runner names each of them to its
+# port's JSON-variables option; see SPEC.md.
 
 default:
   dataset: people
@@ -32,6 +35,7 @@ default:
 # of CEL; the Go library declares them through custom types. The exact
 # declarations are in SPEC.md.
 sql-datetime:
+  dataset: people
   requires: [sql-date-types]
   variables:
     name: string
@@ -51,6 +55,7 @@ sql-datetime:
 # `schemas`. Ports that cannot declare a row-typed variable lack the
 # object-types capability.
 product:
+  dataset: product
   requires: [object-types, json]
   variables:
     product: object<product>

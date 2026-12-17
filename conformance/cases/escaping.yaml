@@ -266,7 +266,7 @@
     mysql: |-
       name REGEXP '^\\d{3}$'
     duckdb: |-
-      name ~ '^\d{3}$'
+      regexp_matches(name, '^\d{3}$')
     bigquery: |-
       REGEXP_CONTAINS(name, '^\\d{3}$')
     spark: |-
@@ -280,7 +280,7 @@
       mysql: |-
         name REGEXP '^\\d{3}$'
       duckdb: |-
-        name ~ '^\d{3}$'
+        regexp_matches(name, '^\d{3}$')
       bigquery: |-
         REGEXP_CONTAINS(name, '^\\d{3}$')
       spark: |-
@@ -307,7 +307,7 @@
     mysql: |-
       name REGEXP '^x\\\\'' OR'
     duckdb: |-
-      name ~ '^x\\'' OR'
+      regexp_matches(name, '^x\\'' OR')
     bigquery: |-
       REGEXP_CONTAINS(name, '^x\\\\\' OR')
     spark: |-
@@ -321,7 +321,7 @@
       mysql: |-
         name REGEXP '^x\\\\'' OR'
       duckdb: |-
-        name ~ '^x\\'' OR'
+        regexp_matches(name, '^x\\'' OR')
       bigquery: |-
         REGEXP_CONTAINS(name, '^x\\\\\' OR')
       spark: |-

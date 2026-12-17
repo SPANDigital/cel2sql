@@ -8,26 +8,183 @@
 # reason, and optionally issue. A gap is for a difference in behaviour, never
 # for a mistake in the suite: report those to the suite instead.
 #
+# Every reason below quotes what a run against suite fea5aee observed on
+# PostgreSQL 17, MySQL 8.4, SQLite 3.54 and DuckDB 2.0.1. Where the generated
+# SQL still selected the right rows on those versions, the reason says so.
+#
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
+
+- id: arrays/list_index_literal
+  dialects: [postgresql]
+  reason: >-
+    A list literal is indexed without parentheses: ARRAY[1, 2, 3][1] = 1. PostgreSQL rejects it with
+    'syntax error at or near "["'. The suite expects (ARRAY[1, 2, 3])[1] = 1.
 
 - id: basic/in_list
   dialects: [mysql]
   reason: >-
     List membership is emitted as JSON_CONTAINS(JSON_ARRAY('a', 'b', 'c'), CAST(name AS JSON)).
-    CAST(name AS JSON) parses the column value as JSON text, so the query fails on MySQL 8.4 with
-    error 3141 "Invalid JSON text in argument 1 to function cast_as_json" for any value that is
-    not itself JSON. The suite expects JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY('a', 'b', 'c')).
+    CAST(name AS JSON) parses the column value as JSON text, so the query fails with error 3141
+    'Invalid JSON text in argument 1 to function cast_as_json'. The suite expects
+    JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY('a', 'b', 'c')).
 
-- id: escaping/in_list_backslash_quote
-  dialects: [mysql]
+- id: casts/cast_int
+  dialects: [postgresql]
   reason: >-
-    Same defect as basic/in_list: JSON_CONTAINS(JSON_ARRAY(...), CAST(name AS JSON)) fails on
-    MySQL 8.4 with error 3141 "Invalid JSON text". The literals themselves are escaped correctly.
-    The suite expects JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY(...)).
+    int(true) is emitted as CAST(TRUE AS BIGINT), which PostgreSQL rejects with 'cannot cast type
+    boolean to bigint'. The suite expects CAST(TRUE AS INTEGER) = 1.
+
+- id: casts/cast_string
+  dialects: [mysql, sqlite]
+  reason: >-
+    string(true) is emitted as CAST(TRUE AS CHAR) on MySQL and CAST(TRUE AS TEXT) on SQLite, which
+    give '1', not 'true': the condition = 'true' selected no rows where every row is expected. The
+    suite expects CASE WHEN TRUE THEN 'true' ELSE 'false' END = 'true'.
+
+- id: comprehensions/all
+  dialects: [duckdb]
+  reason: >-
+    The comprehension source is emitted as UNNEST(string_list) AS x, where the suite expects
+    UNNEST(string_list) AS _t(x). The emitted form selected the right rows on DuckDB 2.0.1; before
+    DuckDB 2.0 the alias names a struct, not the element.
+
+- id: comprehensions/exists
+  dialects: [duckdb]
+  reason: >-
+    Emits EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'good'); the suite expects
+    UNNEST(string_list) AS _t(x). Right rows on DuckDB 2.0.1; before 2.0 the alias names a struct.
+
+- id: comprehensions/exists_one
+  dialects: [duckdb]
+  reason: >-
+    Emits (SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1; the suite expects
+    UNNEST(string_list) AS _t(x). Right rows on DuckDB 2.0.1; before 2.0 the alias names a struct.
+
+- id: comprehensions/filter
+  dialects: [duckdb]
+  reason: >-
+    Emits ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad'); the suite expects
+    UNNEST(string_list) AS _t(x). The case is not executed.
+
+- id: comprehensions/filter_size
+  dialects: [duckdb]
+  reason: >-
+    Emits COALESCE(array_length(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')), 0) = 1;
+    the suite expects UNNEST(string_list) AS _t(x). Right rows on DuckDB 2.0.1; before 2.0 the alias
+    names a struct.
+
+- id: comprehensions/map_transform
+  dialects: [duckdb]
+  reason: >-
+    Emits ARRAY(SELECT x || '_suffix' FROM UNNEST(string_list) AS x); the suite expects
+    UNNEST(string_list) AS _t(x). The case is not executed.
 
 - id: durations/timestamp_minus_negative_duration
   dialects: [duckdb]
   reason: >-
     A negative duration is emitted as INTERVAL -30 MINUTE, which DuckDB rejects with
     'Parser Error: syntax error at or near "MINUTE"'. The suite expects INTERVAL (-30) MINUTE.
+
+- id: escaping/in_list_backslash_quote
+  dialects: [mysql]
+  reason: >-
+    Same defect as basic/in_list: JSON_CONTAINS(JSON_ARRAY('x\\'' OR 1=1 -- ', 'Bob'), CAST(name AS JSON))
+    fails with error 3141 'Invalid JSON text in argument 1 to function cast_as_json'. The literals
+    themselves are escaped correctly. The suite expects JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY(...)).
+
+- id: escaping/regex_digit_class
+  dialects: [duckdb]
+  reason: >-
+    matches() is emitted with the ~ operator, name ~ '^\d{3}$', in the inline and the parameterized
+    output; the suite expects regexp_matches(name, '^\d{3}$'). Right rows on DuckDB 2.0.1; before 2.0
+    ~ matches the whole string, not any part of it.
+
+- id: escaping/regex_backslash_quote
+  dialects: [duckdb]
+  reason: >-
+    Emits name ~ '^x\\'' OR' in the inline and the parameterized output; the suite expects
+    regexp_matches(name, '^x\\'' OR'). Right rows on DuckDB 2.0.1; before 2.0 ~ matches the whole
+    string, and this pattern is anchored only at the start.
+
+- id: json/json_nested_access
+  dialects: [mysql, duckdb]
+  reason: >-
+    MySQL: emits product.metadata->'$.specs'->>'$.color' = 'red'; the -> operators cannot be chained,
+    and the query fails with error 1064 near '->>'$.color''. The suite expects
+    product.metadata->>'$.specs.color' = 'red'. DuckDB: emits product.metadata->'specs'->>'color' = 'red'
+    where the suite expects the path in parentheses, (product.metadata->'specs'->>'color') = 'red';
+    the emitted form selected the right rows on DuckDB 2.0.1.
+
+- id: json/json_array_membership
+  dialects: [duckdb]
+  reason: >-
+    Emits EXISTS (SELECT 1 FROM json_each(product.tags) WHERE value = 'electronics'). value is JSON,
+    so DuckDB casts the literal to JSON and fails with 'Conversion Error: Malformed JSON at byte 0 of
+    input'. The suite expects json_extract_string(value, '$') = 'electronics'.
+
+- id: regex/simple_match
+  dialects: [duckdb]
+  reason: >-
+    Emits name ~ 'a+'; the suite expects regexp_matches(name, 'a+'). Right rows on DuckDB 2.0.1;
+    before 2.0 ~ matches the whole string, not any part of it.
+
+- id: regex/function_style
+  dialects: [duckdb]
+  reason: >-
+    Emits name ~ '^[0-9]+$'; the suite expects regexp_matches(name, '^[0-9]+$'). Right rows on
+    DuckDB 2.0.1.
+
+- id: regex/word_boundary
+  dialects: [duckdb]
+  reason: >-
+    Emits name ~ '\btest\b'; the suite expects regexp_matches(name, '\btest\b'). Right rows on
+    DuckDB 2.0.1; before 2.0 ~ matches the whole string, not any part of it.
+
+- id: regex/digit_class
+  dialects: [duckdb]
+  reason: >-
+    Emits name ~ '\d{3}-\d{4}'; the suite expects regexp_matches(name, '\d{3}-\d{4}'). Right rows
+    on DuckDB 2.0.1; before 2.0 ~ matches the whole string, not any part of it.
+
+- id: regex/word_class
+  dialects: [duckdb]
+  reason: >-
+    Emits name ~ '\w+@\w+\.\w+'; the suite expects regexp_matches(name, '\w+@\w+\.\w+'). Right rows
+    on DuckDB 2.0.1; before 2.0 ~ matches the whole string, not any part of it.
+
+- id: regex/complex_pattern
+  dialects: [duckdb]
+  reason: >-
+    Emits name ~ '.*pattern.*'; the suite expects regexp_matches(name, '.*pattern.*'). Right rows on
+    DuckDB 2.0.1.
+
+- id: strings/size_string
+  dialects: [mysql]
+  reason: >-
+    size() of a string is emitted as LENGTH('test'), which counts bytes on MySQL. The suite expects
+    CHAR_LENGTH('test'), which counts characters as CEL does. The case is not executed.
+
+- id: strings/size_string_comparison
+  dialects: [mysql]
+  reason: >-
+    Emits LENGTH(name) = 3, which counts bytes: it selected ids [2 5 6 10] where [2 5 6 10 22] is
+    expected, missing the row whose three-character name is not ASCII. The suite expects
+    CHAR_LENGTH(name) = 3.
+
+- id: timestamps/timestamp_getHours_withTimezone
+  dialects: [mysql, sqlite]
+  reason: >-
+    MySQL: emits EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo'); MySQL has no AT TIME ZONE,
+    and the suite expects EXTRACT(HOUR FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')). SQLite:
+    the suite expects conversion to fail as an unsupported dialect feature, but Convert and
+    ConvertParameterized succeed, emitting CAST(strftime('%H', created_at) AS INTEGER), which drops
+    the time zone and gives the UTC hour.
+
+- id: timestamps/timestamp_getHours_withTimezone_comparison
+  dialects: [mysql, sqlite]
+  reason: >-
+    MySQL: emits EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 19, which fails with
+    error 1064 near 'AT TIME ZONE 'Asia/Tokyo') = 19'; the suite expects CONVERT_TZ(created_at,
+    '+00:00', 'Asia/Tokyo'). SQLite: the suite expects conversion to fail, but it succeeds with
+    CAST(strftime('%H', created_at) AS INTEGER) = 19, the UTC hour.

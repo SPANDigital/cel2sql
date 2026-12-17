@@ -1,4 +1,5 @@
 - id: comprehensions/all
+  note: On DuckDB before 2.0, UNNEST(list) AS x names the row, a struct, and not the element. AS _t(x) names the element on every version.
   cel: |-
     string_list.all(x, x != "bad")
   env: default
@@ -10,13 +11,16 @@
     sqlite: |-
       NOT EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE NOT (x.value != 'bad'))
     duckdb: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE NOT (x != 'bad'))
+      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE NOT (x != 'bad'))
     bigquery: |-
       NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE NOT (x != 'bad'))
     spark: |-
       NOT EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE NOT (x != 'bad'))
   error:
     dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22]
 
 - id: comprehensions/exists
   cel: |-
@@ -30,13 +34,16 @@
     sqlite: |-
       EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE x.value = 'good')
     duckdb: |-
-      EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'good')
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE x = 'good')
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'good')
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE x = 'good')
     opensearch: |-
       EXISTS (SELECT * FROM string_list AS x WHERE x = 'good')
+  rows:
+    dataset: people
+    ids: [15]
 
 - id: comprehensions/exists_one
   cel: |-
@@ -50,13 +57,16 @@
     sqlite: |-
       (SELECT COUNT(*) FROM json_each(string_list) AS x WHERE x.value = 'unique') = 1
     duckdb: |-
-      (SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1
+      (SELECT COUNT(*) FROM UNNEST(string_list) AS _t(x) WHERE x = 'unique') = 1
     bigquery: |-
       (SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1
     spark: |-
       (SELECT COUNT(*) FROM EXPLODE(string_list) AS x WHERE x = 'unique') = 1
   error:
     dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [3]
 
 - id: comprehensions/filter
   cel: |-
@@ -68,13 +78,38 @@
     sqlite: |-
       (SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value != 'bad')
     duckdb: |-
-      ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')
+      ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x != 'bad')
     bigquery: |-
       ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')
     spark: |-
       (SELECT collect_list(x) FROM EXPLODE(string_list) AS x WHERE x != 'bad')
   error:
     dialects: [opensearch]
+  unexecuted: 'Not a condition: the expression is a list, so it cannot be a WHERE clause. comprehensions/filter_size runs the same SQL inside a comparison.'
+
+- id: comprehensions/filter_size
+  cel: |-
+    size(string_list.filter(x, x != "bad")) == 1
+  env: default
+  sql:
+    postgresql: |-
+      COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad'), 1), 0) = 1
+    mysql: |-
+      COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value != 'bad')), 0) = 1
+    sqlite: |-
+      COALESCE(json_array_length((SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value != 'bad')), 0) = 1
+    duckdb: |-
+      COALESCE(array_length(ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x != 'bad')), 0) = 1
+    bigquery: |-
+      ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')) = 1
+    spark: |-
+      COALESCE(size((SELECT collect_list(x) FROM EXPLODE(string_list) AS x WHERE x != 'bad')), 0) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [3, 15]
 
 - id: comprehensions/map_transform
   cel: |-
@@ -86,10 +121,36 @@
     sqlite: |-
       (SELECT json_group_array(x.value || '_suffix') FROM json_each(string_list) AS x)
     duckdb: |-
-      ARRAY(SELECT x || '_suffix' FROM UNNEST(string_list) AS x)
+      ARRAY(SELECT x || '_suffix' FROM UNNEST(string_list) AS _t(x))
     bigquery: |-
       ARRAY(SELECT x || '_suffix' FROM UNNEST(string_list) AS x)
     spark: |-
       (SELECT collect_list(concat(x, '_suffix')) FROM EXPLODE(string_list) AS x)
   error:
     dialects: [opensearch]
+  unexecuted: 'Not a condition: the expression is a list, so it cannot be a WHERE clause. comprehensions/map_transform_membership runs the same SQL inside a comparison.'
+
+- id: comprehensions/map_transform_membership
+  cel: |-
+    "good_suffix" in string_list.map(x, x + "_suffix")
+  env: default
+  sql:
+    postgresql: |-
+      'good_suffix' = ANY(ARRAY(SELECT x || '_suffix' FROM UNNEST(string_list) AS x))
+    sqlite: |-
+      'good_suffix' IN (SELECT value FROM json_each((SELECT json_group_array(x.value || '_suffix') FROM json_each(string_list) AS x)))
+    bigquery: |-
+      'good_suffix' IN UNNEST(ARRAY(SELECT x || '_suffix' FROM UNNEST(string_list) AS x))
+    spark: |-
+      array_contains((SELECT collect_list(concat(x, '_suffix')) FROM EXPLODE(string_list) AS x), 'good_suffix')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  unsupported:
+    duckdb: |-
+      The Go library emits 'good_suffix' = ANY(ARRAY(SELECT ...)). DuckDB 2.0 rejects it: it reads ANY(ARRAY(...)) as a comparison with a subquery of lists. The right form is not settled.
+    mysql: |-
+      The Go library emits JSON_CONTAINS(..., CAST('good_suffix' AS JSON)), which fails with "Invalid JSON text" as in basic/in_list. The right form for membership in a computed list is not settled.
+  rows:
+    dataset: people
+    ids: [15]

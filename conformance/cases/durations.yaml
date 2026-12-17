@@ -19,7 +19,7 @@
       DATE_SUB(created_at, INTERVAL 1 HOUR) < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)
   rows:
     dataset: people
-    ids: [2, 3]
+    ids: [2, 3, 14]
 
 - id: durations/timestamp_plus_duration
   cel: |-
@@ -42,7 +42,7 @@
       DATE_ADD(created_at, INTERVAL 90 SECOND) < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)
   rows:
     dataset: people
-    ids: [3]
+    ids: [3, 14]
 
 - id: durations/timestamp_minus_negative_duration
   note: Subtracting a negative duration adds it.
@@ -66,4 +66,4 @@
       DATE_SUB(created_at, INTERVAL -30 MINUTE) < CAST('2024-01-01T01:00:00Z' AS TIMESTAMP)
   rows:
     dataset: people
-    ids: [3]
+    ids: [3, 14]
