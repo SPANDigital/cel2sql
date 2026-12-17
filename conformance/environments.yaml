@@ -22,6 +22,10 @@ default:
     scores: list<int>
     page: map<string,string>
     string_int_map: map<string,int>
+  # Conversions CEL does not define, which cel2sql translates to a SQL CAST.
+  functions:
+    - bool(int) -> bool
+    - int(bool) -> int
 
 # Variables typed as SQL DATE, TIME and DATETIME values, with the functions
 # date(), time(), datetime(), interval() and current_date(). These are not part

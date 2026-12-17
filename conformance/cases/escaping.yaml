@@ -62,23 +62,17 @@
     name == "a\nb"
   env: default
   sql:
-    postgresql: |-
-      name = 'a b'
-    mysql: |-
-      name = 'a b'
-    sqlite: |-
-      name = 'a b'
-    duckdb: |-
-      name = 'a b'
+    postgresql: "name = 'a\nb'"
+    mysql: "name = 'a\nb'"
+    sqlite: "name = 'a\nb'"
+    duckdb: "name = 'a\nb'"
     bigquery: |-
       name = 'a\nb'
-    spark: |-
-      name = 'a b'
-    opensearch: |-
-      name = 'a b'
+    spark: "name = 'a\nb'"
+    opensearch: "name = 'a\nb'"
   rows:
     dataset: people
-    ids: []
+    ids: [10]
 
 - id: escaping/in_list_backslash_quote
   cel: |-

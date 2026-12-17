@@ -50,3 +50,6 @@ people:
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
     - { id: 9, name: "x' OR 1=1 -- tail", age: 25, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+    # A line break inside a value. BigQuery rejects a raw one in a quoted literal.
+    - { id: 10, name: "a\nb", age: 26, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
