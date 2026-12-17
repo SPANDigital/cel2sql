@@ -47,7 +47,8 @@
   unexecuted: 'Not a condition: the expression is a duration, so it cannot be a WHERE clause. durations/timestamp_minus_duration runs an interval of the same form in arithmetic.'
 
 - id: timestamps/timestamp_getSeconds
-  note: On PostgreSQL EXTRACT(SECOND ...) keeps the fraction, 7.123 for row 23, and CEL returns the whole second. See timestamps/timestamp_getSeconds_fraction.
+  note: |-
+    On PostgreSQL EXTRACT(SECOND ...) keeps the fraction, 7.123 for row 23, and CEL returns the whole second. See timestamps/timestamp_getSeconds_fraction. Spark's documentation (Spark SQL built-in functions, datetime functions, 4.3.0) says EXTRACT(SECOND ...) is "the seconds field, including fractional parts", a DECIMAL(8, 6), and that second(expr) "returns the second component", with second(TIMESTAMP_NTZ '2018-02-14 12:58:59.123456789') giving 59. So second() is the whole second CEL returns. The Spark text was EXTRACT(SECOND FROM created_at) before v0.3.0; it was changed because it is wrong for any timestamp with a fraction of a second.
   cel: created_at.getSeconds()
   env: default
   sql:
@@ -57,11 +58,12 @@
       CAST(strftime('%S', created_at) AS INTEGER)
     duckdb: EXTRACT(SECOND FROM created_at)
     bigquery: EXTRACT(SECOND FROM created_at)
-    spark: EXTRACT(SECOND FROM created_at)
+    spark: second(created_at)
     opensearch: EXTRACT(SECOND FROM created_at)
   unexecuted: 'Not a condition: the expression is an int, so it cannot be a WHERE clause. timestamps/timestamp_getSeconds_comparison runs the same SQL inside a comparison.'
 
 - id: timestamps/timestamp_getSeconds_comparison
+  note: 'The Spark text was EXTRACT(SECOND FROM created_at) = 45 before v0.3.0. It was changed because it is wrong for any timestamp with a fraction of a second: on Spark EXTRACT(SECOND ...) keeps the fraction. See timestamps/timestamp_getSeconds.'
   cel: created_at.getSeconds() == 45
   env: default
   sql:
@@ -71,7 +73,7 @@
       CAST(strftime('%S', created_at) AS INTEGER) = 45
     duckdb: EXTRACT(SECOND FROM created_at) = 45
     bigquery: EXTRACT(SECOND FROM created_at) = 45
-    spark: EXTRACT(SECOND FROM created_at) = 45
+    spark: second(created_at) = 45
     opensearch: EXTRACT(SECOND FROM created_at) = 45
   rows:
     dataset: people
@@ -499,7 +501,7 @@
 
 - id: timestamps/timestamp_getSeconds_fraction
   note: |-
-    Row 23 is at 07.123 seconds. getSeconds is the whole second, 7. PostgreSQL's EXTRACT(SECOND ...) gives 7.123, which equals no integer, so it is wrapped in FLOOR.
+    Row 23 is at 07.123 seconds. getSeconds is the whole second, 7. PostgreSQL's EXTRACT(SECOND ...) gives 7.123, which equals no integer, so it is wrapped in FLOOR. Spark's EXTRACT(SECOND ...) keeps the fraction too, and its second() does not; see timestamps/timestamp_getSeconds.
   cel: created_at.getSeconds() == 7
   env: default
   sql:
@@ -509,16 +511,14 @@
       CAST(strftime('%S', created_at) AS INTEGER) = 7
     duckdb: EXTRACT(SECOND FROM created_at) = 7
     bigquery: EXTRACT(SECOND FROM created_at) = 7
+    spark: second(created_at) = 7
     opensearch: EXTRACT(SECOND FROM created_at) = 7
-  unsupported:
-    spark: |-
-      Spark's EXTRACT(SECOND ...) keeps the fraction ("the seconds field, including fractional parts", a DECIMAL), so it does not equal the whole second CEL returns. Nothing here can be run on Spark, so the right form is not settled.
   rows:
     dataset: people
     ids: [23]
 
 - id: timestamps/timestamp_getSeconds_withTimezone_comparison
-  note: No zone moves the seconds; this checks that the form with a zone runs and still drops the fraction.
+  note: No zone moves the seconds; this checks that the form with a zone runs and still drops the fraction. On Spark that is second(), as in timestamps/timestamp_getSeconds.
   cel: |-
     created_at.getSeconds("Asia/Tokyo") == 7
   env: default
@@ -531,6 +531,8 @@
       EXTRACT(SECOND FROM created_at AT TIME ZONE 'Asia/Tokyo') = 7
     bigquery: |-
       EXTRACT(SECOND FROM created_at AT TIME ZONE 'Asia/Tokyo') = 7
+    spark: |-
+      second(created_at AT TIME ZONE 'Asia/Tokyo') = 7
   params:
     sql:
       postgresql: FLOOR(EXTRACT(SECOND FROM created_at AT TIME ZONE $1)) = $2
@@ -538,15 +540,13 @@
         EXTRACT(SECOND FROM CONVERT_TZ(created_at, '+00:00', ?)) = ?
       duckdb: EXTRACT(SECOND FROM created_at AT TIME ZONE $1) = $2
       bigquery: EXTRACT(SECOND FROM created_at AT TIME ZONE @p1) = @p2
+      spark: second(created_at AT TIME ZONE ?) = ?
     values:
       - string: Asia/Tokyo
       - {int: 7}
   error:
     kind: unsupported-dialect-feature
     dialects: [sqlite, opensearch]
-  unsupported:
-    spark: |-
-      Spark's EXTRACT(SECOND ...) keeps the fraction ("the seconds field, including fractional parts", a DECIMAL), so it does not equal the whole second CEL returns. Nothing here can be run on Spark, so the right form is not settled.
   rows:
     dataset: people
     ids: [23]
@@ -603,6 +603,77 @@
   rows:
     dataset: people
     ids: [23]
+
+- id: timestamps/timestamp_getMonth_in_arithmetic
+  note: getMonth() is EXTRACT(MONTH ...) - 1, two terms, so as an operand of arithmetic it needs parentheses. Row 23 is in March, month 2, and 2 * 2 is 4. Without them the SQL is EXTRACT(MONTH ...) - 1 * 2, which is 4 in June and selects the June rows, 4 to 13, 15 to 22, 24 and 26, instead.
+  cel: created_at.getMonth() * 2 == 4
+  env: default
+  sql:
+    postgresql: (EXTRACT(MONTH FROM created_at) - 1) * 2 = 4
+    mysql: (EXTRACT(MONTH FROM created_at) - 1) * 2 = 4
+    sqlite: |-
+      (CAST(strftime('%m', created_at) AS INTEGER) - 1) * 2 = 4
+    duckdb: (EXTRACT(MONTH FROM created_at) - 1) * 2 = 4
+    bigquery: (EXTRACT(MONTH FROM created_at) - 1) * 2 = 4
+    spark: (EXTRACT(MONTH FROM created_at) - 1) * 2 = 4
+    opensearch: (EXTRACT(MONTH FROM created_at) - 1) * 2 = 4
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getMonth_negated
+  note: Unary minus on an accessor of two terms. Row 23 is in March, month 2. Without parentheses the SQL is -EXTRACT(MONTH ...) - 1, which is -2 in January and selects rows 1 and 2 instead.
+  cel: -created_at.getMonth() == -2
+  env: default
+  sql:
+    postgresql: -(EXTRACT(MONTH FROM created_at) - 1) = -2
+    mysql: -(EXTRACT(MONTH FROM created_at) - 1) = -2
+    sqlite: |-
+      -(CAST(strftime('%m', created_at) AS INTEGER) - 1) = -2
+    duckdb: -(EXTRACT(MONTH FROM created_at) - 1) = -2
+    bigquery: -(EXTRACT(MONTH FROM created_at) - 1) = -2
+    spark: -(EXTRACT(MONTH FROM created_at) - 1) = -2
+    opensearch: -(EXTRACT(MONTH FROM created_at) - 1) = -2
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_getDayOfWeek_in_arithmetic
+  note: Rows 1 and 2 are on a Monday, 1, and 1 * 2 is 2. On MySQL and OpenSearch getDayOfWeek() is DAYOFWEEK(...) - 1, which needs parentheses here; without them DAYOFWEEK(...) - 1 * 2 is 2 on a Wednesday and selects row 14 instead. BigQuery and Spark write the accessor in parentheses already, and it gets no second pair. On PostgreSQL, SQLite and DuckDB the accessor is one term and needs none.
+  cel: created_at.getDayOfWeek() * 2 == 2
+  env: default
+  sql:
+    postgresql: EXTRACT(DOW FROM created_at) * 2 = 2
+    mysql: (DAYOFWEEK(created_at) - 1) * 2 = 2
+    sqlite: |-
+      CAST(strftime('%w', created_at) AS INTEGER) * 2 = 2
+    duckdb: EXTRACT(DOW FROM created_at) * 2 = 2
+    bigquery: (EXTRACT(DAYOFWEEK FROM created_at) - 1) * 2 = 2
+    spark: (dayofweek(created_at) - 1) * 2 = 2
+    opensearch: (DAYOFWEEK(created_at) - 1) * 2 = 2
+  rows:
+    dataset: people
+    ids: [1, 2]
+
+- id: timestamps/timestamp_getMilliseconds_in_arithmetic
+  note: |-
+    Row 26 is at 00.2504 seconds, so getMilliseconds() is 250 and 10 times that is 2500. Without parentheses PostgreSQL and DuckDB compute 10 * 250 % 1000, which is 500, and MySQL computes 10 * 250400 DIV 1000, which is 2504; neither selects row 26. Row 23, a whole number of milliseconds, would not tell MySQL's two forms apart.
+  cel: 10 * created_at.getMilliseconds() == 2500
+  env: default
+  sql:
+    postgresql: 10 * (FLOOR(EXTRACT(MILLISECONDS FROM created_at)) % 1000) = 2500
+    mysql: 10 * (EXTRACT(MICROSECOND FROM created_at) DIV 1000) = 2500
+    sqlite: |-
+      10 * CAST(substr(strftime('%f', created_at), 4) AS INTEGER) = 2500
+    duckdb: 10 * (EXTRACT(MILLISECONDS FROM created_at) % 1000) = 2500
+    bigquery: 10 * EXTRACT(MILLISECOND FROM created_at) = 2500
+    opensearch: 10 * FLOOR(MICROSECOND(created_at) / 1000) = 2500
+  unsupported:
+    spark: |-
+      Spark's EXTRACT has no millisecond field: the documented fields end at SECOND. The implementations emit MILLISECONDS or MILLISECOND, which Spark does not list. The right form is not settled.
+  rows:
+    dataset: people
+    ids: [26]
 
 - id: timestamps/timestamp_sub_duration
   cel: |-
