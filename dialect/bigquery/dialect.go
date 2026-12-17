@@ -150,7 +150,7 @@ func (d *Dialect) WriteBoolToInt(w *strings.Builder, writeExpr func() error) err
 }
 
 // WriteBoolToString writes CAST(expr AS <string type>) for BigQuery, which gives 'true' or 'false'.
-func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr func() error) error {
+func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr, _ func() error) error {
 	w.WriteString("CAST(")
 	if err := writeExpr(); err != nil {
 		return err
@@ -356,13 +356,20 @@ func (d *Dialect) WriteInterval(w *strings.Builder, writeValue func() error, uni
 }
 
 // WriteExtract writes a BigQuery EXTRACT expression.
-// BigQuery uses DAYOFWEEK (1=Sunday) instead of DOW (0=Sunday).
+// BigQuery uses DAYOFWEEK (1=Sunday) instead of DOW (0=Sunday), and names the
+// day of the year DAYOFYEAR and the milliseconds MILLISECOND.
 func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func() error, writeTZ func() error) error {
 	isDOW := part == "DOW"
 	bqPart := part
-	if isDOW {
+	switch part {
+	case "DOW":
 		bqPart = "DAYOFWEEK"
 		w.WriteString("(")
+	case "DOY":
+		bqPart = "DAYOFYEAR"
+	case "MILLISECONDS":
+		// MILLISECOND is the milliseconds within the second, as CEL's is.
+		bqPart = "MILLISECOND"
 	}
 	w.WriteString("EXTRACT(")
 	w.WriteString(bqPart)

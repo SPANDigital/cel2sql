@@ -381,7 +381,7 @@ func TestConvert(t *testing.T) {
 		{
 			name:    "timestamp_getSeconds",
 			args:    args{source: `created_at.getSeconds()`},
-			want:    "EXTRACT(SECOND FROM created_at)",
+			want:    "FLOOR(EXTRACT(SECOND FROM created_at))",
 			wantErr: false,
 		},
 		{

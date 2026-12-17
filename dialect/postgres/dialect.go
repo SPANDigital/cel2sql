@@ -137,7 +137,7 @@ func (d *Dialect) WriteBoolToInt(w *strings.Builder, writeExpr func() error) err
 }
 
 // WriteBoolToString writes CAST(expr AS <string type>) for PostgreSQL, which gives 'true' or 'false'.
-func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr func() error) error {
+func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr, _ func() error) error {
 	w.WriteString("CAST(")
 	if err := writeExpr(); err != nil {
 		return err
@@ -385,12 +385,20 @@ func isIntegerLiteral(s string) bool {
 	return true
 }
 
-// WriteExtract writes a PostgreSQL EXTRACT expression with DOW conversion.
+// WriteExtract writes a PostgreSQL EXTRACT expression.
+//
+// The parts agree with CEL as they stand, with two exceptions that come from
+// EXTRACT returning a numeric with the fraction of a second:
+//
+//   - SECOND is 7.123 for 07.123 s, so it is wrapped in FLOOR.
+//   - MILLISECONDS is the seconds field in milliseconds, 7123.000, where CEL's
+//     getMilliseconds() is the 123 within the second: FLOOR(...) % 1000.
+//
+// DOW is 0 for Sunday, as CEL's getDayOfWeek() is.
 func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func() error, writeTZ func() error) error {
-	// For getDayOfWeek, we need to wrap the entire EXTRACT for modulo operation
-	isDOW := part == "DOW"
-	if isDOW {
-		w.WriteString("(")
+	floor := part == "SECOND" || part == "MILLISECONDS"
+	if floor {
+		w.WriteString("FLOOR(")
 	}
 	w.WriteString("EXTRACT(")
 	w.WriteString(part)
@@ -405,11 +413,11 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 		}
 	}
 	w.WriteString(")")
-	if isDOW {
-		// PostgreSQL DOW: 0=Sunday, 1=Monday, ..., 6=Saturday
-		// CEL getDayOfWeek: 0=Monday, 1=Tuesday, ..., 6=Sunday (ISO 8601)
-		// Convert: (DOW + 6) % 7
-		w.WriteString(" + 6) % 7")
+	if floor {
+		w.WriteString(")")
+	}
+	if part == "MILLISECONDS" {
+		w.WriteString(" % 1000")
 	}
 	return nil
 }

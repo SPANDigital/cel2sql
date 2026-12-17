@@ -42,7 +42,7 @@ These methods on `dialect.Dialect` are where dialects diverge most. Plan how to 
 - `WriteArrayLiteralOpen/Close` — `ARRAY[`, `[`, `array(`
 - `WriteListIndex` / `WriteListIndexConst` — 0-indexed vs 1-indexed; bare `[i]` vs `OFFSET(i)` vs `+ 1`
 - `WriteParamPlaceholder` — `$N`, `?`, `@pN`
-- `WriteExtract` for DOW — Sunday-1 (BQ, Spark) vs Sunday-0 (PG/DuckDB convention) — adjust by `+ 6) % 7` or `- 1`
+- `WriteExtract` for DOW — CEL is Sunday=0. Sunday-1 engines (MySQL, BQ, Spark, OpenSearch) subtract 1; Sunday-0 engines (PG, DuckDB, SQLite) need no adjustment
 - `WriteCastToNumeric` — postfix `::TYPE` vs arithmetic coercion `+ 0`
 - `WriteJSONArrayElements` — must be a **set-returning expression** (used in `FROM <here> AS iter`); use the engine's `EXPLODE`/`UNNEST`/`json_each`/`from_json` form
 - `WriteJSONArrayMembership` — must produce a valid RHS for `lhs = ` (subquery form, like SQLite's `(SELECT value FROM json_each(...))`)

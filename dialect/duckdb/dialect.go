@@ -141,7 +141,7 @@ func (d *Dialect) WriteBoolToInt(w *strings.Builder, writeExpr func() error) err
 }
 
 // WriteBoolToString writes CAST(expr AS <string type>) for DuckDB, which gives 'true' or 'false'.
-func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr func() error) error {
+func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr, _ func() error) error {
 	w.WriteString("CAST(")
 	if err := writeExpr(); err != nil {
 		return err
@@ -347,12 +347,13 @@ func (d *Dialect) WriteInterval(w *strings.Builder, writeValue func() error, uni
 	return nil
 }
 
-// WriteExtract writes a DuckDB EXTRACT expression with DOW conversion.
+// WriteExtract writes a DuckDB EXTRACT expression.
+//
+// DOW is 0 for Sunday, as CEL's getDayOfWeek() is, and SECOND is a whole
+// number. MILLISECONDS is the seconds field in milliseconds (7123 for
+// 07.123 s), where CEL's getMilliseconds() is the 123 within the second, so
+// it is reduced with % 1000.
 func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func() error, writeTZ func() error) error {
-	isDOW := part == "DOW"
-	if isDOW {
-		w.WriteString("(")
-	}
 	w.WriteString("EXTRACT(")
 	w.WriteString(part)
 	w.WriteString(" FROM ")
@@ -366,8 +367,8 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 		}
 	}
 	w.WriteString(")")
-	if isDOW {
-		w.WriteString(" + 6) % 7")
+	if part == "MILLISECONDS" {
+		w.WriteString(" % 1000")
 	}
 	return nil
 }

@@ -1076,7 +1076,17 @@ func (con *converter) callCasting(function string, _ *exprpb.Expr, args []*exprp
 		case overloads.TypeConvertInt:
 			return con.dialect.WriteBoolToInt(&con.str, writeArg)
 		case overloads.TypeConvertString:
-			return con.dialect.WriteBoolToString(&con.str, writeArg)
+			// Only a literal is known not to be NULL. For anything else the
+			// dialect needs the negation too, to tell false from NULL.
+			var writeNot func() error
+			if !isBoolLiteral(arg) {
+				writeNot = func() error {
+					con.str.WriteString("NOT ")
+					_, isIdent := arg.GetExprKind().(*exprpb.Expr_IdentExpr)
+					return con.visitMaybeNested(arg, !isIdent && !con.isBooleanField(arg))
+				}
+			}
+			return con.dialect.WriteBoolToString(&con.str, writeArg, writeNot)
 		}
 	}
 	con.str.WriteString("CAST(")
@@ -2875,6 +2885,9 @@ func (con *converter) visitPredicate(expr *exprpb.Expr) error {
 // operator is a logical one.
 func (con *converter) visitOperand(fun string, expr *exprpb.Expr, nested bool) error {
 	if fun != operators.LogicalAnd && fun != operators.LogicalOr && fun != operators.LogicalNot {
+		if !nested && isArithmeticOperator(fun) && isTimestampAccessor(expr) {
+			return con.visitAccessorOperand(expr)
+		}
 		return con.visitMaybeNested(expr, nested)
 	}
 	if nested {

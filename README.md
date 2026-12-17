@@ -185,7 +185,9 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 | Timestamp cast | `TIMESTAMP WITH TIME ZONE` | `DATETIME` | `datetime()` | `TIMESTAMPTZ` | `TIMESTAMP` | `TIMESTAMP` | `TIMESTAMP` |
 | Contains | `POSITION()` | `LOCATE()` | `INSTR()` | `CONTAINS()` | `STRPOS()` | `LOCATE()` | `LOCATE()` |
 | String `size()` | `LENGTH()` | `CHAR_LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` |
-| `string(bool)` | `CAST` | `CASE WHEN … THEN 'true' ELSE 'false' END` | `CASE WHEN …` | `CAST` | `CAST` | `CAST` | `CAST` |
+| `string(bool)` | `CAST` | `CASE WHEN x THEN 'true' WHEN NOT x THEN 'false' END` | same `CASE` | `CAST` | `CAST` | `CAST` | `CAST` |
+| `getDayOfWeek()` (0 = Sunday) | `EXTRACT(DOW …)` | `DAYOFWEEK(x) - 1` | `strftime('%w', x)` | `EXTRACT(DOW …)` | `EXTRACT(DAYOFWEEK …) - 1` | `dayofweek(x) - 1` | `DAYOFWEEK(x) - 1` |
+| `getMilliseconds()` (0 to 999) | `FLOOR(EXTRACT(MILLISECONDS …)) % 1000` | `EXTRACT(MICROSECOND …) DIV 1000` | `substr(strftime('%f', x), 4)` | `EXTRACT(MILLISECONDS …) % 1000` | `EXTRACT(MILLISECOND …)` | unsupported | `FLOOR(MICROSECOND(x) / 1000)` |
 | Time zone in `getHours(tz)` etc. | `AT TIME ZONE` | `CONVERT_TZ(x, '+00:00', tz)` | unsupported | `AT TIME ZONE` | `AT TIME ZONE` | `AT TIME ZONE` | unsupported |
 | Index analysis | BTREE, GIN, GIN+trgm | BTREE, FULLTEXT | BTREE | ART | CLUSTERING, SEARCH_INDEX | not supported in v1 | not supported |
 
@@ -217,8 +219,8 @@ can express and returns `ErrUnsupportedDialectFeature` for the rest:
 - `exists_one`, `filter`, `map`, `all`, list indexing, `size()` of a list,
   `split`, `join`, bytes literals and `in` against anything but a literal list
   are rejected at conversion time.
-- Timestamp arithmetic uses `DATE_ADD` / `DATE_SUB`; day-of-week follows the
-  Monday=0 convention of the other dialects; time-zone arguments to `getHours()`
+- Timestamp arithmetic uses `DATE_ADD` / `DATE_SUB`; day-of-week is 0 for
+  Sunday, as CEL defines it and as on the other dialects; time-zone arguments to `getHours()`
   and friends are rejected (no `AT TIME ZONE`).
 - Regex patterns pass through unchanged (Java regex is a superset of the safe
   RE2 subset), including an inline `(?i)`.

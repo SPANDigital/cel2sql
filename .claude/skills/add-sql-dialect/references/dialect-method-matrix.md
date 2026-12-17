@@ -73,11 +73,11 @@ When implementing a new dialect, scan each row to find which existing dialect's 
 |---|---|---|---|---|---|---|
 | `WriteDuration` | `INTERVAL N UNIT` | `INTERVAL N UNIT` | `INTERVAL N UNIT` | `'+N units'` | `INTERVAL N UNIT` | `INTERVAL N UNIT` |
 | `WriteTimestampArithmetic` | `ts +/- iv` | `ts +/- iv` | `ts +/- iv` | `datetime(ts, '...')` | `TIMESTAMP_ADD/SUB(ts, iv)` | `ts +/- iv` |
-| `WriteExtract` (DOW) | `EXTRACT(DOW FROM e)` | `(EXTRACT(DOW FROM e) + 6) % 7` | varies | `strftime('%w', e)` | `EXTRACT(DAYOFWEEK FROM e) - 1` | `(dayofweek(e) - 1)` | `(DAYOFWEEK(e) + 5) % 7` |
+| `WriteExtract` (DOW) | `EXTRACT(DOW FROM e)` | `EXTRACT(DOW FROM e)` | `DAYOFWEEK(e) - 1` | `strftime('%w', e)` | `(EXTRACT(DAYOFWEEK FROM e) - 1)` | `(dayofweek(e) - 1)` | OpenSearch: `DAYOFWEEK(e) - 1` |
 
 OpenSearch: `WriteTimestampArithmetic` is `DATE_ADD(ts, iv)` / `DATE_SUB(ts, iv)`; a time-zone argument to `WriteExtract` is rejected (no `AT TIME ZONE`); `MILLISECOND` durations are scaled to `MICROSECOND`.
 
-DOW convention: CEL wants `Sunday=0..Saturday=6`. PostgreSQL emits Sunday=0 already; DuckDB returns Monday=1..Sunday=0 (off by one in the wrong direction, hence the `+6) % 7` adjustment); BigQuery `DAYOFWEEK` returns Sunday=1..Saturday=7 (subtract 1); Spark `dayofweek()` matches BigQuery.
+DOW convention: CEL wants `Sunday=0..Saturday=6`. PostgreSQL, DuckDB and SQLite (`%w`) give Sunday=0 already; MySQL, OpenSearch and BigQuery `DAYOFWEEK` return Sunday=1..Saturday=7 (subtract 1); Spark `dayofweek()` matches BigQuery.
 
 ## String functions
 

@@ -86,10 +86,16 @@ type Dialect interface {
 	WriteBoolToInt(w *strings.Builder, writeExpr func() error) error
 
 	// WriteBoolToString writes the conversion of a boolean expression to the
-	// strings 'true' and 'false', as CEL's string(bool) gives.
-	// For PostgreSQL: CAST(expr AS TEXT). Dialects without a boolean type, where
-	// that cast gives '1' and '0', write CASE WHEN expr THEN 'true' ELSE 'false' END.
-	WriteBoolToString(w *strings.Builder, writeExpr func() error) error
+	// strings 'true' and 'false', as CEL's string(bool) gives. A NULL expression
+	// must give NULL, never 'false'.
+	//
+	// For PostgreSQL: CAST(expr AS TEXT). A dialect without a boolean type, where
+	// that cast gives '1' and '0', writes
+	// CASE WHEN expr THEN 'true' WHEN NOT expr THEN 'false' END, which is NULL
+	// for NULL. writeNot writes the negated expression, "NOT expr". It is nil
+	// when the expression cannot be NULL, as a boolean literal cannot; the
+	// dialect may then write the shorter CASE WHEN expr THEN 'true' ELSE 'false' END.
+	WriteBoolToString(w *strings.Builder, writeExpr, writeNot func() error) error
 
 	// WriteStringLength writes the length of a string expression in characters,
 	// as CEL's size() counts it. For PostgreSQL: LENGTH(expr).
