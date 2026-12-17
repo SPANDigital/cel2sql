@@ -3,6 +3,8 @@ package cel2sql
 import (
 	"errors"
 	"fmt"
+
+	"github.com/spandigital/cel2sql/v3/dialect"
 )
 
 // Sentinel errors for common error conditions.
@@ -59,8 +61,10 @@ var (
 	// ErrInvalidByteArrayLength indicates byte array exceeds maximum length
 	ErrInvalidByteArrayLength = errors.New("byte array exceeds maximum length")
 
-	// ErrUnsupportedDialectFeature indicates a feature not supported by the selected dialect
-	ErrUnsupportedDialectFeature = errors.New("unsupported dialect feature")
+	// ErrUnsupportedDialectFeature indicates a feature not supported by the selected dialect.
+	// It is the same value as dialect.ErrUnsupportedFeature, which the dialects
+	// return, so errors.Is matches an unsupported feature under either name.
+	ErrUnsupportedDialectFeature = dialect.ErrUnsupportedFeature
 )
 
 // ConversionError represents an error that occurred during CEL to SQL conversion.

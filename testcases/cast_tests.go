@@ -40,7 +40,7 @@ func CastTests() []ConvertTestCase {
 			CELExpr:  `int(true) == 1`,
 			Category: CategoryCast,
 			WantSQL: map[dialect.Name]string{
-				dialect.PostgreSQL: "CAST(TRUE AS BIGINT) = 1",
+				dialect.PostgreSQL: "CAST(TRUE AS INTEGER) = 1",
 				dialect.MySQL:      "CAST(TRUE AS SIGNED) = 1",
 				dialect.SQLite:     "CAST(TRUE AS INTEGER) = 1",
 				dialect.DuckDB:     "CAST(TRUE AS BIGINT) = 1",
@@ -55,8 +55,8 @@ func CastTests() []ConvertTestCase {
 			Category: CategoryCast,
 			WantSQL: map[dialect.Name]string{
 				dialect.PostgreSQL: "CAST(TRUE AS TEXT) = 'true'",
-				dialect.MySQL:      "CAST(TRUE AS CHAR) = 'true'",
-				dialect.SQLite:     "CAST(TRUE AS TEXT) = 'true'",
+				dialect.MySQL:      "CASE WHEN TRUE THEN 'true' ELSE 'false' END = 'true'",
+				dialect.SQLite:     "CASE WHEN TRUE THEN 'true' ELSE 'false' END = 'true'",
 				dialect.DuckDB:     "CAST(TRUE AS VARCHAR) = 'true'",
 				dialect.BigQuery:   "CAST(TRUE AS STRING) = 'true'",
 				dialect.Spark:      "CAST(TRUE AS STRING) = 'true'",

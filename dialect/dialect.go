@@ -22,6 +22,7 @@ const (
 )
 
 // ErrUnsupportedFeature indicates that the requested feature is not supported by this dialect.
+// cel2sql.ErrUnsupportedDialectFeature is the same value, so errors.Is matches either name.
 var ErrUnsupportedFeature = errors.New("unsupported dialect feature")
 
 // Dialect defines the interface for SQL dialect-specific code generation.
@@ -79,6 +80,20 @@ type Dialect interface {
 	// WriteTypeName writes a type name for CAST expressions.
 	// For PostgreSQL: BOOLEAN, BYTEA, DOUBLE PRECISION, BIGINT, TEXT.
 	WriteTypeName(w *strings.Builder, celTypeName string)
+
+	// WriteBoolToInt writes the conversion of a boolean expression to an integer.
+	// For PostgreSQL: CAST(expr AS INTEGER), because boolean does not cast to bigint.
+	WriteBoolToInt(w *strings.Builder, writeExpr func() error) error
+
+	// WriteBoolToString writes the conversion of a boolean expression to the
+	// strings 'true' and 'false', as CEL's string(bool) gives.
+	// For PostgreSQL: CAST(expr AS TEXT). Dialects without a boolean type, where
+	// that cast gives '1' and '0', write CASE WHEN expr THEN 'true' ELSE 'false' END.
+	WriteBoolToString(w *strings.Builder, writeExpr func() error) error
+
+	// WriteStringLength writes the length of a string expression in characters,
+	// as CEL's size() counts it. For PostgreSQL: LENGTH(expr).
+	WriteStringLength(w *strings.Builder, writeExpr func() error) error
 
 	// WriteEpochExtract writes extraction of epoch from a timestamp.
 	// For PostgreSQL: EXTRACT(EPOCH FROM expr)::bigint.

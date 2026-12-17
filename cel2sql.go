@@ -1066,6 +1066,19 @@ func (con *converter) callCasting(function string, _ *exprpb.Expr, args []*exprp
 			return con.visit(arg)
 		})
 	}
+	// A boolean source is converted by the dialect: PostgreSQL has no cast from
+	// boolean to bigint, and a dialect without a boolean type casts TRUE to the
+	// string '1'. The checked type decides, so a boolean column or expression is
+	// handled like the literal.
+	if con.getType(arg).GetPrimitive() == exprpb.Type_BOOL {
+		writeArg := func() error { return con.visit(arg) }
+		switch function {
+		case overloads.TypeConvertInt:
+			return con.dialect.WriteBoolToInt(&con.str, writeArg)
+		case overloads.TypeConvertString:
+			return con.dialect.WriteBoolToString(&con.str, writeArg)
+		}
+	}
 	con.str.WriteString("CAST(")
 	if err := con.visit(arg); err != nil {
 		return err
@@ -1423,12 +1436,13 @@ func (con *converter) callLastIndexOf(target *exprpb.Expr, args []*exprpb.Expr) 
 	if err := con.visitMaybeNested(stringExpr, nested); err != nil {
 		return err
 	}
-	con.str.WriteString(")) > 0 THEN LENGTH(")
-	nested = isBinaryOrTernaryOperator(stringExpr)
-	if err := con.visitMaybeNested(stringExpr, nested); err != nil {
+	con.str.WriteString(")) > 0 THEN ")
+	if err := con.dialect.WriteStringLength(&con.str, func() error {
+		return con.visitMaybeNested(stringExpr, isBinaryOrTernaryOperator(stringExpr))
+	}); err != nil {
 		return err
 	}
-	con.str.WriteString(") - POSITION(REVERSE(")
+	con.str.WriteString(" - POSITION(REVERSE(")
 	if err := con.visit(substringExpr); err != nil {
 		return err
 	}
@@ -1437,11 +1451,13 @@ func (con *converter) callLastIndexOf(target *exprpb.Expr, args []*exprpb.Expr) 
 	if err := con.visitMaybeNested(stringExpr, nested); err != nil {
 		return err
 	}
-	con.str.WriteString(")) - LENGTH(")
-	if err := con.visit(substringExpr); err != nil {
+	con.str.WriteString(")) - ")
+	if err := con.dialect.WriteStringLength(&con.str, func() error {
+		return con.visit(substringExpr)
+	}); err != nil {
 		return err
 	}
-	con.str.WriteString(") + 1 ELSE -1 END")
+	con.str.WriteString(" + 1 ELSE -1 END")
 
 	return nil
 }
@@ -1980,8 +1996,15 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 
 			argType := con.getType(argExpr)
 			switch {
-			case argType.GetPrimitive() == exprpb.Type_STRING, argType.GetPrimitive() == exprpb.Type_BYTES:
-				// For strings and bytes, directly write LENGTH(arg) and return
+			case argType.GetPrimitive() == exprpb.Type_STRING:
+				// size() of a string counts characters; the dialect knows which
+				// function does that.
+				return con.dialect.WriteStringLength(&con.str, func() error {
+					return con.visitMaybeNested(argExpr, isBinaryOrTernaryOperator(argExpr))
+				})
+			case argType.GetPrimitive() == exprpb.Type_BYTES:
+				// size() of a bytes value counts bytes, which LENGTH does for a
+				// binary value on every dialect.
 				con.str.WriteString("LENGTH(")
 				nested := isBinaryOrTernaryOperator(argExpr)
 				err := con.visitMaybeNested(argExpr, nested)
