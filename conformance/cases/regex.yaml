@@ -142,3 +142,47 @@
   rows:
     dataset: people
     ids: [21]
+
+- id: regex/case_insensitive_flag
+  note: |-
+    CEL patterns are RE2, where a leading (?i) makes the match ignore case. The fixture's MySQL columns compare case-sensitively (see SPEC.md, Tested engines), so dropping the flag, as in name REGEXP '^alice$', selects nothing on MySQL; REGEXP_LIKE with match type 'i' is case-insensitive whatever the collation. PostgreSQL has ~*, and DuckDB's regexp_matches takes the option 'i'. BigQuery's REGEXP_CONTAINS uses RE2 ("GoogleSQL provides regular expression support using the re2 library", GoogleSQL string functions), and Spark's RLIKE a Java regular expression (Spark SQL built-in functions, rlike); both read (?i) themselves (RE2 syntax, "(?flags) set flags within current group"; java.util.regex.Pattern, embedded flag (?i)), so the pattern is passed unchanged there.
+  cel: |-
+    name.matches("(?i)^alice$")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      name ~* '^alice$'
+    mysql: |-
+      REGEXP_LIKE(name, '^alice$', 'i')
+    duckdb: |-
+      regexp_matches(name, '^alice$', 'i')
+    bigquery: |-
+      REGEXP_CONTAINS(name, '(?i)^alice$')
+    spark: |-
+      name RLIKE '(?i)^alice$'
+  unsupported:
+    sqlite: SQLite does not support regex
+    opensearch: The OpenSearch SQL documentation does not describe REGEXP, its pattern syntax or its flags, and nothing can be run there.
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: regex/pattern_from_column
+  note: |-
+    The pattern is a column, not a literal, so it is passed to the engine unchanged and cannot be translated or checked; the fixture's patterns (^A, ^b, ro, ^[0-9]+$, ^here) mean the same in RE2 and in each engine's syntax. Rows whose pattern is NULL are not selected: CEL fails on null, and SQL gives NULL. The operator is the one each dialect uses for a literal pattern: name ~ pattern is a syntax error on MySQL, and matches the whole string on DuckDB before 2.0, so it selects nothing there. Row 21's name contains the word pattern, which a column read as the literal 'pattern' would match.
+  cel: name.matches(pattern)
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: name ~ pattern
+    mysql: name REGEXP pattern
+    duckdb: regexp_matches(name, pattern)
+    bigquery: REGEXP_CONTAINS(name, pattern)
+    spark: name RLIKE pattern
+  unsupported:
+    sqlite: SQLite does not support regex
+    opensearch: The OpenSearch SQL documentation does not describe REGEXP, its pattern syntax or a non-literal pattern, and nothing can be run there.
+  rows:
+    dataset: people
+    ids: [1, 3]

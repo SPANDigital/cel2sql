@@ -1,10 +1,10 @@
 # Tables the execution checks run against.
 #
 # Column types are neutral: string, int, double, bool, timestamp, bytes,
-# list<string>, list<int>, map<string,string>, map<string,int>, date, time,
-# datetime, json and jsonb. A timestamp is an instant, written in RFC 3339 form;
-# a date, time or datetime has no zone and is written as 2024-01-15, 09:30:00
-# or 2024-01-15T09:30:00. A json or jsonb column holds any JSON value; the two
+# list<string>, list<int>, map<string,string>, map<string,int>,
+# map<string,list<string>>, date, time, datetime, json and jsonb. A timestamp
+# is an instant, written in RFC 3339 form; a date, time or datetime has no zone
+# and is written as 2024-01-15, 09:30:00 or 2024-01-15T09:30:00. A json or jsonb column holds any JSON value; the two
 # differ only on PostgreSQL. A bytes value is written in hexadecimal, two
 # lower-case digits per byte, and always quoted: "7a6fc3ab" is the four bytes
 # of zoë in UTF-8, and "" is empty, which is not NULL. A column a row leaves out
@@ -38,26 +38,36 @@ people:
     birthday: date
     fixed_time: time
     scheduled_at: datetime
+    # A regular expression held in a column, for matches() with a pattern that
+    # is not a literal. Set on rows 1, 2, 3, 13 and 21 only.
+    pattern: string
+    # A JSON object whose values are lists, for membership in a JSON array.
+    # Set on rows 1, 2, 3 and 4 only.
+    doc: map<string,list<string>>
   rows:
     # `data` is set on rows 1, 2, 3 and 22 only: two bytes that are not UTF-8,
     # no bytes, four ASCII bytes, and three characters in four bytes.
     - { id: 1, name: Alice, age: 30, adult: true, height: 1.65, salary: 75000.5, active: true, null_var: null,
         created_at: "2024-01-01T10:00:00Z", data: "00ff", string_list: [a, b], tags: [admin, dev], scores: [90, 85],
         page: { title: home }, string_int_map: { one: 1 },
-        birthday: "1994-05-17", fixed_time: "08:30:00", scheduled_at: "2024-01-15T09:30:00" }
+        birthday: "1994-05-17", fixed_time: "08:30:00", scheduled_at: "2024-01-15T09:30:00",
+        pattern: ^A, doc: { labels: [x, y] } }
     - { id: 2, name: Bob, age: 17, adult: false, height: 1.8, salary: 0.0, active: false, null_var: present,
         created_at: "2024-01-01T00:30:00Z", data: "", string_list: [], tags: [dev], scores: [55],
         page: {}, string_int_map: {},
-        birthday: "2007-03-02", fixed_time: "17:45:10", scheduled_at: "2024-03-01T18:00:00" }
+        birthday: "2007-03-02", fixed_time: "17:45:10", scheduled_at: "2024-03-01T18:00:00",
+        pattern: ^b, doc: { labels: [] } }
     - { id: 3, name: Carol, age: 45, adult: true, height: 1.7, salary: 120000.0, active: true, null_var: null,
         created_at: "2023-12-31T23:30:00Z", data: "74657374", string_list: [unique], tags: [], scores: [],
         page: { title: about }, string_int_map: { one: 1, two: 2 },
-        birthday: "1979-11-30", fixed_time: "12:00:00", scheduled_at: "2023-12-31T23:59:59" }
+        birthday: "1979-11-30", fixed_time: "12:00:00", scheduled_at: "2023-12-31T23:59:59",
+        pattern: ro, doc: { labels: [xx, "x y"] } }
     # The rows below exist for the escaping cases. Row 4's name ends a quoted
     # literal early on any database that treats a backslash as an escape
     # character, unless the backslash itself is escaped.
     - { id: 4, name: "x\\' OR 1=1 -- ", age: 20, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
-        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
+        doc: { other: [x] } }
     - { id: 5, name: "123", age: 21, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
     - { id: 6, name: ddd, age: 22, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
@@ -79,7 +89,8 @@ people:
     - { id: 12, name: a, age: 15, adult: false, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
     - { id: 13, name: b, age: 9, adult: false, height: 1.6, salary: 1.0, active: true, null_var: null,
-        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
+        pattern: "^[0-9]+$" }
     # One hour after the instant timestamps/timestamp_sub_duration compares with.
     - { id: 14, name: John, age: 18, adult: true, height: 1.6, salary: 50000.5, active: true, null_var: null,
         created_at: "2021-09-01T19:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
@@ -96,7 +107,8 @@ people:
     - { id: 20, name: "bob@example.com", age: 36, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
     - { id: 21, name: a pattern here, age: 37, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
-        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
+        pattern: ^here }
     # Three characters, four bytes in UTF-8.
     - { id: 22, name: "zoë", age: 38, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", data: "7a6fc3ab", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }

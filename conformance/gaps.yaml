@@ -18,4 +18,148 @@
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
 
-[]
+# Found by the sync to suite v0.4.0. Rows checks ran on PostgreSQL 17,
+# MySQL 8.4, SQLite (modernc.org/sqlite) and DuckDB 2.0.1; BigQuery and Spark
+# are text-only in the suite.
+
+- id: json/json_access_right_of_and
+  dialects: [duckdb]
+  reason: >-
+    The JSON access right of AND is not parenthesised: observed
+    age > 30 AND page->>'title' = 'test', expected
+    age > 30 AND (page->>'title') = 'test'. On DuckDB 2.0.1 (the Go driver)
+    it selects the expected rows, but the suite's SPEC.md, "JSON access on
+    DuckDB", records that before 2.0 (1.4.5, 1.5.6) ->> binds more loosely
+    than what stands to its left, so this fails there ("Failed to cast value
+    to numerical"). A real defect on DuckDB 1.x, not text-only.
+
+- id: json/json_access_in_or
+  dialects: [duckdb]
+  reason: >-
+    Observed page->>'title' = 'test' OR page->>'title' = 'about', expected
+    (page->>'title') = 'test' OR (page->>'title') = 'about'. Selects the
+    expected rows on DuckDB 2.0.1; per SPEC.md, "JSON access on DuckDB", the
+    access right of OR is misparsed before 2.0 and the query fails there. A
+    real defect on DuckDB 1.x, not text-only.
+
+- id: json/json_access_right_of_equals
+  dialects: [duckdb]
+  reason: >-
+    Observed 'test' = page->>'title', expected 'test' = (page->>'title').
+    Selects the expected rows on DuckDB 2.0.1; per SPEC.md, "JSON access on
+    DuckDB", 1.x reads it as ('test' = page)->>'title' and fails ("Malformed
+    JSON"). A real defect on DuckDB 1.x, not text-only.
+
+- id: json/json_field_access_right_of_and
+  dialects: [duckdb]
+  reason: >-
+    The same defect as json/json_access_right_of_and on a table-typed
+    variable: observed product.price > 1.5 AND product.metadata->>'brand' =
+    'Acme', expected product.price > 1.5 AND (product.metadata->>'brand') =
+    'Acme'. Selects the expected rows on DuckDB 2.0.1; fails before 2.0 per
+    SPEC.md, "JSON access on DuckDB". A real defect on DuckDB 1.x.
+
+- id: json/json_field_access_in_or
+  dialects: [duckdb]
+  reason: >-
+    Observed product.metadata->>'brand' = 'Acme' OR
+    product.attributes->>'size' = 'M', expected both accesses parenthesised.
+    Selects the expected rows on DuckDB 2.0.1; fails before 2.0 per SPEC.md,
+    "JSON access on DuckDB". A real defect on DuckDB 1.x.
+
+- id: json/json_field_access_right_of_equals
+  dialects: [duckdb]
+  reason: >-
+    Observed 'Acme' = product.metadata->>'brand', expected
+    'Acme' = (product.metadata->>'brand'). Selects the expected rows on
+    DuckDB 2.0.1; fails before 2.0 per SPEC.md, "JSON access on DuckDB". A
+    real defect on DuckDB 1.x.
+
+- id: json/json_list_membership
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: >-
+    A list held in a map<string,list<string>> JSON column is read as text,
+    not as a JSON array. Real defect on PostgreSQL, DuckDB, BigQuery and
+    Spark; text-only on MySQL and SQLite. PostgreSQL 17: 'x' = ANY(doc->>'labels')
+    fails ("op ANY/ALL (array) requires array on right side"). DuckDB 2.0.1:
+    'x' = ANY(doc->>'labels') fails ("Binder Error: UNNEST() can only be
+    applied to lists, structs and NULL, not VARCHAR"). BigQuery (not
+    executed): 'x' IN UNNEST(JSON_VALUE(doc, '$.labels')) is JSON_VALUE of an
+    array, a STRING that is NULL for a non-scalar, not an array to UNNEST.
+    Spark (not executed): array_contains(get_json_object(doc, '$.labels'),
+    'x') passes a string where array_contains needs an array. MySQL 8.4:
+    JSON_OVERLAPS(JSON_ARRAY('x'), doc->>'$.labels') where doc->'$.labels' is
+    expected; selects the expected rows [1], text-only. SQLite: 'x' IN (SELECT
+    value FROM json_each(json_extract(doc, '$.labels'))) where an EXISTS form
+    is expected; selects the expected rows [1], text-only.
+
+- id: operators/list_concat_in
+  dialects: [mysql]
+  reason: >-
+    List concatenation is emitted as ||, which is logical OR on MySQL:
+    observed JSON_OVERLAPS(JSON_ARRAY(1), JSON_ARRAY(1) || JSON_ARRAY(2, 3)),
+    expected JSON_MERGE_PRESERVE(...). MySQL 8.4 rejects it ("Error 3146:
+    Invalid data type for JSON data in argument 2 to function json_overlaps").
+    Real defect. Newly asserted on MySQL in suite v0.4.0.
+
+- id: operators/list_concat_literals_membership
+  dialects: [mysql]
+  reason: >-
+    Observed JSON_OVERLAPS(JSON_ARRAY(age), JSON_ARRAY(17) || JSON_ARRAY(45)),
+    expected JSON_MERGE_PRESERVE(JSON_ARRAY(17), JSON_ARRAY(45)) as the second
+    argument; || is logical OR on MySQL and MySQL 8.4 rejects the query
+    ("Error 3146: Invalid data type for JSON data in argument 2 to function
+    json_overlaps"). Real defect.
+
+- id: operators/list_concat_columns_in
+  dialects: [mysql]
+  reason: >-
+    Observed JSON_OVERLAPS(JSON_ARRAY('unique'), tags || string_list),
+    expected JSON_MERGE_PRESERVE(tags, string_list); || is logical OR on
+    MySQL and MySQL 8.4 rejects the query ("Error 3146: Invalid data type for
+    JSON data in argument 2 to function json_overlaps"). Real defect.
+
+- id: regex/case_insensitive_flag
+  dialects: [mysql, bigquery]
+  reason: >-
+    The (?i) flag is dropped. MySQL 8.4: observed name REGEXP '^alice$',
+    expected REGEXP_LIKE(name, '^alice$', 'i'); with the fixture's
+    case-sensitive collation it selects [] instead of [1]. BigQuery (not
+    executed): observed REGEXP_CONTAINS(name, '^alice$'), expected the pattern
+    unchanged as '(?i)^alice$', so the match is case-sensitive. Real defect on
+    both.
+
+- id: regex/pattern_from_column
+  dialects: [mysql, duckdb, bigquery, spark]
+  reason: >-
+    A pattern that is not a literal is emitted with the PostgreSQL operator on
+    every dialect: observed name ~ pattern. MySQL 8.4: syntax error ("Error
+    1064 ... near '~ pattern'"); expected name REGEXP pattern. DuckDB:
+    expected regexp_matches(name, pattern); on 2.0.1 ~ matches any part of
+    the string and selects the expected rows [1, 3], but before 2.0 it
+    matches the whole string and selects nothing (the case's note and
+    SPEC.md, "Tested engines"), so a real defect on DuckDB 1.x. BigQuery and
+    Spark (not executed): ~ is not a regex operator there; expected
+    REGEXP_CONTAINS(name, pattern) and name RLIKE pattern. Real defect on all
+    four.
+
+- id: strings/split_size
+  dialects: [mysql, bigquery]
+  reason: >-
+    MySQL: converts instead of reporting unsupported-dialect-feature;
+    observed COALESCE(JSON_LENGTH(JSON_ARRAY(name)), 0) = 3, which ignores
+    the delimiter, is always 1 and selects nothing (expected rows [17, 21]).
+    Real defect. BigQuery (not executed): observed
+    ARRAY_LENGTH(SPLIT(name, ' ')) = 3, expected COALESCE(ARRAY_LENGTH(SPLIT(name, ' ')), 0) = 3;
+    ARRAY_LENGTH is NULL only for a NULL name, which CEL does not select
+    either, so the same rows: text-only.
+
+- id: strings/split_literal_size
+  dialects: [mysql, bigquery]
+  reason: >-
+    MySQL: converts instead of reporting unsupported-dialect-feature;
+    observed COALESCE(JSON_LENGTH(JSON_ARRAY('a,b,c')), 0) = 3, which is
+    always false, so it selects nothing where every row is expected. Real
+    defect. BigQuery (not executed): observed
+    ARRAY_LENGTH(SPLIT('a,b,c', ',')) = 3, expected the COALESCE form; the
+    literal is never NULL, so the same rows: text-only.

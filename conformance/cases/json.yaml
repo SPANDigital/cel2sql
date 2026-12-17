@@ -95,3 +95,211 @@
   rows:
     dataset: product
     ids: [1, 2, 4]
+
+- id: json/json_access_right_of_and
+  note: |-
+    On DuckDB before 2.0, ->> binds more loosely than an operator to its left: age > 30 AND page->>'title' = 'test' is read with age > 30 AND page as the left operand of ->>, and fails on DuckDB 1.4.5 and 1.5.6 ("Failed to cast value to numerical"). 2.0.0 reads it correctly. The access is parenthesized, which is right on every version. See SPEC.md, "JSON access on DuckDB".
+  cel: |-
+    age > 30 && page.title == "test"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      age > 30 AND page->>'title' = 'test'
+    mysql: |-
+      age > 30 AND page->>'$.title' = 'test'
+    sqlite: |-
+      age > 30 AND json_extract(page, '$.title') = 'test'
+    duckdb: |-
+      age > 30 AND (page->>'title') = 'test'
+    bigquery: |-
+      age > 30 AND JSON_VALUE(page, '$.title') = 'test'
+    spark: |-
+      age > 30 AND get_json_object(page, '$.title') = 'test'
+    opensearch: |-
+      age > 30 AND page.title = 'test'
+  rows:
+    dataset: people
+    ids: [17]
+
+- id: json/json_access_in_or
+  note: |-
+    Unparenthesized, the second access fails on DuckDB 1.4.5 and 1.5.6 ("Failed to cast value to numerical"). Rows without a title are not selected: CEL fails on a missing key, and SQL gives NULL.
+  cel: |-
+    page.title == "test" || page.title == "about"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      page->>'title' = 'test' OR page->>'title' = 'about'
+    mysql: |-
+      page->>'$.title' = 'test' OR page->>'$.title' = 'about'
+    sqlite: |-
+      json_extract(page, '$.title') = 'test' OR json_extract(page, '$.title') = 'about'
+    duckdb: |-
+      (page->>'title') = 'test' OR (page->>'title') = 'about'
+    bigquery: |-
+      JSON_VALUE(page, '$.title') = 'test' OR JSON_VALUE(page, '$.title') = 'about'
+    spark: |-
+      get_json_object(page, '$.title') = 'test' OR get_json_object(page, '$.title') = 'about'
+    opensearch: |-
+      page.title = 'test' OR page.title = 'about'
+  rows:
+    dataset: people
+    ids: [3, 17]
+
+- id: json/json_access_negated
+  note: |-
+    NOT page->>'title' = 'test' fails on DuckDB 1.4.5 and 1.5.6 ("Failed to cast value to numerical"). With the comparison in parentheses the access begins a group, and needs none of its own. Rows without a title are not selected: CEL fails on a missing key, and NOT NULL is NULL.
+  cel: |-
+    !(page.title == "test")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (page->>'title' = 'test')
+    mysql: |-
+      NOT (page->>'$.title' = 'test')
+    sqlite: |-
+      NOT (json_extract(page, '$.title') = 'test')
+    duckdb: |-
+      NOT (page->>'title' = 'test')
+    bigquery: |-
+      NOT (JSON_VALUE(page, '$.title') = 'test')
+    spark: |-
+      NOT (get_json_object(page, '$.title') = 'test')
+    opensearch: |-
+      NOT (page.title = 'test')
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: json/json_access_right_of_equals
+  note: |-
+    On DuckDB 1.4.5 and 1.5.6, 'test' = page->>'title' is read as ('test' = page)->>'title' and fails ("Malformed JSON"). Parenthesizing the whole comparison does not help; the access itself must be parenthesized.
+  cel: |-
+    "test" == page.title
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      'test' = page->>'title'
+    mysql: |-
+      'test' = page->>'$.title'
+    sqlite: |-
+      'test' = json_extract(page, '$.title')
+    duckdb: |-
+      'test' = (page->>'title')
+    bigquery: |-
+      'test' = JSON_VALUE(page, '$.title')
+    spark: |-
+      'test' = get_json_object(page, '$.title')
+    opensearch: |-
+      'test' = page.title
+  rows:
+    dataset: people
+    ids: [17]
+
+- id: json/json_field_access_right_of_and
+  note: |-
+    Unparenthesized, the access fails on DuckDB 1.4.5 and 1.5.6 ("Failed to cast value to numerical"). See json/json_access_right_of_and.
+  cel: |-
+    product.price > 1.5 && product.metadata.brand == "Acme"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.price > 1.5 AND product.metadata->>'brand' = 'Acme'
+    mysql: |-
+      product.price > 1.5 AND product.metadata->>'$.brand' = 'Acme'
+    sqlite: |-
+      product.price > 1.5 AND json_extract(product.metadata, '$.brand') = 'Acme'
+    duckdb: |-
+      product.price > 1.5 AND (product.metadata->>'brand') = 'Acme'
+    bigquery: |-
+      product.price > 1.5 AND JSON_VALUE(product.metadata, '$.brand') = 'Acme'
+    spark: |-
+      product.price > 1.5 AND get_json_object(product.metadata, '$.brand') = 'Acme'
+    opensearch: |-
+      product.price > 1.5 AND product.metadata.brand = 'Acme'
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: json/json_field_access_in_or
+  note: |-
+    Unparenthesized, the second access fails on DuckDB 1.4.5 and 1.5.6 ("Failed to cast value to numerical"). Row 4 holds JSON null under both keys, and null equals neither string; row 3 has neither key.
+  cel: |-
+    product.metadata.brand == "Acme" || product.attributes.size == "M"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.metadata->>'brand' = 'Acme' OR product.attributes->>'size' = 'M'
+    mysql: |-
+      product.metadata->>'$.brand' = 'Acme' OR product.attributes->>'$.size' = 'M'
+    sqlite: |-
+      json_extract(product.metadata, '$.brand') = 'Acme' OR json_extract(product.attributes, '$.size') = 'M'
+    duckdb: |-
+      (product.metadata->>'brand') = 'Acme' OR (product.attributes->>'size') = 'M'
+    bigquery: |-
+      JSON_VALUE(product.metadata, '$.brand') = 'Acme' OR JSON_VALUE(product.attributes, '$.size') = 'M'
+    spark: |-
+      get_json_object(product.metadata, '$.brand') = 'Acme' OR get_json_object(product.attributes, '$.size') = 'M'
+    opensearch: |-
+      product.metadata.brand = 'Acme' OR product.attributes.size = 'M'
+  rows:
+    dataset: product
+    ids: [1, 2]
+
+- id: json/json_field_access_right_of_equals
+  note: |-
+    Unparenthesized, the access fails on DuckDB 1.4.5 and 1.5.6 ("Malformed JSON"). See json/json_access_right_of_equals.
+  cel: |-
+    "Acme" == product.metadata.brand
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      'Acme' = product.metadata->>'brand'
+    mysql: |-
+      'Acme' = product.metadata->>'$.brand'
+    sqlite: |-
+      'Acme' = json_extract(product.metadata, '$.brand')
+    duckdb: |-
+      'Acme' = (product.metadata->>'brand')
+    bigquery: |-
+      'Acme' = JSON_VALUE(product.metadata, '$.brand')
+    spark: |-
+      'Acme' = get_json_object(product.metadata, '$.brand')
+    opensearch: |-
+      'Acme' = product.metadata.brand
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: json/json_list_membership
+  note: |-
+    doc is a map whose values are lists, stored as one JSON column, so doc.labels is a JSON array. It must be read as JSON (-> on PostgreSQL, MySQL and DuckDB, JSON_QUERY on BigQuery), not as text: = ANY(doc->>'labels') fails on PostgreSQL ("op ANY/ALL (array) requires array on right side") and on DuckDB ("UNNEST not supported here" before 2.0), jsonb_array_elements_text(doc->>'labels') fails on PostgreSQL, and JSON_VALUE of an array is NULL on BigQuery ("Returns a SQL NULL if a non-scalar value is selected", GoogleSQL JSON functions). On DuckDB the value column of json_each is JSON, so it is compared through json_extract_string, as in json/json_array_membership; value = 'x' fails ("Malformed JSON"). Row 3's labels are xx and "x y", which contain x as text but not as an element; row 4 has no labels key.
+  cel: |-
+    "x" in doc.labels
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      'x' = ANY(ARRAY(SELECT jsonb_array_elements_text(doc->'labels')))
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY('x'), doc->'$.labels')
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(doc, '$.labels')) WHERE value = 'x')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM json_each(doc->'labels') WHERE json_extract_string(value, '$') = 'x')
+    bigquery: |-
+      'x' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels')))
+    spark: |-
+      array_contains(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), 'x')
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
