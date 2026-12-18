@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.5.0] - 2026-12-18
 ### Fixed
 The real defects that conformance suite v0.7.0 found, each confirmed by running the generated SQL on MySQL 8.0 and 8.4 (the cases' SQL on the other engines is unchanged, and was run on PostgreSQL 16 and 17 and DuckDB 1.4.5, 1.5.6, 2.0.0 and 2.0.1):
 - **On MySQL, a comprehension over a list held in JSON whose elements are read as JSON reads them through a `JSON` column of `JSON_TABLE`**: a `dyn` list of objects reached through a JSON column or a variable named to `WithJSONVariables` (`product.metadata.variants.exists(v, v.color == "red")`, `has(v.sku.code)`), a typed list of maps in a JSON value, and the list that a `map` or `filter` over such a list reads. It was `COLUMNS(value TEXT PATH '$')`, which is NULL for an object, so nothing matched. Now `JSON_TABLE(product.metadata->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v`. A list of strings, numbers or booleans, and a `dyn` list whose elements are used as scalars, keep the `TEXT` column. SQLite and OpenSearch write the same SQL as before.
