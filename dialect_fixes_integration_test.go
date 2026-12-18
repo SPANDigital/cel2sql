@@ -30,8 +30,8 @@ var fixesRows = []struct {
 	pattern    string
 	createdAt  string
 }{
-	{1, "alice", `["a","b"]`, `{"brand":"Acme","specs":{"color":"red"},"n":2}`, `{"labels":["x","y"]}`, "li", "2024-01-01 00:20:00"},
-	{2, "bob", `["x","x!"]`, `{"brand":"Globex","specs":{"color":"blue"},"n":5}`, `{"labels":["xx","x y"]}`, "^x", "2024-01-01 00:40:00"},
+	{1, "alice", `["a","b"]`, `{"brand":"Acme","specs":{"color":"red"},"n":2,"variants":[{"color":"red"},{"color":"blue","sku":{"code":null}}]}`, `{"labels":["x","y"]}`, "li", "2024-01-01 00:20:00"},
+	{2, "bob", `["x","x!"]`, `{"brand":"Globex","specs":{"color":"blue"},"n":5,"variants":[{"color":"green"}]}`, `{"labels":["xx","x y"]}`, "^x", "2024-01-01 00:40:00"},
 	{3, "555-1234 ext", `[]`, `{}`, `{}`, "", "2023-12-31 23:00:00"},
 }
 
@@ -128,6 +128,14 @@ var fixesChecks = []struct {
 	{cel: `tags.map(t, t + "!").exists(y, y == "x!!")`, ids: []int64{2}},
 	{cel: `tags.filter(t, t != "a").exists(y, y == "b")`, ids: []int64{1}},
 	{cel: `tags.map(t, t != "x", t + "!").exists(y, y == "x!!")`, ids: []int64{2}},
+	// Conformance suite v0.7.0. MySQL: a comprehension over a dyn list of
+	// objects read its elements through a TEXT column of JSON_TABLE, which is
+	// NULL for an object, so nothing matched.
+	{cel: `doc.variants.exists(v, v.color == "red")`, ids: []int64{1}},
+	{cel: `doc.variants.exists(v, has(v.sku.code))`, ids: []int64{1}},
+	{cel: `doc.variants.all(v, v.color != "red")`, ids: []int64{2, 3}},
+	{cel: `size(doc.variants.filter(v, has(v.color))) == 2`, ids: []int64{1}},
+	{cel: `doc.variants.map(v, v.color).exists(c, c == "green")`, ids: []int64{2}},
 }
 
 func runFixesChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {

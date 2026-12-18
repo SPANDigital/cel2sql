@@ -35,29 +35,3 @@
     form (not executed); the literal is never NULL, so the same rows:
     text-only.
 
-# Found by the sync to suite v0.7.0.
-
-- id: json/json_dyn_list_objects_exists
-  dialects: [mysql]
-  reason: >-
-    Real defect: observed JSON_TABLE(..., '$[*]' COLUMNS(value TEXT PATH '$')),
-    expected COLUMNS(value JSON PATH '$'). On MySQL 8.4 the TEXT column is
-    NULL for an object element, so it selects [] instead of [1].
-
-- id: json/json_dyn_list_objects_exists_json_column
-  dialects: [mysql]
-  reason: >-
-    Real defect: the TEXT JSON_TABLE column as in
-    json/json_dyn_list_objects_exists; MySQL 8.4 selects [] instead of [2].
-
-- id: json/json_dyn_list_objects_has_nested
-  dialects: [mysql]
-  reason: >-
-    Real defect: the TEXT JSON_TABLE column as in
-    json/json_dyn_list_objects_exists; MySQL 8.4 selects [] instead of [1 2].
-
-- id: json/json_dyn_list_objects_has_nested_json_column
-  dialects: [mysql]
-  reason: >-
-    Real defect: the TEXT JSON_TABLE column as in
-    json/json_dyn_list_objects_exists; MySQL 8.4 selects [] instead of [2 5].

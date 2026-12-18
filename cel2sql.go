@@ -3067,7 +3067,9 @@ func (con *converter) visitStructMap(expr *exprpb.Expr) error {
 //
 // A list held in a JSON value (doc.labels) is a JSON array source too, on a
 // dialect with native arrays: there UNNEST of the extracted text fails. On a
-// dialect without them a list is JSON text already, and WriteUnnest takes it.
+// dialect without them a list is JSON text already, and WriteUnnest takes it,
+// unless its elements are read as JSON, such as objects whose fields the
+// comprehension reads: WriteUnnest reads them as text.
 //
 // The list that a map or filter builds is written through
 // dialect.ListSubquerySourceWriter where the dialect has it.
@@ -3091,9 +3093,19 @@ func (con *converter) writeComprehensionSource(iterRange *exprpb.Expr, iterVar s
 		return con.writeJSONArraySource(con.isJSONBField(iterRange), asText,
 			func() error { return con.visit(iterRange) }, iterVar)
 	}
-	if con.dialect.SupportsNativeArrays() && con.isJSONListAccess(iterRange) {
-		return con.writeJSONArraySource(con.jsonValueIsJSONB(iterRange), con.jsonListElementsAreText(iterRange, objectUse),
-			func() error { return con.visitNestedJSONForArray(iterRange) }, iterVar)
+	if con.isJSONListAccess(iterRange) {
+		asText := con.jsonListElementsAreText(iterRange, objectUse)
+		if con.dialect.SupportsNativeArrays() {
+			return con.writeJSONArraySource(con.jsonValueIsJSONB(iterRange), asText,
+				func() error { return con.visitNestedJSONForArray(iterRange) }, iterVar)
+		}
+		if !asText {
+			// The list is JSON text already, but WriteUnnest reads its
+			// elements as text, and on MySQL a TEXT column of JSON_TABLE is
+			// NULL for an object.
+			return con.writeJSONArraySource(con.jsonValueIsJSONB(iterRange), false,
+				func() error { return con.visit(iterRange) }, iterVar)
+		}
 	}
 	if err := con.dialect.WriteUnnest(&con.str, func() error {
 		return con.visit(iterRange)
