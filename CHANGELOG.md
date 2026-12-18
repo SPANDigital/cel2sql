@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.3.0] - 2026-12-18
 ### Fixed
 The real defects that conformance suite v0.5.0 found, each confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite and DuckDB 1.4.5, 1.5.6 and 2.0.x (BigQuery and Spark are text-only in the suite). This closes every gap the sync to v0.5.0 added: 17 cases, 33 case and dialect pairs.
 - **A JSON number is converted wherever it is compared or is an operand of arithmetic**, on either side, in the form of the suite's "JSON numbers": `(m->>'k')::numeric` on PostgreSQL, `(m->>'$.k') + 0` on MySQL, `(json_extract(m, '$.k')) + 0` on SQLite, `(m->>'k')::DOUBLE` on DuckDB, `CAST(JSON_VALUE(m, '$.k') AS FLOAT64)` on BigQuery, `(get_json_object(m, '$.k')) + 0` on Spark, `(m.k)` on OpenSearch. A JSON number is a JSON access whose CEL type is a number (a value of a `map<string,int>` variable) or that meets a number. It was converted only as the left operand of a comparison with a number, so `m.one + 1 == 2` was `m->>'one' + 1 = 2`, read as `m->>('one' + 1)` on PostgreSQL ("invalid input syntax for type integer") and an error on DuckDB; `size(l) == m.one` compared integer with text on PostgreSQL ("operator does not exist"); and BigQuery had `(JSON_VALUE(...))::FLOAT64`, a syntax error there. As the operand of `*`, `/` or unary minus the conversion is parenthesized once more: `((m->>'$.k') + 0) * 2`.
