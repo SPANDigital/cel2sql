@@ -148,3 +148,5 @@ product:
     - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: {}, tags: [] }
     # The key is present and its value is JSON null.
     - { id: 4, name: Blank, price: 5.0, metadata: { brand: null }, attributes: { size: null }, tags: [electronics] }
+    # A nested key whose value is JSON null: specs.color is present.
+    - { id: 5, name: Shell, price: 2.0, metadata: { specs: { color: null } }, attributes: {}, tags: [] }
