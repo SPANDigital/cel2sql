@@ -43,31 +43,31 @@ func TestConstEdgeCases(t *testing.T) {
 		{
 			name:        "zero_double",
 			expression:  "0.0 == 0.0",
-			expectedSQL: "0 = 0",
+			expectedSQL: "0.0 = 0.0",
 			description: "Zero double value",
 		},
 		{
 			name:        "negative_zero",
 			expression:  "-0.0 < 1.0",
-			expectedSQL: "-0 < 1",
+			expectedSQL: "-0.0 < 1.0",
 			description: "Negative zero",
 		},
 		{
 			name:        "very_large_double",
 			expression:  "1.7976931348623157e308 > 0.0",
-			expectedSQL: "1.7976931348623157e+308 > 0",
+			expectedSQL: "1.7976931348623157e+308 > 0.0",
 			description: "Very large double near MAX_DOUBLE",
 		},
 		{
 			name:        "very_small_positive_double",
 			expression:  "2.2250738585072014e-308 > 0.0",
-			expectedSQL: "2.2250738585072014e-308 > 0",
+			expectedSQL: "2.2250738585072014e-308 > 0.0",
 			description: "Very small positive double",
 		},
 		{
 			name:        "negative_double",
 			expression:  "-123.456 < 0.0",
-			expectedSQL: "-123.456 < 0",
+			expectedSQL: "-123.456 < 0.0",
 			description: "Negative double",
 		},
 		{

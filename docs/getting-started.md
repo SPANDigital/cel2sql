@@ -79,7 +79,7 @@ func main() {
     query := "SELECT * FROM products WHERE " + sqlWhere
     fmt.Println("Generated SQL:")
     fmt.Println(query)
-    // Output: SELECT * FROM products WHERE product.price < 100 AND product.in_stock
+    // Output: SELECT * FROM products WHERE product.price < 100.0 AND product.in_stock
 }
 ```
 
@@ -224,7 +224,7 @@ func main() {
     }
 
     fmt.Println(sqlWhere)
-    // Output: product.price < 100
+    // Output: product.price < 100.0
 }
 ```
 
@@ -241,7 +241,7 @@ func main() {
 ```go
 // CEL
 product.price > 50.0
-// SQL: product.price > 50
+// SQL: product.price > 50.0
 
 // CEL
 product.name == "Laptop"
@@ -253,7 +253,7 @@ product.name == "Laptop"
 ```go
 // CEL
 product.price < 100.0 && product.in_stock
-// SQL: product.price < 100 AND product.in_stock
+// SQL: product.price < 100.0 AND product.in_stock
 
 // CEL
 product.category == "Electronics" || product.category == "Computers"

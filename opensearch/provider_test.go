@@ -209,7 +209,7 @@ func TestEndToEndConversion(t *testing.T) {
 		want string
 	}{
 		{`p.dims.width > 10.0 && p.variants.exists(v, v.sku == "A")`,
-			`p.dims.width > 10 AND EXISTS (SELECT * FROM p.variants AS v WHERE v.sku = 'A')`},
+			`p.dims.width > 10.0 AND EXISTS (SELECT * FROM p.variants AS v WHERE v.sku = 'A')`},
 		{`p.variants.exists(v, v.qty > 0 && v.attrs.color == "red")`,
 			`EXISTS (SELECT * FROM p.variants AS v WHERE v.qty > 0 AND v.attrs.color = 'red')`},
 		{`!p.active || p.stock == 0`, `NOT p.active = true OR p.stock = 0`},
