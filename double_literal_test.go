@@ -22,9 +22,9 @@ import (
 // doubleLiteralCases are conditions on double literals only, each true in
 // CEL, with the SQL every dialect writes for them. A double literal has a
 // decimal point or an exponent, so that no engine reads it as an integer: a
-// whole number keeps ".0", and a value of large or small magnitude keeps the
-// exponent form (1e+06, 1e-05). The conformance suite covers whole numbers of
-// ordinary size; these add negative zero and the exponent forms.
+// whole number keeps ".0", and a magnitude below 1e-4 or from 1e15 up is
+// written with an exponent (1e-5, 1e15), as the conformance suite's SPEC.md,
+// "Double literals", fixes it. TestFormatDoubleLiteral pins each edge.
 var doubleLiteralCases = []struct {
 	cel string
 	sql string
@@ -32,9 +32,9 @@ var doubleLiteralCases = []struct {
 	{`7.0 / 2.0 == 3.5`, `7.0 / 2.0 = 3.5`},
 	{`-3.0 / 2.0 == -1.5`, `-3.0 / 2.0 = -1.5`},
 	{`0.0 - 1.0 < -0.0`, `0.0 - 1.0 < -0.0`},
-	{`1000000.0 * 1000000.0 == 1000000000000.0`, `1e+06 * 1e+06 = 1e+12`},
-	{`3000000.0 / 2000000.0 == 1.5`, `3e+06 / 2e+06 = 1.5`},
-	{`0.00001 * 100000.0 == 1.0`, `1e-05 * 100000.0 = 1.0`},
+	{`1000000.0 * 1000000.0 == 1000000000000.0`, `1000000.0 * 1000000.0 = 1000000000000.0`},
+	{`3000000.0 / 2000000.0 == 1.5`, `3000000.0 / 2000000.0 = 1.5`},
+	{`0.00001 * 100000.0 == 1.0`, `1e-5 * 100000.0 = 1.0`},
 	{`50000.50 / 2.0 == 25000.25`, `50000.5 / 2.0 = 25000.25`},
 }
 

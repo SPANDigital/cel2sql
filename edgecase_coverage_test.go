@@ -55,7 +55,7 @@ func TestConstEdgeCases(t *testing.T) {
 		{
 			name:        "very_large_double",
 			expression:  "1.7976931348623157e308 > 0.0",
-			expectedSQL: "1.7976931348623157e+308 > 0.0",
+			expectedSQL: "1.7976931348623157e308 > 0.0",
 			description: "Very large double near MAX_DOUBLE",
 		},
 		{
@@ -550,13 +550,13 @@ func TestSpecialDoubleValues(t *testing.T) {
 		{
 			name:        "positive_infinity_comparison",
 			expression:  "x < 1.7976931348623157e308",
-			expectedSQL: "x < 1.7976931348623157e+308",
+			expectedSQL: "x < 1.7976931348623157e308",
 			description: "Comparison with near-infinity value",
 		},
 		{
 			name:        "negative_infinity_comparison",
 			expression:  "x > -1.7976931348623157e308",
-			expectedSQL: "x > -1.7976931348623157e+308",
+			expectedSQL: "x > -1.7976931348623157e308",
 			description: "Comparison with near-negative-infinity value",
 		},
 		{
@@ -567,8 +567,8 @@ func TestSpecialDoubleValues(t *testing.T) {
 		},
 		{
 			name:        "scientific_notation_large",
-			expression:  "x < 9.87e+200",
-			expectedSQL: "x < 9.87e+200",
+			expression:  "x < 9.87e200",
+			expectedSQL: "x < 9.87e200",
 			description: "Large scientific notation",
 		},
 	}
