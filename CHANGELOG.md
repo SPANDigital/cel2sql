@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.4.0] - 2026-12-18
 ### Fixed
 - **PostgreSQL `json` columns (not `jsonb`) no longer get `jsonb`-only functions or the `?` operator**, which do not exist for `json`. Confirmed on PostgreSQL 16 and 17 with a key holding a value, a key holding JSON null, a missing key and a missing parent:
   - `has()` on a nested path (`has(t.j.a.b)`) is `t.j->'a'->'b' IS NOT NULL`. It was `jsonb_extract_path(t.j, 'a', 'b') IS NOT NULL` ("function jsonb_extract_path(json, unknown, unknown) does not exist"). `->` gives a key whose value is JSON null as the JSON value null, so the key counts as present, as for `jsonb`.
