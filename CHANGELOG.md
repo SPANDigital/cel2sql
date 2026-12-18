@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.6.0] - 2026-12-18
 ### Fixed
 - **A double literal that is a whole number keeps its decimal point**, on every dialect: `7.0 / 4.0` is `7.0 / 4.0`, `-1.0` is `-1.0`. They were written `7 / 4` and `-1`, which engines read as integers: on PostgreSQL and SQLite `/` between two integers truncates (`height > 7.0 / 4.0` selected every row, and `product.metadata.delta / 2.0` divided a JSON number that SQLite reads as an integer, selecting nothing), and on PostgreSQL and DuckDB `100000.0 * 100000.0` failed ("integer out of range", "Overflow in multiplication of INT32"). A double is otherwise written as before, in the shortest form that reads back as the same value (`50000.5`), and a value of large or small magnitude keeps its exponent form (`1e+06`, `1e-05`), which every engine reads as a fraction. Bound parameters are unchanged: a double is bound as a `float64`. Confirmed on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite and DuckDB 1.4.5, 1.5.6, 2.0.0 and 2.0.1.
 
