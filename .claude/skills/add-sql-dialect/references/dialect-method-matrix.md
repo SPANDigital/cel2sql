@@ -123,7 +123,7 @@ A dialect implements these only when its SQL differs from what the converter wri
 | `TypedBytesParamWriter` | PostgreSQL | the same for a bound parameter: `$1::bytea` |
 | `ListIndexOperandParenthesizer` | PostgreSQL | a subscripted list that is not a variable or field is parenthesized: `(ARRAY[1, 2])[1]` |
 | `UnnestAliasWriter` | DuckDB | the alias after a comprehension's `UNNEST`: `AS _t(x)` (before DuckDB 2.0 `AS x` binds a struct) |
-| `JSONPathAccessWriter` | MySQL, DuckDB | nested JSON access in one call: `b->>'$.a.f'` (MySQL); `(b->'a'->>'f')` (DuckDB) |
+| `JSONPathAccessWriter` | MySQL, DuckDB | nested JSON access in one call: `b->>'$.a.f'` (MySQL); `(b->'a'->>'f')`, and `(b->'a'->'f')` read as JSON (DuckDB: a chain is always parenthesized) |
 | `JSONAccessOperandParenthesizer` | DuckDB | a JSON access that is an operand is parenthesized, `age > 30 AND (b->>'f') = 'x'`, `'x' = (b->>'f')`, unless it is the left operand of a comparison that is a whole condition or parenthesized group (before DuckDB 2.0, `->>` binds more loosely than an operator to its left) |
 | `RegexMatchExprWriter` | MySQL, DuckDB, BigQuery, Spark, OpenSearch | `matches()` with a pattern that is not a literal: `t REGEXP p`, `regexp_matches(t, p)`, `REGEXP_CONTAINS(t, p)`, `t RLIKE p`, `(t REGEXP p) = 1`; without it, `t ~ p` |
 | `ListConcatWriter` | MySQL, SQLite | `list + list`: `JSON_MERGE_PRESERVE(a, b)` (`\|\|` is logical OR on MySQL); unsupported on SQLite (no function joins two JSON arrays); without it, `a \|\| b` |
@@ -133,4 +133,5 @@ A dialect implements these only when its SQL differs from what the converter wri
 | `LikePatternConcatWriter` | MySQL | `startsWith`/`endsWith` with a pattern that is not a literal: `CONCAT(REPLACE(…), '%')`; without it, `REPLACE(…) \|\| '%'` |
 | `StringPositionWriter` | SQLite, BigQuery | `indexOf`/`lastIndexOf`: `INSTR(s, x)`, `STRPOS(s, x)`; without it, `POSITION(x IN s)` |
 | `StringReverseWriter` | SQLite | `reverse`/`lastIndexOf`: unsupported (no `REVERSE`); without it, `REVERSE(s)` |
+| `SubstringBoundWriter` | PostgreSQL | a `SUBSTRING` position or length that is not an int literal (`substring`, `charAt`, `indexOf`/`lastIndexOf` with an offset): `CAST(e AS INTEGER)`, since `SUBSTRING` takes `integer` and a CEL int is `bigint`; without it, `e` (in parentheses where it is subtracted) |
 | `ListSubquerySourceWriter` | MySQL | a `map`/`filter` iterated by another comprehension: derived table `(SELECT e AS value FROM …) AS y`; without it, the array subquery inside `WriteUnnest` |

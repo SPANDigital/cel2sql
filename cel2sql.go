@@ -508,6 +508,11 @@ type converter struct {
 	// PostgreSQL json rather than jsonb, such as the elements of a json
 	// column, on which the jsonb functions and the ? operator do not exist.
 	plainJSONIterVars map[string]bool
+	// objectIterVars marks the iteration variables whose comprehension reads
+	// fields of them. Where the schema does not say what the elements of a
+	// JSON array are, that says they are objects, taken as JSON; otherwise
+	// they are taken as text.
+	objectIterVars map[string]bool
 	// nextIsWhole is set just before visiting an expression that is the
 	// whole of a condition or of a parenthesized group, so that nothing in
 	// the same SQL expression stands to its left or right. visit moves it to
@@ -874,15 +879,18 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 				return con.writeNestedJSONArrayMembership(rhs, writeElem,
 					func() error { return con.visitNestedJSONForArray(rhs) })
 			}
-			jsonFunc := con.getJSONArrayFunction(rhs)
+			// The value sought says what the elements are compared as, where
+			// the schema does not.
+			jsonFunc := con.getJSONArrayFunction(rhs, lhsType.GetPrimitive() == exprpb.Type_STRING)
 			return con.dialect.WriteJSONArrayMembership(&con.str, jsonFunc, writeElem,
 				func() error { return con.visitMaybeNested(rhs, rhsParen) })
 		}
 		// A list-typed field of a JSON value, such as doc.labels where doc
-		// is a map<string, list<string>> held in one JSON column: the list
-		// is a JSON array, so it is read as JSON (doc->'labels'), not as
-		// text, and its elements are expanded as for a JSON array column.
-		if isListType(rhsType) && con.isJSONFieldAccess(rhs) {
+		// is a map<string, list<string>> held in one JSON column, or a dyn
+		// one such as product.metadata.labels: the list is a JSON array, so
+		// it is read as JSON (doc->'labels'), not as text, and its elements
+		// are expanded as for a JSON array column.
+		if con.isJSONListAccess(rhs) {
 			return con.writeNestedJSONArrayMembership(rhs,
 				func() error { return con.visitMaybeNested(lhs, lhsParen) },
 				func() error { return con.visitNestedJSONForArray(rhs) })
@@ -1405,7 +1413,7 @@ func (con *converter) callCharAt(target *exprpb.Expr, args []*exprpb.Expr) error
 		con.str.WriteString(strconv.FormatInt(idx+1, 10))
 	} else {
 		// For dynamic index, add 1 at runtime
-		if err := con.visit(indexExpr); err != nil {
+		if err := con.writeSubstringBound(indexExpr, false); err != nil {
 			return err
 		}
 		con.str.WriteString(" + 1")
@@ -1464,7 +1472,7 @@ func (con *converter) callIndexOf(target *exprpb.Expr, args []*exprpb.Expr) erro
 			if constExpr := offsetExpr.GetConstExpr(); constExpr != nil {
 				con.str.WriteString(strconv.FormatInt(constExpr.GetInt64Value()+1, 10))
 			} else {
-				if err := con.visit(offsetExpr); err != nil {
+				if err := con.writeSubstringBound(offsetExpr, false); err != nil {
 					return err
 				}
 				con.str.WriteString(" + 1")
@@ -1527,56 +1535,113 @@ func (con *converter) writeStringReverse(writeExpr func() error) error {
 	return nil
 }
 
-// callLastIndexOf handles CEL lastIndexOf() string function
+// callLastIndexOf handles CEL lastIndexOf() string function.
+//
+// Without an offset the string and the substring are reversed, and the
+// position of one in the other is counted back from the end:
+//
+//	CASE WHEN POSITION(REVERSE(sub) IN REVERSE(s)) > 0
+//	  THEN LENGTH(s) - POSITION(REVERSE(sub) IN REVERSE(s)) - LENGTH(sub) + 1
+//	  ELSE -1 END
+//
+// lastIndexOf(sub, offset) is the last match that starts at or before offset,
+// so the same form searches the prefix of s that ends where a match starting
+// at offset would end, SUBSTRING(s, 1, offset + LENGTH(sub)), after testing
+// that the offset is inside the string: an offset at or beyond the end gives
+// -1 (SPEC.md of the conformance suite, "lastIndexOf with an offset"). A
+// negative offset is an error in CEL, so a literal one fails conversion; one
+// that is not a literal cannot be checked here.
 func (con *converter) callLastIndexOf(target *exprpb.Expr, args []*exprpb.Expr) error {
-	// CEL lastIndexOf function: string.lastIndexOf(substring)
-	// Convert to PostgreSQL: LENGTH(string) - POSITION(REVERSE(substring) IN REVERSE(string)) - LENGTH(substring) + 1
-	// Returns -1 if not found (CEL convention)
-
 	var stringExpr *exprpb.Expr
 	var substringExpr *exprpb.Expr
+	var offsetExpr *exprpb.Expr
 
 	if target != nil {
-		// Method call: string.lastIndexOf(substring)
+		// Method call: string.lastIndexOf(substring [, offset])
 		stringExpr = target
 		if len(args) > 0 {
 			substringExpr = args[0]
 		}
+		if len(args) > 1 {
+			offsetExpr = args[1]
+		}
 	} else if len(args) >= 2 {
-		// Function call: lastIndexOf(string, substring)
+		// Function call: lastIndexOf(string, substring [, offset])
 		stringExpr = args[0]
 		substringExpr = args[1]
+		if len(args) > 2 {
+			offsetExpr = args[2]
+		}
 	}
 
 	if stringExpr == nil || substringExpr == nil {
 		return fmt.Errorf("%w: lastIndexOf() requires both string and substring arguments", ErrInvalidArguments)
 	}
+	if offsetExpr != nil {
+		if offset, ok := intLiteral(offsetExpr); ok && offset < 0 {
+			return fmt.Errorf("%w: lastIndexOf() offset must not be negative, got %d", ErrInvalidArguments, offset)
+		}
+	}
 
 	writeString := func() error {
 		return con.visitMaybeNested(stringExpr, isBinaryOrTernaryOperator(stringExpr))
 	}
-	writeRevString := func() error { return con.writeStringReverse(writeString) }
+	writeSubLength := func() error {
+		return con.dialect.WriteStringLength(&con.str, func() error { return con.visit(substringExpr) })
+	}
+	// The string searched: the prefix that ends where a match starting at the
+	// offset would end, when there is an offset.
+	writeHaystack := writeString
+	if offsetExpr != nil {
+		writeHaystack = func() error {
+			con.str.WriteString("SUBSTRING(")
+			if err := writeString(); err != nil {
+				return err
+			}
+			con.str.WriteString(", 1, ")
+			if err := con.writeSubstringBound(offsetExpr, false); err != nil {
+				return err
+			}
+			con.str.WriteString(" + ")
+			if err := writeSubLength(); err != nil {
+				return err
+			}
+			con.str.WriteString(")")
+			return nil
+		}
+	}
+	writeRevHaystack := func() error { return con.writeStringReverse(writeHaystack) }
 	writeRevSub := func() error {
 		return con.writeStringReverse(func() error { return con.visit(substringExpr) })
 	}
 
 	// Return -1 if not found, otherwise calculate position
 	con.str.WriteString("CASE WHEN ")
-	if err := con.writeStringPosition(writeRevString, writeRevSub); err != nil {
+	if offsetExpr != nil {
+		if err := con.dialect.WriteStringLength(&con.str, writeString); err != nil {
+			return err
+		}
+		con.str.WriteString(" > ")
+		if v, ok := intLiteral(offsetExpr); ok {
+			con.str.WriteString(strconv.FormatInt(v, 10))
+		} else if err := con.visitMaybeNested(offsetExpr, isBinaryOrTernaryOperator(offsetExpr)); err != nil {
+			return err
+		}
+		con.str.WriteString(" AND ")
+	}
+	if err := con.writeStringPosition(writeRevHaystack, writeRevSub); err != nil {
 		return err
 	}
 	con.str.WriteString(" > 0 THEN ")
-	if err := con.dialect.WriteStringLength(&con.str, writeString); err != nil {
+	if err := con.dialect.WriteStringLength(&con.str, writeHaystack); err != nil {
 		return err
 	}
 	con.str.WriteString(" - ")
-	if err := con.writeStringPosition(writeRevString, writeRevSub); err != nil {
+	if err := con.writeStringPosition(writeRevHaystack, writeRevSub); err != nil {
 		return err
 	}
 	con.str.WriteString(" - ")
-	if err := con.dialect.WriteStringLength(&con.str, func() error {
-		return con.visit(substringExpr)
-	}); err != nil {
+	if err := writeSubLength(); err != nil {
 		return err
 	}
 	con.str.WriteString(" + 1 ELSE -1 END")
@@ -1623,51 +1688,81 @@ func (con *converter) callSubstring(target *exprpb.Expr, args []*exprpb.Expr) er
 	}
 	con.str.WriteString(", ")
 
-	// Convert 0-indexed start to 1-indexed
-	if constExpr := startExpr.GetConstExpr(); constExpr != nil {
-		start := constExpr.GetInt64Value()
-		con.str.WriteString(strconv.FormatInt(start+1, 10))
+	// Convert 0-indexed start to 1-indexed. A literal start is folded; any
+	// other bound is written through writeSubstringBound (SPEC.md of the
+	// conformance suite, "SUBSTRING arguments").
+	startConst, startIsConst := intLiteral(startExpr)
+	if startIsConst {
+		con.str.WriteString(strconv.FormatInt(startConst+1, 10))
 	} else {
-		if err := con.visit(startExpr); err != nil {
+		if err := con.writeSubstringBound(startExpr, false); err != nil {
 			return err
 		}
 		con.str.WriteString(" + 1")
 	}
 
-	// If end is provided, calculate length as (end - start)
+	// If end is provided, the length is end - start.
 	if endExpr != nil {
 		con.str.WriteString(", ")
-		// If both start and end are constants, calculate length at compile time
-		if startConst := startExpr.GetConstExpr(); startConst != nil {
-			if endConst := endExpr.GetConstExpr(); endConst != nil {
-				start := startConst.GetInt64Value()
-				end := endConst.GetInt64Value()
-				length := max(end-start, 0)
-				con.str.WriteString(strconv.FormatInt(length, 10))
-			} else {
-				// End is dynamic, start is constant
-				if err := con.visit(endExpr); err != nil {
-					return err
-				}
-				con.str.WriteString(" - ")
-				start := startConst.GetInt64Value()
-				con.str.WriteString(strconv.FormatInt(start, 10))
-			}
-		} else {
-			// Start is dynamic
-			if err := con.visit(endExpr); err != nil {
+		endConst, endIsConst := intLiteral(endExpr)
+		switch {
+		case startIsConst && endIsConst:
+			// Both literals: the length is computed here.
+			con.str.WriteString(strconv.FormatInt(max(endConst-startConst, 0), 10))
+		case startIsConst:
+			// A literal start is subtracted as a number.
+			if err := con.writeSubstringBound(endExpr, false); err != nil {
 				return err
 			}
-			con.str.WriteString(" - (")
-			if err := con.visit(startExpr); err != nil {
+			con.str.WriteString(" - ")
+			con.str.WriteString(strconv.FormatInt(startConst, 10))
+		default:
+			// A start that is not a literal is subtracted whole: in
+			// parentheses, or in the dialect's own form, which keeps it in one
+			// piece.
+			if err := con.writeSubstringBound(endExpr, false); err != nil {
 				return err
 			}
-			con.str.WriteString(")")
+			con.str.WriteString(" - ")
+			if err := con.writeSubstringBound(startExpr, true); err != nil {
+				return err
+			}
 		}
 	}
 
 	con.str.WriteString(")")
 	return nil
+}
+
+// intLiteral returns the value of expr when it is an int literal.
+func intLiteral(expr *exprpb.Expr) (int64, bool) {
+	c := expr.GetConstExpr()
+	if c == nil {
+		return 0, false
+	}
+	v, ok := c.GetConstantKind().(*exprpb.Constant_Int64Value)
+	if !ok {
+		return 0, false
+	}
+	return v.Int64Value, true
+}
+
+// writeSubstringBound writes expr, an integer that is a position or length
+// term of SUBSTRING. An int literal is written as a number, never as a bound
+// parameter. Anything else goes through dialect.SubstringBoundWriter where the
+// dialect has it (CAST(expr AS INTEGER) on PostgreSQL, whose SUBSTRING does
+// not take bigint), and is otherwise written as it stands, in parentheses when
+// parenthesize is true.
+func (con *converter) writeSubstringBound(expr *exprpb.Expr, parenthesize bool) error {
+	if v, ok := intLiteral(expr); ok {
+		con.str.WriteString(strconv.FormatInt(v, 10))
+		return nil
+	}
+	writeExpr := func() error { return con.visit(expr) }
+	if bw, ok := con.dialect.(dialect.SubstringBoundWriter); ok {
+		return bw.WriteSubstringBound(&con.str, writeExpr)
+	}
+	return con.visitMaybeNested(expr, parenthesize)
 }
 
 // callReplace handles CEL replace() string function
@@ -2359,7 +2454,7 @@ func (con *converter) visitAllComprehension(expr *exprpb.Expr, info *Comprehensi
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
-	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
+	defer con.bindIterVar(info.IterVar, comprehension)()
 
 	iterRange := comprehension.GetIterRange()
 
@@ -2392,7 +2487,7 @@ func (con *converter) visitExistsComprehension(expr *exprpb.Expr, info *Comprehe
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
-	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
+	defer con.bindIterVar(info.IterVar, comprehension)()
 
 	iterRange := comprehension.GetIterRange()
 
@@ -2427,7 +2522,7 @@ func (con *converter) visitExistsOneComprehension(expr *exprpb.Expr, info *Compr
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
-	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
+	defer con.bindIterVar(info.IterVar, comprehension)()
 
 	iterRange := comprehension.GetIterRange()
 
@@ -2463,7 +2558,7 @@ func (con *converter) visitMapComprehension(expr *exprpb.Expr, info *Comprehensi
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
-	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
+	defer con.bindIterVar(info.IterVar, comprehension)()
 
 	iterRange := comprehension.GetIterRange()
 
@@ -2508,7 +2603,7 @@ func (con *converter) visitFilterComprehension(expr *exprpb.Expr, info *Comprehe
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
-	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
+	defer con.bindIterVar(info.IterVar, comprehension)()
 
 	iterRange := comprehension.GetIterRange()
 
@@ -2792,9 +2887,14 @@ func (con *converter) visitHasFunction(expr *exprpb.Expr) error {
 
 // isDirectJSONFieldAccess reports whether operand is a JSON column being accessed
 // directly, as in table.json_column.key.
+//
+// When the operand is a field of a JSON variable or of an iteration variable
+// bound to JSON documents, as i.sku in has(i.sku.code), it is a path inside the
+// JSON value, not a column, and has() is written for the whole path
+// (visitNestedJSONHas).
 func (con *converter) isDirectJSONFieldAccess(operand *exprpb.Expr, _ string) bool {
 	if tableName, fieldName, ok := con.getTableAndFieldFromSelectChain(operand); ok {
-		return con.isFieldJSON(tableName, fieldName) || con.isJSONVariable(tableName)
+		return con.isFieldJSON(tableName, fieldName)
 	}
 	if identExpr := operand.GetIdentExpr(); identExpr != nil {
 		return con.isJSONVariable(identExpr.GetName())
@@ -2847,6 +2947,13 @@ func (con *converter) getJSONRootAndPath(expr *exprpb.Expr) (*exprpb.Expr, []str
 			fieldName := sel.GetField()
 			operand := sel.GetOperand()
 
+			// A JSON variable, or an iteration variable bound to JSON
+			// documents, is the JSON value itself, and its field is the
+			// first step of the path.
+			if ident := operand.GetIdentExpr(); ident != nil &&
+				!con.isFieldJSON(ident.GetName(), fieldName) && con.isJSONVariable(ident.GetName()) {
+				return operand, append([]string{fieldName}, pathSegments...)
+			}
 			// Check if this field is a JSON column
 			if con.isJSONColumn(operand, fieldName) {
 				// We've found the JSON column boundary
@@ -2962,15 +3069,16 @@ func (con *converter) writeComprehensionSource(iterRange *exprpb.Expr, iterVar s
 			return nil
 		}
 	}
+	objectUse := con.objectIterVars[iterVar]
 	if con.isJSONArrayField(iterRange) {
-		jsonFunc := con.getJSONArrayFunction(iterRange)
+		jsonFunc := con.getJSONArrayFunction(iterRange, !objectUse)
 		// Determine if we need text extraction or object extraction
 		asText := strings.HasSuffix(jsonFunc, "_text")
 		return con.writeJSONArraySource(con.isJSONBField(iterRange), asText,
 			func() error { return con.visit(iterRange) }, iterVar)
 	}
 	if con.dialect.SupportsNativeArrays() && con.isJSONListAccess(iterRange) {
-		return con.writeJSONArraySource(con.jsonValueIsJSONB(iterRange), con.jsonListElementsAreText(iterRange),
+		return con.writeJSONArraySource(con.jsonValueIsJSONB(iterRange), con.jsonListElementsAreText(iterRange, objectUse),
 			func() error { return con.visitNestedJSONForArray(iterRange) }, iterVar)
 	}
 	if err := con.dialect.WriteUnnest(&con.str, func() error {
@@ -3023,7 +3131,7 @@ func (con *converter) writeListSubquerySource(lw dialect.ListSubquerySourceWrite
 		return false, fmt.Errorf("%w: depth %d exceeds limit of %d",
 			ErrMaxComprehensionDepthExceeded, con.comprehensionDepth, maxComprehensionDepth)
 	}
-	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
+	defer con.bindIterVar(info.IterVar, comprehension)()
 
 	condition := info.Filter
 	if info.Type == ComprehensionFilter {
@@ -3049,15 +3157,20 @@ func (con *converter) writeListSubquerySource(lw dialect.ListSubquerySourceWrite
 }
 
 // bindIterVar records how a comprehension's iteration variable was bound by
-// unnesting iterRange, for as long as its predicate is being written.
+// unnesting its range, for as long as its predicate is being written.
 //
 // Scoped rather than accumulated: comprehensions nest, and an inner one may
 // reuse a name the outer one bound differently. The returned function restores
 // whatever the name meant before.
-func (con *converter) bindIterVar(name string, iterRange *exprpb.Expr) func() {
+func (con *converter) bindIterVar(name string, comprehension *exprpb.Expr_Comprehension) func() {
+	iterRange := comprehension.GetIterRange()
+	// Whether the comprehension reads fields of the variable: where the
+	// schema does not say, that decides whether the elements of a JSON array
+	// are objects or text.
+	objectUse := usesFieldsOf(comprehension.GetLoopStep(), name)
 	// Both are worked out before the name is bound: the range is read in the
 	// scope outside the comprehension.
-	yieldsJSON := con.iterRangeYieldsJSON(iterRange)
+	yieldsJSON := con.iterRangeYieldsJSON(iterRange, objectUse)
 	plainJSON := yieldsJSON && con.jsonRootIsPlainJSON(iterRange)
 	if con.iterVars == nil {
 		con.iterVars = map[string]bool{}
@@ -3068,35 +3181,39 @@ func (con *converter) bindIterVar(name string, iterRange *exprpb.Expr) func() {
 	if con.plainJSONIterVars == nil {
 		con.plainJSONIterVars = map[string]bool{}
 	}
+	if con.objectIterVars == nil {
+		con.objectIterVars = map[string]bool{}
+	}
 	had := con.iterVars[name]
 	prevJSON, hadJSON := con.jsonIterVars[name]
 	prevPlain, hadPlain := con.plainJSONIterVars[name]
+	prevObject, hadObject := con.objectIterVars[name]
 	con.iterVars[name] = true
 	con.jsonIterVars[name] = yieldsJSON
 	con.plainJSONIterVars[name] = plainJSON
-	return func() {
-		if hadJSON {
-			con.jsonIterVars[name] = prevJSON
-		} else {
-			delete(con.jsonIterVars, name)
-		}
-		if hadPlain {
-			con.plainJSONIterVars[name] = prevPlain
-		} else {
-			delete(con.plainJSONIterVars, name)
-		}
+	con.objectIterVars[name] = objectUse
+	restore := func(m map[string]bool, prev, had bool) {
 		if had {
-			return
+			m[name] = prev
+		} else {
+			delete(m, name)
 		}
-		delete(con.iterVars, name)
+	}
+	return func() {
+		restore(con.jsonIterVars, prevJSON, hadJSON)
+		restore(con.plainJSONIterVars, prevPlain, hadPlain)
+		restore(con.objectIterVars, prevObject, hadObject)
+		restore(con.iterVars, true, had)
 	}
 }
 
 // iterRangeYieldsJSON reports whether unnesting this range binds the iteration
 // variable to a JSON value. A jsonb array yields documents, so field access on
 // the variable must extract from them; an array of a composite type yields rows,
-// where the same access names a real column.
-func (con *converter) iterRangeYieldsJSON(iterRange *exprpb.Expr) bool {
+// where the same access names a real column. objectUse says whether the
+// comprehension reads fields of the variable, which decides it for a JSON
+// array whose elements the schema does not describe.
+func (con *converter) iterRangeYieldsJSON(iterRange *exprpb.Expr, objectUse bool) bool {
 	if iterRange == nil {
 		return false
 	}
@@ -3104,15 +3221,22 @@ func (con *converter) iterRangeYieldsJSON(iterRange *exprpb.Expr) bool {
 		return con.isJSONVariable(identExpr.GetName())
 	}
 	if tableName, fieldName, ok := con.getTableAndFieldFromSelectChain(iterRange); ok {
-		return con.isJSONVariable(tableName) || con.fieldYieldsJSONElements(tableName, fieldName)
+		return con.isJSONVariable(tableName) || con.fieldYieldsJSONElements(tableName, fieldName, objectUse)
+	}
+	// A list held deeper in a JSON value, such as product.metadata.labels:
+	// its elements are JSON when they are not read as text.
+	if con.isJSONListAccess(iterRange) {
+		return !con.jsonListElementsAreText(iterRange, objectUse)
 	}
 	return false
 }
 
 // fieldYieldsJSONElements reports whether iterating this field produces JSON
 // documents. The element type decides it: a jsonb[] column unnests to jsonb
-// values, while an array of a composite type unnests to rows.
-func (con *converter) fieldYieldsJSONElements(tableName, fieldName string) bool {
+// values, while an array of a composite type unnests to rows. A JSON column
+// whose element type is not given yields JSON values where the comprehension
+// reads fields of them (objectUse), and text otherwise.
+func (con *converter) fieldYieldsJSONElements(tableName, fieldName string, objectUse bool) bool {
 	if con.schemas == nil {
 		return false
 	}
@@ -3127,7 +3251,7 @@ func (con *converter) fieldYieldsJSONElements(tableName, fieldName string) bool 
 	if field.ElementType != "" {
 		return isJSONSQLType(field.ElementType)
 	}
-	return field.IsJSON || isJSONSQLType(field.Type)
+	return (field.IsJSON || isJSONSQLType(field.Type)) && objectUse
 }
 
 // visitCondition visits a predicate that is a whole condition: the whole

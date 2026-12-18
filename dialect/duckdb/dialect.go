@@ -312,12 +312,14 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 
 // WriteJSONPathAccess writes a JSON field access below writeBase. It
 // implements dialect.JSONPathAccessWriter. One field is base->>'f' (or
-// base->'f'). A text access of more than one field is written in
-// parentheses, (base->'a'->>'b'): DuckDB 2.0 reads base->'a'->>'b' = 'v' as
+// base->'f'). An access of more than one field is written in parentheses,
+// (base->'a'->>'b'): DuckDB 2.0 reads base->'a'->>'b' = 'v' as
 // base->('a'->>('b' = 'v')), which is an error, where 1.x reads it as a
-// comparison of the access.
+// comparison of the access. The conformance suite asks for the parentheses on
+// every chain, a JSON one read as JSON and a function argument too:
+// json_each((base->'a'->'b')) (SPEC.md, "JSON access on DuckDB").
 func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, isFinal bool) error {
-	wrap := isFinal && len(path) > 1
+	wrap := len(path) > 1
 	if wrap {
 		w.WriteString("(")
 	}
@@ -344,11 +346,11 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 // ->> with lower precedence than whatever stands to their left in the same
 // expression: age > 30 AND page->>'title' = 'test' fails ("Failed to cast
 // value to numerical"), and 'test' = page->>'title' is read as
-// ('test' = page)->>'title'. (page->>'title') is right on every version. A
-// text access of more than one field is already written in parentheses by
+// ('test' = page)->>'title'. (page->>'title') is right on every version. An
+// access of more than one field is already written in parentheses by
 // WriteJSONPathAccess, so it needs none of its own.
-func (d *Dialect) ParenthesizeJSONAccessOperand(path []string, isFinal bool) bool {
-	return !isFinal || len(path) <= 1
+func (d *Dialect) ParenthesizeJSONAccessOperand(path []string, _ bool) bool {
+	return len(path) <= 1
 }
 
 // WriteJSONExistence writes a DuckDB JSON key existence check using json_exists.

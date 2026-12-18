@@ -368,12 +368,18 @@ func (d *Dialect) WriteJSONExistence(w *strings.Builder, _ bool, fieldName strin
 }
 
 // WriteJSONArrayElements writes MySQL JSON array expansion using JSON_TABLE.
-func (d *Dialect) WriteJSONArrayElements(w *strings.Builder, _ bool, _ bool, writeExpr func() error) error {
+// Elements read as text are a TEXT column; elements read as JSON, such as
+// objects, are a JSON column, since a TEXT column is NULL for an object.
+func (d *Dialect) WriteJSONArrayElements(w *strings.Builder, _ bool, asText bool, writeExpr func() error) error {
 	w.WriteString("JSON_TABLE(")
 	if err := writeExpr(); err != nil {
 		return err
 	}
-	w.WriteString(", '$[*]' COLUMNS(value TEXT PATH '$'))")
+	if asText {
+		w.WriteString(", '$[*]' COLUMNS(value TEXT PATH '$'))")
+	} else {
+		w.WriteString(", '$[*]' COLUMNS(value JSON PATH '$'))")
+	}
 	return nil
 }
 

@@ -366,7 +366,7 @@ func TestCallSubstring_EdgeCases(t *testing.T) {
 		{
 			name:     "substring with field references",
 			expr:     "person.name.substring(person.start_pos, person.end_pos)",
-			expected: "SUBSTRING(person.name, person.start_pos + 1, person.end_pos - (person.start_pos))",
+			expected: "SUBSTRING(person.name, CAST(person.start_pos AS INTEGER) + 1, CAST(person.end_pos AS INTEGER) - CAST(person.start_pos AS INTEGER))",
 		},
 		{
 			name:     "substring in comparison",

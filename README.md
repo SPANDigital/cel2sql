@@ -183,6 +183,8 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 | `split()` | `STRING_TO_ARRAY()` | unsupported | unsupported | `STRING_SPLIT()` | `SPLIT()` | `split()` | unsupported |
 | `indexOf()` | `POSITION(x IN s)` | `POSITION(x IN s)` | `INSTR(s, x)` | `POSITION(x IN s)` | `STRPOS(s, x)` | `POSITION(x IN s)` | `POSITION(x IN s)` |
 | `reverse()`, `lastIndexOf()` | `REVERSE()` | `REVERSE()` | unsupported | `REVERSE()` | `REVERSE()` | `REVERSE()` | `REVERSE()` |
+| `lastIndexOf(x, offset)` | `CASE WHEN LENGTH(s) > offset AND …` over the prefix `SUBSTRING(s, 1, offset + LENGTH(x))`; a negative literal offset is an error | same, with `CHAR_LENGTH` | unsupported | same | same, with `STRPOS` | same | same |
+| `substring()`, `charAt()` bound that is not a literal | `CAST(x AS INTEGER)` (`SUBSTRING` takes `integer`, not `bigint`) | `x` | `x` | `x` | `x` | `x` | `x` |
 | JSON number compared or in arithmetic | `(x->>'k')::numeric` | `(x->>'$.k') + 0` | `(json_extract(x, '$.k')) + 0` | `(x->>'k')::DOUBLE` | `CAST(JSON_VALUE(x, '$.k') AS FLOAT64)` | `(get_json_object(x, '$.k')) + 0` | `(x.k)` |
 | List membership | `= ANY(...)` | `JSON_OVERLAPS(JSON_ARRAY(x), ...)` | `IN (SELECT value FROM json_each(...))` | `= ANY(...)` | `IN UNNEST(...)` | `array_contains()` | `IN (...)` |
 | Arrays | `ARRAY[...]` | JSON arrays | JSON arrays | `[...]` | `[...]` | `array(...)` | `IN (...)` lists only |

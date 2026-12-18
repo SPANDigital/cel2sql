@@ -257,8 +257,12 @@ func (con *converter) isJSONBField(expr *exprpb.Expr) bool {
 	return false
 }
 
-// getJSONArrayFunction returns the appropriate PostgreSQL function for JSON array operations
-func (con *converter) getJSONArrayFunction(expr *exprpb.Expr) string {
+// getJSONArrayFunction returns the appropriate PostgreSQL function for JSON
+// array operations. The schema's element type decides whether the elements are
+// taken as text or as JSON; where the schema gives none, untypedAsText does:
+// it is true when the elements are compared with a scalar, which says what
+// they are (SPEC.md of the conformance suite, "JSON lists").
+func (con *converter) getJSONArrayFunction(expr *exprpb.Expr, untypedAsText bool) string {
 	// Determine if this is JSON or JSONB based on the field
 	isJSONB := con.isJSONBField(expr)
 
@@ -301,6 +305,12 @@ func (con *converter) getJSONArrayFunction(expr *exprpb.Expr) string {
 		}
 	}
 
+	if untypedAsText {
+		if isJSONB {
+			return jsonbArrayElementsText
+		}
+		return jsonArrayElementsText
+	}
 	// Default based on field type when schema not available
 	if isJSONB {
 		return jsonbArrayElements
@@ -507,9 +517,12 @@ func (con *converter) jsonAccessRightOperandNeedsParens(operator string, expr *e
 }
 
 // isJSONListAccess reports whether expr is a list held in a JSON value, such
-// as doc.labels where doc is a map<string, list<string>> in one JSON column.
+// as doc.labels where doc is a map<string, list<string>> in one JSON column, or
+// a value that may be one: a dyn reached through a JSON column, such as
+// product.metadata.labels, which CEL lets a comprehension or IN use as a list.
 func (con *converter) isJSONListAccess(expr *exprpb.Expr) bool {
-	return isListType(con.getType(expr)) && con.isJSONFieldAccess(expr)
+	typ := con.getType(expr)
+	return (isListType(typ) || isDynType(typ)) && con.isJSONFieldAccess(expr)
 }
 
 // jsonValueIsJSONB reports whether the JSON value below which expr reads is
@@ -529,12 +542,67 @@ func (con *converter) jsonValueIsJSONB(expr *exprpb.Expr) bool {
 	return false
 }
 
-// jsonListElementsAreText reports whether the elements of the list-typed expr
-// are read as text: a list of strings, numbers or booleans.
-func (con *converter) jsonListElementsAreText(expr *exprpb.Expr) bool {
-	switch con.getType(expr).GetListType().GetElemType().GetPrimitive() {
+// jsonListElementsAreText reports whether the elements of expr, a list held
+// in JSON (isJSONListAccess), are read as text: a list of strings, numbers or
+// booleans. The elements of a dyn value are text unless objectUse says that
+// the comprehension over them reads fields of them.
+func (con *converter) jsonListElementsAreText(expr *exprpb.Expr, objectUse bool) bool {
+	typ := con.getType(expr)
+	if !isListType(typ) {
+		return !objectUse
+	}
+	switch typ.GetListType().GetElemType().GetPrimitive() {
 	case exprpb.Type_STRING, exprpb.Type_INT64, exprpb.Type_UINT64, exprpb.Type_DOUBLE, exprpb.Type_BOOL:
 		return true
+	}
+	return false
+}
+
+// usesFieldsOf reports whether expr reads a field of the variable name, as
+// name.f, has(name.f) or name["f"]: whether name is used as an object. It is
+// conservative about shadowing: a nested comprehension that rebinds name still
+// counts.
+func usesFieldsOf(expr *exprpb.Expr, name string) bool {
+	if expr == nil {
+		return false
+	}
+	isName := func(e *exprpb.Expr) bool { return e.GetIdentExpr().GetName() == name }
+	switch kind := expr.GetExprKind().(type) {
+	case *exprpb.Expr_SelectExpr:
+		return isName(kind.SelectExpr.GetOperand()) || usesFieldsOf(kind.SelectExpr.GetOperand(), name)
+	case *exprpb.Expr_CallExpr:
+		c := kind.CallExpr
+		if c.GetFunction() == operators.Index && len(c.GetArgs()) == 2 && isName(c.GetArgs()[0]) &&
+			c.GetArgs()[1].GetConstExpr().GetStringValue() != "" {
+			return true
+		}
+		if usesFieldsOf(c.GetTarget(), name) {
+			return true
+		}
+		for _, a := range c.GetArgs() {
+			if usesFieldsOf(a, name) {
+				return true
+			}
+		}
+	case *exprpb.Expr_ListExpr:
+		for _, e := range kind.ListExpr.GetElements() {
+			if usesFieldsOf(e, name) {
+				return true
+			}
+		}
+	case *exprpb.Expr_StructExpr:
+		for _, e := range kind.StructExpr.GetEntries() {
+			if usesFieldsOf(e.GetMapKey(), name) || usesFieldsOf(e.GetValue(), name) {
+				return true
+			}
+		}
+	case *exprpb.Expr_ComprehensionExpr:
+		c := kind.ComprehensionExpr
+		for _, e := range []*exprpb.Expr{c.GetIterRange(), c.GetAccuInit(), c.GetLoopCondition(), c.GetLoopStep(), c.GetResult()} {
+			if usesFieldsOf(e, name) {
+				return true
+			}
+		}
 	}
 	return false
 }
