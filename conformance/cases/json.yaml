@@ -1256,3 +1256,69 @@
   rows:
     dataset: product
     ids: [4]
+
+- id: json/json_number_divided_by_whole_double
+  note: |-
+    A JSON number divided by a double literal that is a whole number. The literal keeps its decimal point (SPEC.md, "Double literals"): on SQLite json_extract gives an integer for the JSON number -3, and ((json_extract(...)) + 0) / 2 is integer division, -1, which is not less than -1.0, so nothing is selected. Divided by 2.0 it is -1.5, as in CEL, where a JSON number is a double. The JSON number is in the form of SPEC.md, "JSON numbers", in parentheses as an operand of /. delta is -3 on row 1, 3 on row 2, 5 on row 4 and -1 on row 5, whose -0.5 is not less than -1.0; row 3 has no delta, so CEL fails there. Bound as a parameter the divisor is a double and must be bound as one: an integer 2 is integer division on SQLite again.
+  cel: product.metadata.delta / 2.0 < -1.0
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      ((product.metadata->>'delta')::numeric) / 2.0 < -1.0
+    mysql: |-
+      ((product.metadata->>'$.delta') + 0) / 2.0 < -1.0
+    sqlite: |-
+      ((json_extract(product.metadata, '$.delta')) + 0) / 2.0 < -1.0
+    duckdb: |-
+      ((product.metadata->>'delta')::DOUBLE) / 2.0 < -1.0
+    bigquery: |-
+      (CAST(JSON_VALUE(product.metadata, '$.delta') AS FLOAT64)) / 2.0 < -1.0
+    spark: |-
+      ((get_json_object(product.metadata, '$.delta')) + 0) / 2.0 < -1.0
+    opensearch: ((product.metadata.delta)) / 2.0 < -1.0
+  params:
+    sql:
+      postgresql: |-
+        ((product.metadata->>'delta')::numeric) / $1 < $2
+      mysql: |-
+        ((product.metadata->>'$.delta') + 0) / ? < ?
+      sqlite: |-
+        ((json_extract(product.metadata, '$.delta')) + 0) / ? < ?
+      duckdb: |-
+        ((product.metadata->>'delta')::DOUBLE) / $1 < $2
+      bigquery: |-
+        (CAST(JSON_VALUE(product.metadata, '$.delta') AS FLOAT64)) / @p1 < @p2
+      spark: |-
+        ((get_json_object(product.metadata, '$.delta')) + 0) / ? < ?
+      opensearch: ((product.metadata.delta)) / ? < ?
+    values:
+      - {double: 2.0}
+      - {double: -1.0}
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: json/json_array_objects_number_divided_by_whole_double
+  note: |-
+    A JSON number read from the iteration variable of a comprehension, divided by a double literal that is a whole number, which keeps its decimal point (SPEC.md, "Double literals"). Row 1 has an item with qty 10 and row 5 one with qty 9, which give 2.5 and 2.25. Written / 4, SQLite divides the integers json_extract gives: 2 and 2, neither more than 2.0, so nothing is selected. Rows 2 and 4 have items with qty 4 or none.
+  cel: product.items.exists(i, i.qty / 4.0 > 2.0)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(product.items) AS i WHERE ((i->>'qty')::numeric) / 4.0 > 2.0)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i WHERE ((i.value->>'$.qty') + 0) / 4.0 > 2.0) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(product.items) AS i WHERE ((json_extract(i.value, '$.qty')) + 0) / 4.0 > 2.0)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i) WHERE ((i->>'qty')::DOUBLE) / 4.0 > 2.0)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE (CAST(JSON_VALUE(i, '$.qty') AS FLOAT64)) / 4.0 > 2.0)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE ((get_json_object(i, '$.qty')) + 0) / 4.0 > 2.0)
+    opensearch: EXISTS (SELECT * FROM product.items AS i WHERE ((i.qty)) / 4.0 > 2.0)
+  rows:
+    dataset: product
+    ids: [1, 5]

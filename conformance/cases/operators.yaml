@@ -179,3 +179,37 @@
   rows:
     dataset: people
     ids: [3, 16]
+
+- id: operators/double_literal_whole_number_division
+  note: |-
+    A double literal that is a whole number keeps its decimal point (SPEC.md, "Double literals"). Written 7 / 4, the quotient of two integers is integer division on PostgreSQL and SQLite: 1, so every row's height is more than it and every row is selected. 7.0 / 4.0 is 1.75 on every engine, and only row 2's height, 1.8, is more. MySQL's / and DuckDB's / (on 1.4.5, 1.5.6 and 2.0.0) give 1.75 for 7 / 4 as well. There are no parameterized forms: $1 / $2 fails on PostgreSQL ("operator is not unique: unknown / unknown").
+  cel: height > 7.0 / 4.0
+  env: default
+  sql:
+    postgresql: height > 7.0 / 4.0
+    mysql: height > 7.0 / 4.0
+    sqlite: height > 7.0 / 4.0
+    duckdb: height > 7.0 / 4.0
+    bigquery: height > 7.0 / 4.0
+    spark: height > 7.0 / 4.0
+    opensearch: height > 7.0 / 4.0
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: operators/double_literal_whole_number_product
+  note: |-
+    A product of two double literals that are whole numbers keeps their decimal points (SPEC.md, "Double literals"). Written 100000 * 100000, it is a product of two 32-bit integers on PostgreSQL ("integer out of range") and DuckDB ("Overflow in multiplication of INT32", 1.4.5, 1.5.6 and 2.0.0), and the condition fails. 100000.0 * 100000.0 is 1e10, more than every row's salary, so every row is selected.
+  cel: salary < 100000.0 * 100000.0
+  env: default
+  sql:
+    postgresql: salary < 100000.0 * 100000.0
+    mysql: salary < 100000.0 * 100000.0
+    sqlite: salary < 100000.0 * 100000.0
+    duckdb: salary < 100000.0 * 100000.0
+    bigquery: salary < 100000.0 * 100000.0
+    spark: salary < 100000.0 * 100000.0
+    opensearch: salary < 100000.0 * 100000.0
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
