@@ -1,6 +1,7 @@
 package cel2sql_test
 
 import (
+	"strings"
 	"testing"
 
 	"cel.dev/cel-go/cel"
@@ -13,6 +14,7 @@ import (
 	"github.com/spandigital/cel2sql/v4/dialect/bigquery"
 	"github.com/spandigital/cel2sql/v4/dialect/duckdb"
 	"github.com/spandigital/cel2sql/v4/dialect/mysql"
+	"github.com/spandigital/cel2sql/v4/dialect/opensearch"
 	"github.com/spandigital/cel2sql/v4/dialect/postgres"
 	"github.com/spandigital/cel2sql/v4/dialect/spark"
 	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
@@ -24,7 +26,8 @@ import (
 // fixesEnv declares the variables of the checks in this file and in
 // dialect_fixes_integration_test.go: a string, a list of strings (a native
 // array, or a JSON array on MySQL and SQLite), a JSON document named to
-// WithJSONVariables, and a timestamp.
+// WithJSONVariables, a JSON document whose values are lists of strings, a
+// regex pattern held in a column, and a timestamp.
 func fixesEnv(t *testing.T) *cel.Env {
 	t.Helper()
 	env, err := cel.NewEnv(
@@ -33,13 +36,15 @@ func fixesEnv(t *testing.T) *cel.Env {
 		cel.Variable("age", cel.IntType),
 		cel.Variable("tags", cel.ListType(cel.StringType)),
 		cel.Variable("doc", cel.MapType(cel.StringType, cel.DynType)),
+		cel.Variable("lists", cel.MapType(cel.StringType, cel.ListType(cel.StringType))),
+		cel.Variable("pattern", cel.StringType),
 		cel.Variable("created_at", cel.TimestampType),
 	)
 	require.NoError(t, err)
 	return env
 }
 
-var fixesOpts = []cel2sql.ConvertOption{cel2sql.WithJSONVariables("doc")}
+var fixesOpts = []cel2sql.ConvertOption{cel2sql.WithJSONVariables("doc", "lists")}
 
 // fixWant is the expected inline and parameterized SQL of one expression on
 // one dialect. params is checked only when it is set.
@@ -238,4 +243,173 @@ func productEnv(t *testing.T) (*cel.Env, []cel2sql.ConvertOption) {
 	)
 	require.NoError(t, err)
 	return env, []cel2sql.ConvertOption{cel2sql.WithSchemas(schemas)}
+}
+
+// DuckDB before 2.0 parses -> and ->> with lower precedence than whatever
+// stands to their left in the same expression, so a JSON access that is an
+// operand is parenthesized, except where nothing can precede it: the left
+// operand of a comparison that is a whole condition or the whole of a
+// parenthesized group. Other dialects are unchanged. (Conformance suite
+// v0.4.0, SPEC.md "JSON access on DuckDB".)
+func TestDuckDBJSONAccessOperandIsParenthesized(t *testing.T) {
+	duck, pg := duckdb.New(), postgres.New()
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		// Bare: nothing can precede the access.
+		`doc.brand == "Acme"`:    {duck: {sql: "doc->>'brand' = 'Acme'", params: "doc->>'brand' = $1"}},
+		`!(doc.brand == "Acme")`: {duck: {sql: "NOT (doc->>'brand' = 'Acme')"}},
+		`doc.brand == "Acme" ? name == "a" : name == "b"`: {duck: {
+			sql: "CASE WHEN doc->>'brand' = 'Acme' THEN name = 'a' ELSE name = 'b' END",
+		}},
+		// Parenthesized: something stands, or may stand, to its left.
+		`name == "a" && doc.brand == "Acme"`: {
+			duck: {sql: "name = 'a' AND (doc->>'brand') = 'Acme'", params: "name = $1 AND (doc->>'brand') = $2"},
+			pg:   {sql: "name = 'a' AND doc->>'brand' = 'Acme'"},
+		},
+		`doc.brand == "Acme" || doc.brand == "Globex"`: {
+			duck: {sql: "(doc->>'brand') = 'Acme' OR (doc->>'brand') = 'Globex'"},
+			pg:   {sql: "doc->>'brand' = 'Acme' OR doc->>'brand' = 'Globex'"},
+		},
+		`"Acme" == doc.brand`: {
+			duck: {sql: "'Acme' = (doc->>'brand')", params: "$1 = (doc->>'brand')"},
+			pg:   {sql: "'Acme' = doc->>'brand'"},
+		},
+		`doc["brand"] == "Acme" || name == "a"`: {duck: {sql: "(doc->>'brand') = 'Acme' OR name = 'a'"}},
+		`name == "a" || doc.brand.startsWith("Gl")`: {duck: {
+			sql: "name = 'a' OR (doc->>'brand') LIKE 'Gl%' ESCAPE '\\'",
+		}},
+		`doc.brand.startsWith("Gl")`: {duck: {sql: "doc->>'brand' LIKE 'Gl%' ESCAPE '\\'"}},
+		`name == "a" && doc.brand in ["Acme", "Globex"]`: {duck: {
+			sql: "name = 'a' AND (doc->>'brand') = ANY(['Acme', 'Globex'])",
+		}},
+		// A chain of two steps is already parenthesized, and a function
+		// argument begins its own expression.
+		`name == "a" && doc.specs.color == "red"`: {duck: {sql: "name = 'a' AND (doc->'specs'->>'color') = 'red'"}},
+		`name == "a" && size(lists.labels) == 2`:  {duck: {sql: "name = 'a' AND COALESCE(json_array_length(lists->'labels'), 0) = 2"}},
+	})
+}
+
+// A list held in a JSON value, such as doc.labels for a map<string,
+// list<string>> in one JSON column, is a JSON array. Membership reads it as
+// JSON and expands its elements, as for a JSON array column; it was read as
+// text, which fails on PostgreSQL and DuckDB, and is not an array on BigQuery
+// or Spark. (Conformance suite v0.4.0, json/json_list_membership.)
+func TestJSONListMembershipReadsTheListAsJSON(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`"x" in lists.labels`: {
+			postgres.New(): {
+				sql:    "'x' = ANY(ARRAY(SELECT jsonb_array_elements_text(lists->'labels')))",
+				params: "$1 = ANY(ARRAY(SELECT jsonb_array_elements_text(lists->'labels')))",
+			},
+			mysql.New():  {sql: "JSON_OVERLAPS(JSON_ARRAY('x'), lists->'$.labels')"},
+			sqlite.New(): {sql: "EXISTS (SELECT 1 FROM json_each(json_extract(lists, '$.labels')) WHERE value = 'x')"},
+			duckdb.New(): {
+				sql:    "EXISTS (SELECT 1 FROM json_each(lists->'labels') WHERE json_extract_string(value, '$') = 'x')",
+				params: "EXISTS (SELECT 1 FROM json_each(lists->'labels') WHERE json_extract_string(value, '$') = $1)",
+			},
+			bigquery.New(): {sql: "'x' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(lists, '$.labels')))"},
+			spark.New():    {sql: "array_contains(from_json(get_json_object(lists, '$.labels'), 'ARRAY<STRING>'), 'x')"},
+		},
+		`size(lists.labels) == 2`: {
+			postgres.New(): {sql: "COALESCE(jsonb_array_length(lists->'labels'), 0) = 2"},
+			mysql.New():    {sql: "COALESCE(JSON_LENGTH(lists->'$.labels'), 0) = 2"},
+			duckdb.New():   {sql: "COALESCE(json_array_length(lists->'labels'), 0) = 2"},
+		},
+		`name in lists.labels`: {duckdb.New(): {
+			sql: "EXISTS (SELECT 1 FROM json_each(lists->'labels') WHERE json_extract_string(value, '$') = name)",
+		}},
+	})
+}
+
+// MySQL joins two lists with JSON_MERGE_PRESERVE: a list is a JSON array
+// there, and || is logical OR. Other dialects keep ||. (Conformance suite
+// v0.4.0, operators/list_concat_*.)
+func TestMySQLListConcatenationUsesJSONMergePreserve(t *testing.T) {
+	my, pg := mysql.New(), postgres.New()
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`"z" in tags + ["z"]`: {
+			my: {
+				sql:    "JSON_OVERLAPS(JSON_ARRAY('z'), JSON_MERGE_PRESERVE(tags, JSON_ARRAY('z')))",
+				params: "JSON_OVERLAPS(JSON_ARRAY(?), JSON_MERGE_PRESERVE(tags, JSON_ARRAY(?)))",
+			},
+			pg: {sql: "'z' = ANY(tags || ARRAY['z'])"},
+		},
+		`size(tags + ["a"] + ["b"]) == 4`: {my: {
+			sql: "COALESCE(JSON_LENGTH((JSON_MERGE_PRESERVE(JSON_MERGE_PRESERVE(tags, JSON_ARRAY('a')), JSON_ARRAY('b')))), 0) = 4",
+		}},
+		`"b" in tags + (["a"] + ["b"])`: {my: {
+			sql: "JSON_OVERLAPS(JSON_ARRAY('b'), JSON_MERGE_PRESERVE(tags, JSON_MERGE_PRESERVE(JSON_ARRAY('a'), JSON_ARRAY('b'))))",
+		}},
+	})
+}
+
+// A (?i) pattern ignores case: on MySQL with REGEXP_LIKE(x, p, 'i'), since
+// REGEXP follows the column's collation; on BigQuery by keeping the flag in
+// the RE2 pattern, as Spark does. (Conformance suite v0.4.0,
+// regex/case_insensitive_flag.)
+func TestRegexCaseInsensitiveFlagIsKept(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`name.matches("(?i)^alice$")`: {
+			mysql.New():    {sql: "REGEXP_LIKE(name, '^alice$', 'i')", params: "REGEXP_LIKE(name, '^alice$', 'i')"},
+			bigquery.New(): {sql: "REGEXP_CONTAINS(name, '(?i)^alice$')"},
+			spark.New():    {sql: "name RLIKE '(?i)^alice$'"},
+			postgres.New(): {sql: "name ~* '^alice$'"},
+			duckdb.New():   {sql: "regexp_matches(name, '^alice$', 'i')"},
+		},
+		`name.matches("^alice$")`: {
+			mysql.New():    {sql: "name REGEXP '^alice$'"},
+			bigquery.New(): {sql: "REGEXP_CONTAINS(name, '^alice$')"},
+		},
+	})
+
+	// A caller that passes caseInsensitive itself gets it honoured.
+	var b strings.Builder
+	require.NoError(t, bigquery.New().WriteRegexMatch(&b, func() error { b.WriteString("x"); return nil }, "a", true))
+	assert.Equal(t, "REGEXP_CONTAINS(x, '(?i)a')", b.String())
+}
+
+// A pattern that is not a literal is matched with the operator or function
+// each dialect uses for a literal one; it was ~ on every dialect.
+// (Conformance suite v0.4.0, regex/pattern_from_column.)
+func TestRegexPatternFromColumnUsesTheDialectsMatch(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`name.matches(pattern)`: {
+			postgres.New():   {sql: "name ~ pattern", params: "name ~ pattern"},
+			mysql.New():      {sql: "name REGEXP pattern"},
+			duckdb.New():     {sql: "regexp_matches(name, pattern)"},
+			bigquery.New():   {sql: "REGEXP_CONTAINS(name, pattern)"},
+			spark.New():      {sql: "name RLIKE pattern"},
+			opensearch.New(): {sql: "(name REGEXP pattern) = 1"},
+		},
+		`name.matches("^" + pattern)`: {
+			postgres.New(): {sql: "name ~ ('^' || pattern)"},
+			mysql.New():    {sql: "name REGEXP (CONCAT('^', pattern))"},
+			duckdb.New():   {sql: "regexp_matches(name, ('^' || pattern))"},
+		},
+	})
+	ast, issues := fixesEnv(t).Compile(`name.matches(pattern)`)
+	require.NoError(t, issues.Err())
+	_, err := cel2sql.Convert(ast, cel2sql.WithDialect(sqlite.New()))
+	require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
+}
+
+// MySQL has no function that splits a string into an array, so split() is an
+// unsupported-dialect-feature error there, as on SQLite. It was
+// JSON_ARRAY(str), which ignores the delimiter. (Conformance suite v0.4.0,
+// strings/split_size.)
+func TestMySQLSplitIsUnsupported(t *testing.T) {
+	env := fixesEnv(t)
+	for _, expr := range []string{
+		`name.split(" ").size() == 3`,
+		`"a,b,c".split(",").size() == 3`,
+		`name.split(",", 2).size() == 2`,
+	} {
+		t.Run(expr, func(t *testing.T) {
+			ast, issues := env.Compile(expr)
+			require.NoError(t, issues.Err())
+			_, err := cel2sql.Convert(ast, cel2sql.WithDialect(mysql.New()))
+			require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
+			_, err = cel2sql.ConvertParameterized(ast, cel2sql.WithDialect(mysql.New()))
+			require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
+		})
+	}
 }

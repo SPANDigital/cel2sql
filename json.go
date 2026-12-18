@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	"cel.dev/cel-go/common/operators"
+
 	"github.com/spandigital/cel2sql/v4/dialect"
 
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
@@ -161,7 +163,9 @@ func (con *converter) jsonArrayPathSteps(expr *exprpb.Expr) (func() error, []str
 		}
 		return writeBase, append(path, field), nil
 	}
-	if operandIdent := operand.GetIdentExpr(); operandIdent != nil {
+	// A JSON variable (WithJSONVariables) is the JSON value itself, and its
+	// field is the first step below it.
+	if operandIdent := operand.GetIdentExpr(); operandIdent != nil && !con.isJSONVariable(operandIdent.GetName()) {
 		tableName := operandIdent.GetName()
 		return func() error {
 			con.str.WriteString(tableName)
@@ -194,8 +198,9 @@ func (con *converter) buildJSONPathForArray(expr *exprpb.Expr) error {
 		}
 	}
 
-	// Check if this is the base table.jsonfield access
-	if operandIdent := operand.GetIdentExpr(); operandIdent != nil {
+	// Check if this is the base table.jsonfield access. A JSON variable
+	// (WithJSONVariables) is the JSON value itself, and falls through.
+	if operandIdent := operand.GetIdentExpr(); operandIdent != nil && !con.isJSONVariable(operandIdent.GetName()) {
 		// This is table.jsonfield - use normal table.field syntax for the base
 		tableName := operandIdent.GetName()
 		con.str.WriteString(tableName)
@@ -407,4 +412,52 @@ func (con *converter) buildJSONPathInternal(expr *exprpb.Expr, isFinalField bool
 	return con.dialect.WriteJSONFieldAccess(&con.str, func() error {
 		return con.visit(operand)
 	}, field, isFinalField)
+}
+
+// isJSONFieldAccess reports whether expr is a field selection below a JSON
+// value, which visitSelect writes with the dialect's JSON operators.
+func (con *converter) isJSONFieldAccess(expr *exprpb.Expr) bool {
+	sel := expr.GetSelectExpr()
+	return sel != nil && !sel.GetTestOnly() && con.shouldUseJSONPath(sel.GetOperand(), sel.GetField())
+}
+
+// jsonTextAccessPath returns the fields below the JSON value that expr reads
+// as text, and whether expr is such an access: a field selection that
+// visitSelect writes with JSON operators, or an index of a JSON variable
+// with a constant key (page["title"]), which visitCallMapIndex writes.
+func (con *converter) jsonTextAccessPath(expr *exprpb.Expr) ([]string, bool) {
+	if con.isJSONFieldAccess(expr) {
+		_, path, err := con.jsonPathSteps(expr)
+		if err != nil {
+			return nil, false
+		}
+		return path, true
+	}
+	c := expr.GetCallExpr()
+	if c == nil || c.GetFunction() != operators.Index || len(c.GetArgs()) < 2 {
+		return nil, false
+	}
+	m := c.GetArgs()[0]
+	ident := m.GetIdentExpr()
+	if ident == nil || !isMapType(con.getType(m)) || !con.isJSONVariable(ident.GetName()) {
+		return nil, false
+	}
+	field, err := extractFieldName(c.GetArgs()[1])
+	if err != nil {
+		return nil, false
+	}
+	return []string{field}, true
+}
+
+// jsonAccessOperandNeedsParens reports whether expr is a JSON access that
+// the dialect needs in parentheses as the operand of an operator, as
+// dialect.JSONAccessOperandParenthesizer describes. The caller decides
+// whether the operand's position needs them.
+func (con *converter) jsonAccessOperandNeedsParens(expr *exprpb.Expr) bool {
+	p, ok := con.dialect.(dialect.JSONAccessOperandParenthesizer)
+	if !ok {
+		return false
+	}
+	path, isAccess := con.jsonTextAccessPath(expr)
+	return isAccess && p.ParenthesizeJSONAccessOperand(path, true)
 }

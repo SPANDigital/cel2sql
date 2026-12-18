@@ -28,6 +28,9 @@ func init() {
 // Compile-time interface check.
 var _ dialect.Dialect = (*Dialect)(nil)
 
+// OpenSearch writes its own regex match against a pattern expression.
+var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
+
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.OpenSearch }
 
@@ -93,6 +96,22 @@ func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, 
 	}
 	w.WriteString(" REGEXP ")
 	d.WriteStringLiteral(w, pattern)
+	w.WriteString(") = 1")
+	return nil
+}
+
+// WriteRegexMatchExpr writes (target REGEXP pattern) = 1 for a pattern that
+// is not a literal, as WriteRegexMatch does for a literal. It implements
+// dialect.RegexMatchExprWriter; ~ is not a regex operator in OpenSearch SQL.
+func (d *Dialect) WriteRegexMatchExpr(w *strings.Builder, writeTarget, writePattern func() error) error {
+	w.WriteString("(")
+	if err := writeTarget(); err != nil {
+		return err
+	}
+	w.WriteString(" REGEXP ")
+	if err := writePattern(); err != nil {
+		return err
+	}
 	w.WriteString(") = 1")
 	return nil
 }

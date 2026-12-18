@@ -132,6 +132,27 @@ usr.tags.exists(tag, tag == "developer")
 //              AND tag = 'developer')
 ```
 
+### Lists Inside a JSON Value
+
+A variable declared as `map<string, list<string>>` and named to
+`WithJSONVariables` holds its lists as JSON arrays inside one JSON column.
+Membership and `size()` read the list as JSON, not as text:
+
+```go
+// CEL, with doc declared as map<string, list<string>>
+"x" in doc.labels
+
+// PostgreSQL: 'x' = ANY(ARRAY(SELECT jsonb_array_elements_text(doc->'labels')))
+// MySQL:      JSON_OVERLAPS(JSON_ARRAY('x'), doc->'$.labels')
+// SQLite:     EXISTS (SELECT 1 FROM json_each(json_extract(doc, '$.labels')) WHERE value = 'x')
+// DuckDB:     EXISTS (SELECT 1 FROM json_each(doc->'labels') WHERE json_extract_string(value, '$') = 'x')
+// BigQuery:   'x' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels')))
+// Spark:      array_contains(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), 'x')
+
+size(doc.labels) == 2
+// PostgreSQL: COALESCE(jsonb_array_length(doc->'labels'), 0) = 2
+```
+
 ### Array of Objects
 
 ```go
@@ -223,6 +244,14 @@ cel2sql uses these PostgreSQL JSON operators:
 | `->>` | Get JSON object field as text | `data->>'key'` |
 | `?` | Does JSON contain key? | `data ? 'key'` |
 | `@>` | Does JSON contain value? | `data @> '{"key":"value"}'` |
+
+On DuckDB a single-step access that is an operand of an operator is
+parenthesized, `age > 30 AND (data->>'key') = 'value'`, `'value' =
+(data->>'key')`: before DuckDB 2.0 `->>` binds more loosely than an operator
+to its left. It stays bare as the left operand of a comparison that is the
+whole condition or the whole of a parenthesized group, `data->>'key' =
+'value'`. A nested access is always parenthesized on DuckDB,
+`(data->'a'->>'b') = 'value'`.
 
 ## Type Conversions
 

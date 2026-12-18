@@ -23,8 +23,13 @@ func init() {
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
 
-// MySQL writes a nested JSON access as one path.
-var _ dialect.JSONPathAccessWriter = (*Dialect)(nil)
+// MySQL writes a nested JSON access as one path, its own regex match against
+// a pattern expression, and its own list concatenation.
+var (
+	_ dialect.JSONPathAccessWriter = (*Dialect)(nil)
+	_ dialect.RegexMatchExprWriter = (*Dialect)(nil)
+	_ dialect.ListConcatWriter     = (*Dialect)(nil)
+)
 
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.MySQL }
@@ -83,13 +88,54 @@ func (d *Dialect) WriteStringConcat(w *strings.Builder, writeLHS, writeRHS func(
 	return nil
 }
 
-// WriteRegexMatch writes a MySQL REGEXP match expression.
-func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, pattern string, _ bool) error {
+// WriteRegexMatch writes target REGEXP 'pattern', or
+// REGEXP_LIKE(target, 'pattern', 'i') when the match ignores case. REGEXP
+// follows the column's collation, which may compare case-sensitively; the
+// match type 'i' ignores case whatever the collation, as CEL's (?i) does.
+func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, pattern string, caseInsensitive bool) error {
+	if caseInsensitive {
+		w.WriteString("REGEXP_LIKE(")
+		if err := writeTarget(); err != nil {
+			return err
+		}
+		w.WriteString(", ")
+		d.WriteStringLiteral(w, pattern)
+		w.WriteString(", 'i')")
+		return nil
+	}
 	if err := writeTarget(); err != nil {
 		return err
 	}
 	w.WriteString(" REGEXP ")
 	d.WriteStringLiteral(w, pattern)
+	return nil
+}
+
+// WriteRegexMatchExpr writes target REGEXP pattern for a pattern that is not
+// a literal. It implements dialect.RegexMatchExprWriter; ~ is a syntax error
+// on MySQL.
+func (d *Dialect) WriteRegexMatchExpr(w *strings.Builder, writeTarget, writePattern func() error) error {
+	if err := writeTarget(); err != nil {
+		return err
+	}
+	w.WriteString(" REGEXP ")
+	return writePattern()
+}
+
+// WriteListConcat writes JSON_MERGE_PRESERVE(lhs, rhs). It implements
+// dialect.ListConcatWriter. A list is a JSON array on MySQL, and || is
+// logical OR there, not concatenation; JSON_MERGE_PRESERVE joins two JSON
+// arrays into one, keeping every element of both in order.
+func (d *Dialect) WriteListConcat(w *strings.Builder, writeLHS, writeRHS func() error) error {
+	w.WriteString("JSON_MERGE_PRESERVE(")
+	if err := writeLHS(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	if err := writeRHS(); err != nil {
+		return err
+	}
+	w.WriteString(")")
 	return nil
 }
 
@@ -491,25 +537,19 @@ func (d *Dialect) WriteContains(w *strings.Builder, writeHaystack, writeNeedle f
 	return nil
 }
 
-// WriteSplit writes MySQL string split using SUBSTRING_INDEX pattern.
-func (d *Dialect) WriteSplit(w *strings.Builder, writeStr, writeDelim func() error) error {
-	// MySQL doesn't have a direct STRING_TO_ARRAY equivalent.
-	// Use a JSON approach: convert to JSON array.
-	w.WriteString("JSON_ARRAY(")
-	if err := writeStr(); err != nil {
-		return err
-	}
-	w.WriteString(")")
-	// Note: A full MySQL split implementation would require a more complex approach.
-	// This is a simplified version.
-	_ = writeDelim
-	return nil
+// WriteSplit reports an unsupported-dialect-feature error. MySQL has no
+// function that splits a string into an array. JSON_ARRAY(str) ignores the
+// delimiter and is always one element, and building JSON text by replacing
+// the delimiter breaks when the delimiter occurs inside an escape that
+// JSON_QUOTE writes (n in the \n of a newline).
+func (d *Dialect) WriteSplit(_ *strings.Builder, _, _ func() error) error {
+	return fmt.Errorf("%w: string split", dialect.ErrUnsupportedFeature)
 }
 
-// WriteSplitWithLimit writes MySQL string split with limit.
-func (d *Dialect) WriteSplitWithLimit(w *strings.Builder, writeStr, writeDelim func() error, _ int64) error {
-	// Simplified: delegate to WriteSplit
-	return d.WriteSplit(w, writeStr, writeDelim)
+// WriteSplitWithLimit reports an unsupported-dialect-feature error, as
+// WriteSplit does.
+func (d *Dialect) WriteSplitWithLimit(_ *strings.Builder, _, _ func() error, _ int64) error {
+	return fmt.Errorf("%w: string split with limit", dialect.ErrUnsupportedFeature)
 }
 
 // WriteJoin writes MySQL array join using JSON_UNQUOTE/GROUP_CONCAT pattern.

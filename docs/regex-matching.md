@@ -119,6 +119,30 @@ description.matches(r"(?i)urgent|priority|important")
 description ~* 'urgent|priority|important'
 ```
 
+The flag is honoured on every dialect with regex support. MySQL writes
+`REGEXP_LIKE(description, 'urgent|priority|important', 'i')`, because `REGEXP`
+follows the column's collation, which may compare case-sensitively; DuckDB
+passes `'i'` to `regexp_matches`; BigQuery and Spark keep `(?i)` in the
+pattern, which RE2 and Java regular expressions read themselves.
+
+## Patterns From a Column
+
+A pattern that is not a literal, such as a column, is passed to the engine
+unchanged, with the operator or function each dialect uses for a literal
+pattern. It cannot be converted from RE2 or checked for ReDoS, so it must be
+valid, and mean the same, in the engine's own regex syntax.
+
+```go
+// CEL
+name.matches(pattern)
+
+// PostgreSQL: name ~ pattern
+// MySQL:      name REGEXP pattern
+// DuckDB:     regexp_matches(name, pattern)
+// BigQuery:   REGEXP_CONTAINS(name, pattern)
+// Spark:      name RLIKE pattern
+```
+
 ## Character Classes
 
 CEL uses RE2 character classes, which are automatically converted:

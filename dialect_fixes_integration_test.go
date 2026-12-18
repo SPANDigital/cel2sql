@@ -20,18 +20,19 @@ import (
 	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
 )
 
-// The rows the checks below select from, as (id, name, tags, doc, created_at).
-// tags is written as a JSON array; each engine's loader turns it into its own
-// list type.
+// The rows the checks below select from, as (id, name, tags, doc, lists,
+// pattern, created_at). tags is written as a JSON array; each engine's loader
+// turns it into its own list type. An empty pattern is NULL.
 var fixesRows = []struct {
 	id         int
 	name, tags string
-	doc        string
+	doc, lists string
+	pattern    string
 	createdAt  string
 }{
-	{1, "alice", `["a","b"]`, `{"brand":"Acme","specs":{"color":"red"}}`, "2024-01-01 00:20:00"},
-	{2, "bob", `["x","x!"]`, `{"brand":"Globex","specs":{"color":"blue"}}`, "2024-01-01 00:40:00"},
-	{3, "555-1234 ext", `[]`, `{}`, "2023-12-31 23:00:00"},
+	{1, "alice", `["a","b"]`, `{"brand":"Acme","specs":{"color":"red"}}`, `{"labels":["x","y"]}`, "li", "2024-01-01 00:20:00"},
+	{2, "bob", `["x","x!"]`, `{"brand":"Globex","specs":{"color":"blue"}}`, `{"labels":["xx","x y"]}`, "^x", "2024-01-01 00:40:00"},
+	{3, "555-1234 ext", `[]`, `{}`, `{}`, "", "2023-12-31 23:00:00"},
 }
 
 // fixesChecks maps a CEL condition to the ids it selects. Each was wrong on at
@@ -52,15 +53,13 @@ var fixesChecks = []struct {
 	{cel: `[name, "z"][0] == "bob"`, ids: []int64{2}},
 	{cel: `name.split(" ")[0] == "555-1234"`, ids: []int64{3}, skip: map[string]string{
 		"sqlite": "split() is not supported on SQLite",
-		"mysql":  "split() is not translated on MySQL (it becomes JSON_ARRAY(name)); a separate defect",
+		"mysql":  "split() is not supported on MySQL",
 	}},
 	// DuckDB before 2.0: ~ matched the whole string, and ~* did not exist.
 	{cel: `name.matches("li")`, ids: []int64{1}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
 	{cel: `name.matches("\\d{3}-\\d{4}")`, ids: []int64{3}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
-	{cel: `name.matches("(?i)ALICE")`, ids: []int64{1}, skip: map[string]string{
-		"sqlite": "no regex on SQLite",
-		"mysql":  "MySQL drops (?i) and matches by the column's collation; a separate defect",
-	}},
+	// MySQL: (?i) was dropped, and REGEXP followed the case-sensitive collation.
+	{cel: `name.matches("(?i)ALICE")`, ids: []int64{1}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
 	// DuckDB before 2.0: UNNEST(list) AS x bound x to a struct.
 	{cel: `tags.exists(t, t == "b")`, ids: []int64{1}},
 	{cel: `tags.all(t, t != "x")`, ids: []int64{1, 3}},
@@ -78,6 +77,33 @@ var fixesChecks = []struct {
 	{cel: `doc.specs.color == "red"`, ids: []int64{1}},
 	{cel: `"red" == doc.specs.color`, ids: []int64{1}},
 	{cel: `doc.brand == "Acme"`, ids: []int64{1}},
+	// DuckDB before 2.0: a JSON access with something to its left was
+	// misparsed ("Failed to cast value to numerical", "Malformed JSON").
+	{cel: `name != "x" && doc.brand == "Acme"`, ids: []int64{1}},
+	{cel: `doc.brand == "Acme" || doc.brand == "Globex"`, ids: []int64{1, 2}},
+	{cel: `"Acme" == doc.brand`, ids: []int64{1}},
+	{cel: `!(doc.brand == "Acme")`, ids: []int64{2}},
+	{cel: `name == "x" || doc["brand"] == "Globex"`, ids: []int64{2}},
+	{cel: `name != "x" && doc.brand.startsWith("Gl")`, ids: []int64{2}},
+	{cel: `doc.brand == "Acme" ? name == "alice" : name == "bob"`, ids: []int64{1, 2}},
+	// PostgreSQL, DuckDB: a list held in a JSON value was read as text.
+	{cel: `"x" in lists.labels`, ids: []int64{1}},
+	{cel: `name != "z" && "x y" in lists.labels`, ids: []int64{2}},
+	{cel: `size(lists.labels) == 2`, ids: []int64{1, 2}},
+	// MySQL: || is logical OR, not list concatenation.
+	{cel: `"z" in tags + ["z"]`, ids: []int64{1, 2, 3}, skip: map[string]string{
+		"sqlite": "SQLite has no function that joins two JSON arrays (not asserted by the conformance suite)",
+	}},
+	{cel: `"x!" in ["q"] + tags`, ids: []int64{2}, skip: map[string]string{
+		"sqlite": "SQLite has no function that joins two JSON arrays (not asserted by the conformance suite)",
+	}},
+	// A pattern held in a column was matched with ~ on every dialect: a
+	// syntax error on MySQL, and a whole-string match on DuckDB before 2.0.
+	{cel: `name.matches(pattern)`, ids: []int64{1}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
+	{cel: `!name.matches(pattern)`, ids: []int64{2}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
+	// PostgreSQL: ~ and || have the same precedence, so the pattern
+	// expression is parenthesized.
+	{cel: `name.matches(pattern + "ce")`, ids: []int64{1}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
 }
 
 func runFixesChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {
@@ -163,8 +189,12 @@ func loadFixesRows(ctx context.Context, t *testing.T, conn *sql.Conn, s fixesSch
 	}
 	exec(s.people)
 	for _, r := range fixesRows {
-		exec(fmt.Sprintf("INSERT INTO people (id, name, tags, doc, created_at) VALUES (%d, '%s', %s, '%s', '%s')",
-			r.id, r.name, s.list(r.tags), r.doc, r.createdAt))
+		pattern := "NULL"
+		if r.pattern != "" {
+			pattern = "'" + r.pattern + "'"
+		}
+		exec(fmt.Sprintf("INSERT INTO people (id, name, tags, doc, lists, pattern, created_at) VALUES (%d, '%s', %s, '%s', '%s', %s, '%s')",
+			r.id, r.name, s.list(r.tags), r.doc, r.lists, pattern, r.createdAt))
 	}
 	exec(s.product)
 	for _, stmt := range []string{
@@ -206,7 +236,7 @@ func TestDialectFixesOnPostgreSQL(t *testing.T) {
 			_, err = conn.ExecContext(ctx, "SET TIME ZONE 'UTC'")
 			require.NoError(t, err)
 			loadFixesRows(ctx, t, conn, fixesSchema{
-				people:  `CREATE TABLE people (id BIGINT PRIMARY KEY, name TEXT, tags TEXT[], doc JSONB, created_at TIMESTAMPTZ)`,
+				people:  `CREATE TABLE people (id BIGINT PRIMARY KEY, name TEXT, tags TEXT[], doc JSONB, lists JSONB, pattern TEXT, created_at TIMESTAMPTZ)`,
 				product: `CREATE TABLE product (id BIGINT PRIMARY KEY, name TEXT, metadata JSONB, tags JSONB)`,
 				list: func(jsonArray string) string {
 					return "ARRAY(SELECT jsonb_array_elements_text('" + jsonArray + "'))"
@@ -241,7 +271,7 @@ func TestDialectFixesOnMySQL(t *testing.T) {
 			require.NoError(t, err)
 			loadFixesRows(ctx, t, conn, fixesSchema{
 				people: `CREATE TABLE people (id BIGINT PRIMARY KEY, name VARCHAR(255) COLLATE utf8mb4_0900_as_cs, ` +
-					`tags JSON, doc JSON, created_at DATETIME(6))`,
+					`tags JSON, doc JSON, lists JSON, pattern VARCHAR(255) COLLATE utf8mb4_0900_as_cs, created_at DATETIME(6))`,
 				product: `CREATE TABLE product (id BIGINT PRIMARY KEY, name VARCHAR(255) COLLATE utf8mb4_0900_as_cs, metadata JSON, tags JSON)`,
 				list:    jsonListAsIs,
 			})
@@ -260,7 +290,7 @@ func TestDialectFixesOnSQLite(t *testing.T) {
 	ctx := context.Background()
 	conn := singleConn(ctx, t, "sqlite", ":memory:")
 	loadFixesRows(ctx, t, conn, fixesSchema{
-		people:  `CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, tags TEXT, doc TEXT, created_at TEXT)`,
+		people:  `CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, tags TEXT, doc TEXT, lists TEXT, pattern TEXT, created_at TEXT)`,
 		product: `CREATE TABLE product (id INTEGER PRIMARY KEY, name TEXT, metadata TEXT, tags TEXT)`,
 		list:    jsonListAsIs,
 	})

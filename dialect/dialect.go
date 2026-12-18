@@ -381,3 +381,53 @@ type JSONPathAccessWriter interface {
 	// membership test.
 	WriteJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, isFinal bool) error
 }
+
+// JSONAccessOperandParenthesizer is an optional interface for a dialect on
+// which a JSON field access must be written in parentheses when it is an
+// operand of an operator and something may stand to its left in the same
+// expression. DuckDB before 2.0 parses -> and ->> with lower precedence than
+// whatever stands to their left: age > 30 AND page->>'title' = 'test' is read
+// with age > 30 AND page as the left operand of ->>, and 'test' =
+// page->>'title' as ('test' = page)->>'title'. A dialect that does not
+// implement it gets the access bare.
+//
+// The converter asks only about an access that is the direct operand of an
+// operator: of a comparison, IN, LIKE, arithmetic or concatenation. It leaves
+// the access bare where nothing can precede it: as the left operand of a
+// comparison that is a whole condition (the whole WHERE condition, a CASE
+// WHEN condition, a comprehension's WHERE clause) or the whole of a
+// parenthesized group, such as the operand of NOT. An access that is a
+// function argument begins its own expression and is never asked about.
+type JSONAccessOperandParenthesizer interface {
+	// ParenthesizeJSONAccessOperand reports whether the access of path below
+	// a JSON value, as WriteJSONPathAccess or WriteJSONFieldAccess writes it,
+	// must be put in parentheses as such an operand. isFinal is as for
+	// WriteJSONPathAccess. A dialect returns false for an access that it
+	// already writes in parentheses.
+	ParenthesizeJSONAccessOperand(path []string, isFinal bool) bool
+}
+
+// RegexMatchExprWriter is an optional interface for a dialect whose match
+// against a pattern that is not a literal, such as a column, is not
+// "target ~ pattern". Such a pattern is passed to the engine unchanged: it
+// cannot be converted or checked the way WriteRegexMatch's literal is. A
+// dialect that does not implement it gets the PostgreSQL operator ~, so every
+// dialect whose regex match is not ~ implements it with the operator or
+// function that its WriteRegexMatch uses.
+type RegexMatchExprWriter interface {
+	// WriteRegexMatchExpr writes a match of the target against the pattern
+	// expression that writePattern writes.
+	// For MySQL: target REGEXP pattern. For DuckDB: regexp_matches(target, pattern).
+	WriteRegexMatchExpr(w *strings.Builder, writeTarget, writePattern func() error) error
+}
+
+// ListConcatWriter is an optional interface for a dialect on which two lists
+// are not joined with ||. On MySQL a list is a JSON array and || is logical
+// OR, so [1] + [2, 3] is JSON_MERGE_PRESERVE(JSON_ARRAY(1), JSON_ARRAY(2, 3)).
+// A dialect that does not implement it gets lhs || rhs.
+type ListConcatWriter interface {
+	// WriteListConcat writes the list that holds the elements of the list
+	// writeLHS writes followed by those of the list writeRHS writes. Each is
+	// written as a whole function argument, never in parentheses.
+	WriteListConcat(w *strings.Builder, writeLHS, writeRHS func() error) error
+}

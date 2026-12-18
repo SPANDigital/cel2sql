@@ -339,7 +339,7 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 		maxOutputLen: options.maxOutputLen,
 	}
 
-	if err := un.visitPredicate(checkedExpr.Expr); err != nil {
+	if err := un.visitCondition(checkedExpr.Expr); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
 		return "", err
 	}
@@ -424,7 +424,7 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 		placeholderStyle: options.placeholderStyle,
 	}
 
-	if err := un.visitPredicate(checkedExpr.Expr); err != nil {
+	if err := un.visitCondition(checkedExpr.Expr); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
 		return nil, err
 	}
@@ -504,6 +504,13 @@ type converter struct {
 	// values rather than rows or scalars, so field access on them extracts
 	// from the document instead of naming a composite field.
 	jsonIterVars map[string]bool
+	// nextIsWhole is set just before visiting an expression that is the
+	// whole of a condition or of a parenthesized group, so that nothing in
+	// the same SQL expression stands to its left or right. visit moves it to
+	// exprIsWhole, which the visit method of that expression reads before it
+	// visits anything else. See dialect.JSONAccessOperandParenthesizer.
+	nextIsWhole  bool
+	exprIsWhole  bool
 	parameterize bool  // Enable parameterized output
 	parameters   []any // Collected parameters for parameterized queries
 	paramCount   int   // Parameter counter for placeholders
@@ -542,6 +549,9 @@ func (con *converter) visit(expr *exprpb.Expr) error {
 	if con.str.Len() > con.maxOutputLen {
 		return fmt.Errorf("%w: %d bytes exceeds limit of %d", ErrMaxOutputLengthExceeded, con.str.Len(), con.maxOutputLen)
 	}
+
+	con.exprIsWhole = con.nextIsWhole
+	con.nextIsWhole = false
 
 	switch expr.ExprKind.(type) {
 	case *exprpb.Expr_CallExpr:
@@ -773,6 +783,8 @@ func (con *converter) visitCall(expr *exprpb.Expr) error {
 }
 
 func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
+	// Read before any operand is visited, which overwrites it.
+	whole := con.exprIsWhole
 	c := expr.GetCallExpr()
 	fun := c.GetFunction()
 	args := c.GetArgs()
@@ -793,6 +805,26 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		rhsParen = isSamePrecedence(fun, rhs)
 	}
 
+	// A JSON text access compared with a number is written in parentheses
+	// and cast below.
+	needsNumericCasting := con.isJSONTextExtraction(lhs) && isNumericComparison(fun) && isNumericType(rhsType)
+
+	// On a dialect that needs it (DuckDB before 2.0), a JSON access that is
+	// an operand is written in parentheses, unless nothing can stand to its
+	// left: it is the left operand of a comparison that is a whole condition
+	// or the whole of a parenthesized group. The element of IN is always
+	// parenthesized, since a dialect may write it after other text
+	// (EXISTS (... WHERE value = elem)); the list of IN is a function
+	// argument on every dialect, and is left alone.
+	// (isNumericComparison is true for every comparison operator.)
+	if !lhsParen && !needsNumericCasting && con.jsonAccessOperandNeedsParens(lhs) &&
+		(!whole || !isNumericComparison(fun)) {
+		lhsParen = true
+	}
+	if !rhsParen && fun != operators.In && con.jsonAccessOperandNeedsParens(rhs) {
+		rhsParen = true
+	}
+
 	// Handle string concatenation via dialect before writing LHS.
 	// This allows MySQL to use CONCAT() instead of ||.
 	if fun == operators.Add &&
@@ -802,6 +834,17 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 			func() error { return con.visitMaybeNested(lhs, lhsParen) },
 			func() error { return con.visitMaybeNested(rhs, rhsParen) },
 		)
+	}
+
+	// List concatenation, on a dialect that does not join lists with ||.
+	// The operands are function arguments, so they need no parentheses.
+	if fun == operators.Add && isListType(lhsType) && isListType(rhsType) {
+		if lw, ok := con.dialect.(dialect.ListConcatWriter); ok {
+			return lw.WriteListConcat(&con.str,
+				func() error { return con.visit(lhs) },
+				func() error { return con.visit(rhs) },
+			)
+		}
 	}
 
 	// Handle array membership (IN operator) via dialect before writing LHS.
@@ -821,6 +864,15 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 			return con.dialect.WriteJSONArrayMembership(&con.str, jsonFunc, writeElem,
 				func() error { return con.visitMaybeNested(rhs, rhsParen) })
 		}
+		// A list-typed field of a JSON value, such as doc.labels where doc
+		// is a map<string, list<string>> held in one JSON column: the list
+		// is a JSON array, so it is read as JSON (doc->'labels'), not as
+		// text, and its elements are expanded as for a JSON array column.
+		if isListType(rhsType) && con.isJSONFieldAccess(rhs) {
+			return con.dialect.WriteNestedJSONArrayMembership(&con.str,
+				func() error { return con.visitMaybeNested(lhs, lhsParen) },
+				func() error { return con.visitNestedJSONForArray(rhs) })
+		}
 		// Non-JSON list membership.
 		if isListType(rhsType) {
 			return con.dialect.WriteArrayMembership(&con.str,
@@ -830,10 +882,8 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		}
 	}
 
-	// Check if we need numeric casting for JSON text extraction
-	needsNumericCasting := false
-	if con.isJSONTextExtraction(lhs) && isNumericComparison(fun) && isNumericType(rhsType) {
-		needsNumericCasting = true
+	// Numeric casting for JSON text extraction
+	if needsNumericCasting {
 		con.str.WriteString("(")
 	}
 
@@ -904,7 +954,7 @@ func (con *converter) visitCallConditional(expr *exprpb.Expr) error {
 	c := expr.GetCallExpr()
 	args := c.GetArgs()
 	con.str.WriteString("CASE WHEN ")
-	if err := con.visitPredicate(args[0]); err != nil {
+	if err := con.visitCondition(args[0]); err != nil {
 		return err
 	}
 	con.str.WriteString(" THEN ")
@@ -959,6 +1009,10 @@ func (con *converter) callContains(target *exprpb.Expr, args []*exprpb.Expr) err
 }
 
 func (con *converter) callStartsWith(target *exprpb.Expr, args []*exprpb.Expr) error {
+	// Read before anything is visited: whether this LIKE comparison is a
+	// whole condition. visitCallFunc visits nothing before calling here.
+	whole := con.exprIsWhole
+
 	// CEL startsWith function: string.startsWith(prefix)
 	// Convert to PostgreSQL: string LIKE 'prefix%'
 	// or for more robust handling: LEFT(string, LENGTH(prefix)) = prefix
@@ -967,8 +1021,10 @@ func (con *converter) callStartsWith(target *exprpb.Expr, args []*exprpb.Expr) e
 		return fmt.Errorf("%w: startsWith function requires both string and prefix arguments", ErrInvalidArguments)
 	}
 
-	// Visit the string expression
-	nested := isBinaryOrTernaryOperator(target)
+	// Visit the string expression. A JSON access is the left operand of
+	// LIKE, so it is parenthesized as for a comparison
+	// (dialect.JSONAccessOperandParenthesizer).
+	nested := isBinaryOrTernaryOperator(target) || (!whole && con.jsonAccessOperandNeedsParens(target))
 	if err := con.visitMaybeNested(target, nested); err != nil {
 		return err
 	}
@@ -1016,6 +1072,10 @@ func (con *converter) writeLikeEscapeReplacements() {
 }
 
 func (con *converter) callEndsWith(target *exprpb.Expr, args []*exprpb.Expr) error {
+	// Read before anything is visited: whether this LIKE comparison is a
+	// whole condition. visitCallFunc visits nothing before calling here.
+	whole := con.exprIsWhole
+
 	// CEL endsWith function: string.endsWith(suffix)
 	// Convert to SQL: string LIKE '%suffix'
 
@@ -1023,8 +1083,10 @@ func (con *converter) callEndsWith(target *exprpb.Expr, args []*exprpb.Expr) err
 		return fmt.Errorf("%w: endsWith function requires both string and suffix arguments", ErrInvalidArguments)
 	}
 
-	// Visit the string expression
-	nested := isBinaryOrTernaryOperator(target)
+	// Visit the string expression. A JSON access is the left operand of
+	// LIKE, so it is parenthesized as for a comparison
+	// (dialect.JSONAccessOperandParenthesizer).
+	nested := isBinaryOrTernaryOperator(target) || (!whole && con.jsonAccessOperandNeedsParens(target))
 	if err := con.visitMaybeNested(target, nested); err != nil {
 		return err
 	}
@@ -1171,13 +1233,23 @@ func (con *converter) callMatches(target *exprpb.Expr, args []*exprpb.Expr) erro
 			return con.visit(stringExpr)
 		}, convertedPattern, caseInsensitive)
 	}
-	// For non-literal patterns, we can't convert at compile time
-	// Visit the string, then write regex operator, then visit the pattern
-	if err := con.visit(stringExpr); err != nil {
+	// A pattern that is not a literal, such as a column, cannot be converted
+	// or checked: it is passed to the engine unchanged, with the operator or
+	// function the dialect uses for a literal pattern.
+	writeTarget := func() error {
+		return con.visitMaybeNested(stringExpr, isBinaryOrTernaryOperator(stringExpr))
+	}
+	writePattern := func() error {
+		return con.visitMaybeNested(patternExpr, isBinaryOrTernaryOperator(patternExpr))
+	}
+	if mw, ok := con.dialect.(dialect.RegexMatchExprWriter); ok {
+		return mw.WriteRegexMatchExpr(&con.str, writeTarget, writePattern)
+	}
+	if err := writeTarget(); err != nil {
 		return err
 	}
 	con.str.WriteString(" ~ ")
-	return con.visit(patternExpr)
+	return writePattern()
 }
 
 // callLowerASCII handles CEL lowerAscii() string function
@@ -2042,6 +2114,13 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 						return con.visit(argExpr)
 					})
 				}
+				// A list held in a JSON value (doc.labels for a
+				// map<string, list<string>>) is a JSON array, read as JSON.
+				if con.isJSONFieldAccess(argExpr) {
+					return con.dialect.WriteJSONArrayLength(&con.str, func() error {
+						return con.visitNestedJSONForArray(argExpr)
+					})
+				}
 				// For native arrays, use dialect-specific array length
 				dimension := con.getArrayDimension(argExpr)
 				return con.dialect.WriteArrayLength(&con.str, dimension, func() error {
@@ -2252,7 +2331,7 @@ func (con *converter) visitAllComprehension(expr *exprpb.Expr, info *Comprehensi
 
 		if info.Predicate != nil {
 			con.str.WriteString(" WHERE NOT (")
-			if err := con.visitPredicate(info.Predicate); err != nil {
+			if err := con.visitCondition(info.Predicate); err != nil {
 				return wrapConversionError(err, "visiting predicate in ALL comprehension")
 			}
 			con.str.WriteString(")")
@@ -2285,7 +2364,7 @@ func (con *converter) visitExistsComprehension(expr *exprpb.Expr, info *Comprehe
 
 		if info.Predicate != nil {
 			con.str.WriteString(" WHERE ")
-			if err := con.visitPredicate(info.Predicate); err != nil {
+			if err := con.visitCondition(info.Predicate); err != nil {
 				return wrapConversionError(err, "visiting predicate in EXISTS comprehension")
 			}
 		}
@@ -2320,7 +2399,7 @@ func (con *converter) visitExistsOneComprehension(expr *exprpb.Expr, info *Compr
 
 	if info.Predicate != nil {
 		con.str.WriteString(" WHERE ")
-		if err := con.visitPredicate(info.Predicate); err != nil {
+		if err := con.visitCondition(info.Predicate); err != nil {
 			return wrapConversionError(err, "visiting predicate in EXISTS_ONE comprehension")
 		}
 	}
@@ -2365,7 +2444,7 @@ func (con *converter) visitMapComprehension(expr *exprpb.Expr, info *Comprehensi
 
 	if info.Filter != nil {
 		con.str.WriteString(" WHERE ")
-		if err := con.visitPredicate(info.Filter); err != nil {
+		if err := con.visitCondition(info.Filter); err != nil {
 			return wrapConversionError(err, "visiting filter in MAP comprehension")
 		}
 	}
@@ -2408,7 +2487,7 @@ func (con *converter) visitFilterComprehension(expr *exprpb.Expr, info *Comprehe
 
 	if info.Predicate != nil {
 		con.str.WriteString(" WHERE ")
-		if err := con.visitPredicate(info.Predicate); err != nil {
+		if err := con.visitCondition(info.Predicate); err != nil {
 			return wrapConversionError(err, "visiting predicate in FILTER comprehension")
 		}
 	}
@@ -2442,7 +2521,7 @@ func (con *converter) visitTransformListComprehension(expr *exprpb.Expr, info *C
 
 	if info.Filter != nil {
 		con.str.WriteString(" WHERE ")
-		if err := con.visitPredicate(info.Filter); err != nil {
+		if err := con.visitCondition(info.Filter); err != nil {
 			return wrapConversionError(err, "visiting filter in TRANSFORM_LIST comprehension")
 		}
 	}
@@ -2921,6 +3000,15 @@ func (con *converter) fieldYieldsJSONElements(tableName, fieldName string) bool 
 	return field.IsJSON || isJSONSQLType(field.Type)
 }
 
+// visitCondition visits a predicate that is a whole condition: the whole
+// WHERE condition, a CASE WHEN condition or a comprehension's WHERE clause,
+// or the whole of a parenthesized group. Nothing in the same SQL expression
+// stands to its left or right.
+func (con *converter) visitCondition(expr *exprpb.Expr) error {
+	con.nextIsWhole = true
+	return con.visitPredicate(expr)
+}
+
 // visitPredicate visits an expression that is used as a boolean predicate:
 // the whole condition, an operand of AND/OR/NOT, a CASE WHEN condition or a
 // comprehension's predicate. A bare boolean column is handed to the dialect,
@@ -2945,14 +3033,13 @@ func (con *converter) visitOperand(fun string, expr *exprpb.Expr, nested bool) e
 	}
 	if nested {
 		con.str.WriteString("(")
-	}
-	if err := con.visitPredicate(expr); err != nil {
-		return err
-	}
-	if nested {
+		if err := con.visitCondition(expr); err != nil {
+			return err
+		}
 		con.str.WriteString(")")
+		return nil
 	}
-	return nil
+	return con.visitPredicate(expr)
 }
 
 // isBooleanField reports whether expr is a boolean-typed column reference: an
@@ -2973,6 +3060,7 @@ func (con *converter) isBooleanField(expr *exprpb.Expr) bool {
 func (con *converter) visitMaybeNested(expr *exprpb.Expr, nested bool) error {
 	if nested {
 		con.str.WriteString("(")
+		con.nextIsWhole = true
 	}
 	err := con.visit(expr)
 	if err != nil {

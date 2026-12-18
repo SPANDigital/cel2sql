@@ -30,7 +30,7 @@ When implementing a new dialect, scan each row to find which existing dialect's 
 | Method | PostgreSQL | DuckDB | MySQL | SQLite | BigQuery | Spark | OpenSearch |
 |---|---|---|---|---|---|---|---|
 | `WriteStringConcat` | `lhs \|\| rhs` | `lhs \|\| rhs` | `CONCAT(lhs, rhs)` | `lhs \|\| rhs` | `lhs \|\| rhs` | `concat(lhs, rhs)` | `CONCAT(lhs, rhs)` |
-| `WriteRegexMatch` | `t ~ 'p'` / `~* 'p'` | `regexp_matches(t, 'p')` / `regexp_matches(t, 'p', 'i')` | `t REGEXP 'p'` | unsupported | `REGEXP_CONTAINS(t, 'p')` | `t RLIKE 'p'` | `(t REGEXP 'p') = 1` |
+| `WriteRegexMatch` | `t ~ 'p'` / `~* 'p'` | `regexp_matches(t, 'p')` / `regexp_matches(t, 'p', 'i')` | `t REGEXP 'p'` / `REGEXP_LIKE(t, 'p', 'i')` | unsupported | `REGEXP_CONTAINS(t, 'p')`, `(?i)` kept in `p` | `t RLIKE 'p'`, `(?i)` kept in `p` | `(t REGEXP 'p') = 1` |
 | `WriteLikeEscape` | `ESCAPE E'\\\\'` | `ESCAPE '\\\\'` | `ESCAPE '\\\\'` | `ESCAPE '\\'` | (no-op; default backslash) | `ESCAPE '\\\\'` | (no-op; no ESCAPE in grammar) |
 | `WriteArrayMembership` | `e = ANY(a)` | `e = ANY(a)` | `JSON_OVERLAPS(JSON_ARRAY(e), a)` | `e IN (SELECT value FROM json_each(a))` | `e IN UNNEST(a)` | `array_contains(a, e)` | `e IN (v1, v2, …)` — literal lists only, else unsupported |
 
@@ -84,7 +84,7 @@ DOW convention: CEL wants `Sunday=0..Saturday=6`. PostgreSQL, DuckDB and SQLite 
 | Method | PostgreSQL | DuckDB | MySQL | SQLite | BigQuery | Spark |
 |---|---|---|---|---|---|---|
 | `WriteContains` | `POSITION(n IN h) > 0` | `CONTAINS(h, n)` | `LOCATE(n, h) > 0` | `INSTR(h, n) > 0` | `STRPOS(h, n) > 0` | `LOCATE(n, h) > 0` |
-| `WriteSplit` | `STRING_TO_ARRAY(s, d)` | `STRING_SPLIT(s, d)` | varies (JSON arrays) | varies | `SPLIT(s, d)` | `split(s, d)` |
+| `WriteSplit` | `STRING_TO_ARRAY(s, d)` | `STRING_SPLIT(s, d)` | unsupported | unsupported | `SPLIT(s, d)` | `split(s, d)` |
 | `WriteJoin` | `ARRAY_TO_STRING(a, d, '')` | `ARRAY_TO_STRING(a, d)` | varies | varies | `ARRAY_TO_STRING(a, d)` | `array_join(a, d)` |
 
 ## Comprehensions
@@ -124,3 +124,6 @@ A dialect implements these only when its SQL differs from what the converter wri
 | `ListIndexOperandParenthesizer` | PostgreSQL | a subscripted list that is not a variable or field is parenthesized: `(ARRAY[1, 2])[1]` |
 | `UnnestAliasWriter` | DuckDB | the alias after a comprehension's `UNNEST`: `AS _t(x)` (before DuckDB 2.0 `AS x` binds a struct) |
 | `JSONPathAccessWriter` | MySQL, DuckDB | nested JSON access in one call: `b->>'$.a.f'` (MySQL); `(b->'a'->>'f')` (DuckDB) |
+| `JSONAccessOperandParenthesizer` | DuckDB | a JSON access that is an operand is parenthesized, `age > 30 AND (b->>'f') = 'x'`, `'x' = (b->>'f')`, unless it is the left operand of a comparison that is a whole condition or parenthesized group (before DuckDB 2.0, `->>` binds more loosely than an operator to its left) |
+| `RegexMatchExprWriter` | MySQL, DuckDB, BigQuery, Spark, OpenSearch | `matches()` with a pattern that is not a literal: `t REGEXP p`, `regexp_matches(t, p)`, `REGEXP_CONTAINS(t, p)`, `t RLIKE p`, `(t REGEXP p) = 1`; without it, `t ~ p` |
+| `ListConcatWriter` | MySQL | `list + list`: `JSON_MERGE_PRESERVE(a, b)` (`\|\|` is logical OR on MySQL); without it, `a \|\| b` |
