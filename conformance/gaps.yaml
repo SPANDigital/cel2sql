@@ -34,4 +34,3 @@
     Observed ARRAY_LENGTH(SPLIT('a,b,c', ',')) = 3, expected the COALESCE
     form (not executed); the literal is never NULL, so the same rows:
     text-only.
-

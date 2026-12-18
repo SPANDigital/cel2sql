@@ -2761,20 +2761,45 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 	return nil
 }
 
-// formatDoubleLiteral writes a CEL double as an SQL numeric literal that every
-// dialect reads as a fraction, not as an integer: the shortest form that reads
-// back as the same double, with ".0" added to a whole number (2.0, -1.0, never
-// 2 or -1). Written as an integer, 7.0 / 4.0 would be integer division on
-// PostgreSQL and SQLite, and 100000.0 * 100000.0 would overflow a 32-bit
-// integer on PostgreSQL and DuckDB. A value of large or small magnitude keeps
-// the exponent form 'g' gives it (1e+06, 1e-05), which is a fraction already.
-// A CEL double literal is never NaN or infinite.
+// formatDoubleLiteral writes a CEL double as an SQL numeric literal, the same
+// text on every dialect, as the conformance suite's SPEC.md ("Double
+// literals") fixes it:
+//
+//   - the digits are the shortest that read back as the same double;
+//   - zero, and a magnitude of at least 1e-4 and less than 1e15, is written
+//     with a point and at least one digit after it (2.0, -0.0, 0.0001,
+//     1000000.0, 999999999999999.0);
+//   - any other value is written with an exponent: a lower-case "e", no "+"
+//     and no leading zeros (1e15, -1.5e16, 9.999e-5, 5e-324).
+//
+// Never a bare integer: written as one, 7.0 / 4.0 would be integer division
+// on PostgreSQL and SQLite, and 100000.0 * 100000.0 would overflow a 32-bit
+// integer on PostgreSQL and DuckDB. The exponent from 1e15 up and below 1e-4
+// makes the literal a DOUBLE where a literal with a point is a DECIMAL (MySQL,
+// DuckDB, Spark), so products of such literals neither overflow nor lose
+// digits there.
+//
+// CEL has no literal for NaN or an infinity, so the parser never produces
+// one; a hand-built or optimised AST that carries one gets strconv's NaN,
+// +Inf or -Inf, as before, which no dialect reads as a number.
 func formatDoubleLiteral(v float64) string {
-	s := strconv.FormatFloat(v, 'g', -1, 64)
-	if strings.ContainsAny(s, ".eEnN") {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return strconv.FormatFloat(v, 'g', -1, 64)
+	}
+	if a := math.Abs(v); a == 0 || (a >= 1e-4 && a < 1e15) {
+		s := strconv.FormatFloat(v, 'f', -1, 64)
+		if !strings.Contains(s, ".") {
+			s += ".0"
+		}
 		return s
 	}
-	return s + ".0"
+	// 'e' gives d[.ddd]e±XX; drop the "+" and the exponent's leading zeros.
+	mantissa, exp, _ := strings.Cut(strconv.FormatFloat(v, 'e', -1, 64), "e")
+	sign := ""
+	if exp[0] == '-' {
+		sign = "-"
+	}
+	return mantissa + "e" + sign + strings.TrimLeft(exp[1:], "0")
 }
 
 // writeBytesConstant writes a bytes constant: a bound parameter in

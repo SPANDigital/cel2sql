@@ -1322,3 +1322,27 @@
   rows:
     dataset: product
     ids: [1, 5]
+
+- id: json/json_number_times_large_double
+  note: |-
+    A JSON number times a double literal of at least 1e15, which is written in exponent form (SPEC.md, "Double literals"); the JSON number is in the form of SPEC.md, "JSON numbers", in parentheses as an operand of *. delta is 3 on row 2 and 5 on row 4, which give more than 2e16; -3 on row 1 and -1 on row 5 do not, and row 3 has no delta, so CEL fails there. With a point, 10000000000000000.0 is DECIMAL(18,1) on DuckDB, but times the DOUBLE JSON number the product is a DOUBLE and selects the same rows: the form matters where two literals meet (operators/double_literal_product_large).
+  cel: product.metadata.delta * 10000000000000000.0 > 20000000000000000.0
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      ((product.metadata->>'delta')::numeric) * 1e16 > 2e16
+    mysql: |-
+      ((product.metadata->>'$.delta') + 0) * 1e16 > 2e16
+    sqlite: |-
+      ((json_extract(product.metadata, '$.delta')) + 0) * 1e16 > 2e16
+    duckdb: |-
+      ((product.metadata->>'delta')::DOUBLE) * 1e16 > 2e16
+    bigquery: |-
+      (CAST(JSON_VALUE(product.metadata, '$.delta') AS FLOAT64)) * 1e16 > 2e16
+    spark: |-
+      ((get_json_object(product.metadata, '$.delta')) + 0) * 1e16 > 2e16
+    opensearch: ((product.metadata.delta)) * 1e16 > 2e16
+  rows:
+    dataset: product
+    ids: [2, 4]
