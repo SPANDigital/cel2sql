@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"cel.dev/cel-go/common/operators"
 
@@ -225,9 +226,11 @@ func (con *converter) isJSONArrayField(expr *exprpb.Expr) bool {
 
 // isJSONBField determines if the expression refers to a JSONB field (vs JSON field)
 func (con *converter) isJSONBField(expr *exprpb.Expr) bool {
-	// A variable declared through WithJSONVariables is itself a JSONB column.
+	// A variable declared through WithJSONVariables is itself a JSONB column;
+	// an iteration variable over the elements of a json column is json.
 	if identExpr := expr.GetIdentExpr(); identExpr != nil {
-		return con.isJSONVariable(identExpr.GetName())
+		name := identExpr.GetName()
+		return con.isJSONVariable(name) && !con.plainJSONIterVars[name]
 	}
 
 	// Check if this is a field selection on a JSONB field
@@ -515,7 +518,11 @@ func (con *converter) jsonValueIsJSONB(expr *exprpb.Expr) bool {
 	for sel := expr.GetSelectExpr(); sel != nil; sel = expr.GetSelectExpr() {
 		operand := sel.GetOperand()
 		if ident := operand.GetIdentExpr(); ident != nil {
-			return con.isJSONVariable(ident.GetName()) || con.isFieldJSONB(ident.GetName(), sel.GetField())
+			name := ident.GetName()
+			if con.isJSONVariable(name) {
+				return !con.plainJSONIterVars[name]
+			}
+			return con.isFieldJSONB(name, sel.GetField())
 		}
 		expr = operand
 	}
@@ -530,4 +537,66 @@ func (con *converter) jsonListElementsAreText(expr *exprpb.Expr) bool {
 		return true
 	}
 	return false
+}
+
+// jsonRootIsPlainJSON reports whether the JSON value below which expr reads,
+// or which expr is, is known to be PostgreSQL json rather than jsonb: a
+// column whose schema says json and not jsonb, or an iteration variable over
+// the elements of one. jsonb_extract_path, jsonb_array_length,
+// jsonb_array_elements_text and the ? operator do not exist on json. Without
+// that knowledge the value is taken to be jsonb, as variables declared through
+// WithJSONVariables are.
+func (con *converter) jsonRootIsPlainJSON(expr *exprpb.Expr) bool {
+	for {
+		if ident := expr.GetIdentExpr(); ident != nil {
+			return con.plainJSONIterVars[ident.GetName()]
+		}
+		sel := expr.GetSelectExpr()
+		if sel == nil {
+			return false
+		}
+		operand := sel.GetOperand()
+		if ident := operand.GetIdentExpr(); ident != nil {
+			name := ident.GetName()
+			if con.isJSONVariable(name) {
+				return con.plainJSONIterVars[name]
+			}
+			return con.isFieldPlainJSON(name, sel.GetField())
+		}
+		expr = operand
+	}
+}
+
+// isFieldPlainJSON reports whether the schema declares tableName.fieldName a
+// json column, or an array of json, and nothing about it says jsonb.
+func (con *converter) isFieldPlainJSON(tableName, fieldName string) bool {
+	tableSchema, ok := con.schemas[tableName]
+	if !ok {
+		return false
+	}
+	field, ok := tableSchema.FindField(fieldName)
+	if !ok || field.IsJSONB || strings.EqualFold(field.Type, "jsonb") || strings.EqualFold(field.ElementType, "jsonb") {
+		return false
+	}
+	return field.IsJSON || isJSONSQLType(field.Type) || isJSONSQLType(field.ElementType)
+}
+
+// writeJSONArrayLength writes the length of the JSON array that writeExpr
+// writes and that expr is, through dialect.JSONTypeWriter where the dialect
+// has it.
+func (con *converter) writeJSONArrayLength(expr *exprpb.Expr, writeExpr func() error) error {
+	if tw, ok := con.dialect.(dialect.JSONTypeWriter); ok {
+		return tw.WriteJSONArrayLengthTyped(&con.str, !con.jsonRootIsPlainJSON(expr), writeExpr)
+	}
+	return con.dialect.WriteJSONArrayLength(&con.str, writeExpr)
+}
+
+// writeNestedJSONArrayMembership writes the test that the element writeElem
+// writes is in the JSON array that writeArray writes and that array is,
+// through dialect.JSONTypeWriter where the dialect has it.
+func (con *converter) writeNestedJSONArrayMembership(array *exprpb.Expr, writeElem, writeArray func() error) error {
+	if tw, ok := con.dialect.(dialect.JSONTypeWriter); ok {
+		return tw.WriteNestedJSONArrayMembershipTyped(&con.str, !con.jsonRootIsPlainJSON(array), writeElem, writeArray)
+	}
+	return con.dialect.WriteNestedJSONArrayMembership(&con.str, writeElem, writeArray)
 }

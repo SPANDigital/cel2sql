@@ -39,6 +39,21 @@ PostgreSQL has two JSON types:
 
 **Recommendation**: Use `jsonb` unless you need to preserve exact JSON formatting.
 
+The `?` operator and the `jsonb_*` functions exist only for `jsonb`, and the
+`json_*` functions only for `json`, so cel2sql writes different SQL for each.
+A column is `json` when its schema field is JSON and nothing about it says
+`jsonb` (`IsJSONB`, or `jsonb` as its type or element type); the schemas that
+`pg.NewTypeProviderWithConnection` loads set this from the database.
+
+| CEL | `jsonb` column `b` | `json` column `j` |
+|-----|--------------------|-------------------|
+| `has(t.b.a)` | `t.b ? 'a'` | `t.j->'a' IS NOT NULL` |
+| `has(t.b.a.b)` | `jsonb_extract_path(t.b, 'a', 'b') IS NOT NULL` | `t.j->'a'->'b' IS NOT NULL` |
+| `size(t.tags)` (a JSON array column) | `COALESCE(jsonb_array_length(t.tags), 0)` | `COALESCE(json_array_length(t.tags), 0)` |
+| `"x" in t.tags` | `jsonb_array_elements_text(...)` | `json_array_elements_text(...)` |
+
+A key whose value is JSON null counts as present in every form.
+
 ## Field Access
 
 ### Simple Field Access
@@ -86,7 +101,7 @@ has(usr.preferences.theme)
 
 // Check nested field existence
 has(usr.profile.settings.notifications)
-// SQL: usr.profile->'settings' ? 'notifications'
+// SQL: jsonb_extract_path(usr.profile, 'settings', 'notifications') IS NOT NULL
 
 // Combine existence check with value comparison
 has(usr.preferences.theme) && usr.preferences.theme == "dark"

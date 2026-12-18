@@ -526,3 +526,28 @@ type ListSubquerySourceWriter interface {
 	// (SELECT elem AS value FROM <from>).
 	WriteListSubquerySource(w *strings.Builder, writeElement, writeFrom func() error) error
 }
+
+// JSONTypeWriter is an optional interface for a dialect with two JSON types
+// whose functions do not take each other's values, as PostgreSQL's json and
+// jsonb: jsonb_extract_path, jsonb_array_length and jsonb_array_elements_text
+// take only jsonb ("function jsonb_extract_path(json, ...) does not exist"),
+// and the json_ functions only json. WriteJSONExtractPath,
+// WriteJSONArrayLength and WriteNestedJSONArrayMembership cannot be told which
+// type the value is, so on such a dialect they write the jsonb form. Where the
+// dialect implements this interface, the converter calls it in their place
+// and says whether the JSON value is jsonb.
+type JSONTypeWriter interface {
+	// WriteJSONExtractPathTyped writes the test that the path of
+	// pathSegments is present in the JSON value writeRoot writes, as
+	// WriteJSONExtractPath does. A key whose value is JSON null is present.
+	WriteJSONExtractPathTyped(w *strings.Builder, isJSONB bool, pathSegments []string, writeRoot func() error) error
+
+	// WriteJSONArrayLengthTyped writes the length of the JSON array
+	// writeExpr writes, as WriteJSONArrayLength does.
+	WriteJSONArrayLengthTyped(w *strings.Builder, isJSONB bool, writeExpr func() error) error
+
+	// WriteNestedJSONArrayMembershipTyped writes the test that the element
+	// writeElem writes is in the JSON array writeArray writes, as
+	// WriteNestedJSONArrayMembership does.
+	WriteNestedJSONArrayMembershipTyped(w *strings.Builder, isJSONB bool, writeElem func() error, writeArray func() error) error
+}

@@ -798,7 +798,7 @@ usr.preferences->>'user''name' = 'test'
 **Escaping applied in:**
 - `visitSelect()` - JSON path operators (->>)
 - `visitHasFunction()` - JSON existence operators (?)
-- `visitNestedJSONHas()` - jsonb_extract_path()
+- `visitNestedJSONHas()` - jsonb_extract_path() (on a json column, col->'a'->'b' IS NOT NULL)
 - `buildJSONPath*()` - All JSON path construction
 
 #### ReDoS Protection
