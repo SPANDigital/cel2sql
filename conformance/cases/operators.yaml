@@ -121,10 +121,13 @@
     ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
 
 - id: operators/list_concat_in
+  note: |-
+    MySQL was added in v0.4.0. The case came from the Go library's catalogue, which had no MySQL form, so its absence was a gap in the suite, not a statement. On MySQL || is logical OR, not concatenation: JSON_ARRAY(1) || JSON_ARRAY(2, 3) is an integer, which JSON_OVERLAPS rejects ("Invalid data type for JSON data in argument 2", 8.0 and 8.4). JSON_MERGE_PRESERVE joins two JSON arrays into one.
   cel: 1 in [1] + [2, 3]
   env: default
   sql:
     postgresql: 1 = ANY(ARRAY[1] || ARRAY[2, 3])
+    mysql: JSON_OVERLAPS(JSON_ARRAY(1), JSON_MERGE_PRESERVE(JSON_ARRAY(1), JSON_ARRAY(2, 3)))
     duckdb: 1 = ANY([1] || [2, 3])
     bigquery: 1 IN UNNEST([1] || [2, 3])
     spark: array_contains(array(1) || array(2, 3), 1)
@@ -133,3 +136,43 @@
   rows:
     dataset: people
     ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+
+- id: operators/list_concat_literals_membership
+  note: |-
+    Each list holds one of the two ages, so a translation that drops either list selects one row, not two. On MySQL || is logical OR (see operators/list_concat_in), and on SQLite json_array(17) || json_array(45) is the text [17][45], which json_each rejects ("malformed JSON"); SQLite has no function that joins two JSON arrays, so its form is not asserted.
+  cel: age in [17] + [45]
+  env: default
+  sql:
+    postgresql: age = ANY(ARRAY[17] || ARRAY[45])
+    mysql: JSON_OVERLAPS(JSON_ARRAY(age), JSON_MERGE_PRESERVE(JSON_ARRAY(17), JSON_ARRAY(45)))
+    duckdb: age = ANY([17] || [45])
+    bigquery: age IN UNNEST([17] || [45])
+    spark: array_contains(array(17) || array(45), age)
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: operators/list_concat_columns_in
+  note: |-
+    unique is never in tags and is in string_list on rows 3 and 16, so the second list must be kept. On PostgreSQL tags + string_list is an error ("operator does not exist: text[] + text[]"); lists are joined with ||, and on MySQL, where lists are JSON columns, with JSON_MERGE_PRESERVE. BigQuery documents ARRAY<T> || ARRAY<T> (GoogleSQL operators, concatenation operator), and Spark || on arrays (Spark SQL built-in functions, "|| for arrays is available since 2.4.0"). SQLite is not asserted: see operators/list_concat_literals_membership.
+  cel: |-
+    "unique" in tags + string_list
+  env: default
+  sql:
+    postgresql: |-
+      'unique' = ANY(tags || string_list)
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY('unique'), JSON_MERGE_PRESERVE(tags, string_list))
+    duckdb: |-
+      'unique' = ANY(tags || string_list)
+    bigquery: |-
+      'unique' IN UNNEST(tags || string_list)
+    spark: |-
+      array_contains(tags || string_list, 'unique')
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [3, 16]

@@ -25,6 +25,8 @@ default:
     scores: list<int>
     page: map<string,string>
     string_int_map: map<string,int>
+    pattern: string
+    doc: map<string,list<string>>
   # Conversions CEL does not define, which cel2sql translates to a SQL CAST.
   functions:
     - bool(int) -> bool
