@@ -10,7 +10,3 @@ import (
 func TestOpenSearchSharedCases(t *testing.T) {
 	testutil.RunAllConvertTests(t, dialect.OpenSearch, testutil.OpenSearchEnvFactory())
 }
-
-func TestOpenSearchParameterizedSharedCases(t *testing.T) {
-	testutil.RunAllParameterizedTests(t, dialect.OpenSearch, testutil.OpenSearchEnvFactory())
-}

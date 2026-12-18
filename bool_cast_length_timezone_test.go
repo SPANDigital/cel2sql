@@ -79,11 +79,6 @@ func runByDialect(t *testing.T, cases map[string]wantByDialect) {
 // every other source keeps the dialect's 64-bit integer type.
 func TestIntFromBool(t *testing.T) {
 	runByDialect(t, map[string]wantByDialect{
-		`int(adult) == 1`: {
-			postgres: "CAST(adult AS INTEGER) = 1", mysql: "CAST(adult AS SIGNED) = 1", sqlite: "CAST(adult AS INTEGER) = 1",
-			duckdb: "CAST(adult AS BIGINT) = 1", bigquery: "CAST(adult AS INT64) = 1", spark: "CAST(adult AS BIGINT) = 1",
-			opensearch: "CAST(adult AS LONG) = 1",
-		},
 		`int(age > 18) + age > 5`: {
 			postgres: "CAST(age > 18 AS INTEGER) + age > 5", mysql: "CAST(age > 18 AS SIGNED) + age > 5",
 			sqlite: "CAST(age > 18 AS INTEGER) + age > 5", duckdb: "CAST(age > 18 AS BIGINT) + age > 5",
@@ -148,10 +143,6 @@ func TestStringFromBool(t *testing.T) {
 // which has no LENGTH for a BLOB.
 func TestStringAndBytesLength(t *testing.T) {
 	runByDialect(t, map[string]wantByDialect{
-		`size(name) == 3`: {
-			postgres: "LENGTH(name) = 3", mysql: "CHAR_LENGTH(name) = 3", sqlite: "LENGTH(name) = 3", duckdb: "LENGTH(name) = 3",
-			bigquery: "LENGTH(name) = 3", spark: "LENGTH(name) = 3", opensearch: "LENGTH(name) = 3",
-		},
 		`name.size() == 3`: {
 			postgres: "LENGTH(name) = 3", mysql: "CHAR_LENGTH(name) = 3", sqlite: "LENGTH(name) = 3", duckdb: "LENGTH(name) = 3",
 			bigquery: "LENGTH(name) = 3", spark: "LENGTH(name) = 3", opensearch: "LENGTH(name) = 3",
@@ -194,11 +185,6 @@ func TestStringAndBytesLength(t *testing.T) {
 // comparison with a bytes column, the literal stays untyped.
 func TestBytesLiteralLength(t *testing.T) {
 	cases := map[string]wantByDialect{
-		// b"\xc3\xab" is ë in UTF-8: two bytes.
-		`size(b"\xc3\xab") == 2`: {
-			postgres: `LENGTH('\xc3ab'::bytea) = 2`, mysql: `LENGTH(X'c3ab') = 2`, sqlite: `LENGTH(X'c3ab') = 2`,
-			duckdb: `octet_length('\xC3\xAB'::BLOB) = 2`, bigquery: `LENGTH(b"\303\253") = 2`, spark: `LENGTH(X'C3AB') = 2`,
-		},
 		// UTF-8 text: zoë is three characters in four bytes.
 		`size(b"zoë") == 4`: {
 			postgres: `LENGTH('\x7a6fc3ab'::bytea) = 4`, mysql: `LENGTH(X'7a6fc3ab') = 4`, sqlite: `LENGTH(X'7a6fc3ab') = 4`,
@@ -239,9 +225,11 @@ func TestBytesLiteralLength(t *testing.T) {
 	_, err := convertIn(t, env, opensearch.New(), `size(b"ab") == 2`)
 	require.Error(t, err)
 
-	// With parameters a bytes literal is a bound []byte. PostgreSQL types a
-	// parameter by the statement, and resolves LENGTH($1) to LENGTH(text), so
-	// the placeholder is cast there; the other drivers bind a binary value.
+	// The inline forms of size(b"\xc3\xab") == 2 are conformance case
+	// strings/size_bytes_literal. With parameters a bytes literal is a bound
+	// []byte. PostgreSQL types a parameter by the statement, and resolves
+	// LENGTH($1) to LENGTH(text), so the placeholder is cast there; the other
+	// drivers bind a binary value.
 	ast, issues := env.Compile(`size(b"\xc3\xab") == 2`)
 	require.NoError(t, issues.Err())
 	for d, want := range map[dialect.Dialect]string{
@@ -268,12 +256,12 @@ func TestBytesLiteralLength(t *testing.T) {
 
 // Spark's EXTRACT(SECOND ...) keeps the fraction of a second, so getSeconds()
 // is second(...), with the zone inside it. It is one term, so arithmetic does
-// not parenthesize it, and with parameters the zone is bound first.
+// not parenthesize it. The plain comparisons, inline and with parameters, are
+// conformance cases timestamps/timestamp_getSeconds_fraction and
+// timestamps/timestamp_getSeconds_withTimezone_comparison.
 func TestSparkGetSeconds(t *testing.T) {
 	env := peopleEnv(t)
 	for expr, want := range map[string]string{
-		`created_at.getSeconds() == 7`:                           "second(created_at) = 7",
-		`created_at.getSeconds("Asia/Tokyo") == 7`:               "second(created_at AT TIME ZONE 'Asia/Tokyo') = 7",
 		`created_at.getSeconds() * 2 == 14`:                      "second(created_at) * 2 = 14",
 		`60 - created_at.getSeconds("UTC") == 53`:                "60 - second(created_at AT TIME ZONE 'UTC') = 53",
 		`created_at.getSeconds() + created_at.getMinutes() == 1`: "second(created_at) + EXTRACT(MINUTE FROM created_at) = 1",
@@ -282,17 +270,11 @@ func TestSparkGetSeconds(t *testing.T) {
 		require.NoError(t, err, expr)
 		assert.Equal(t, want, got, expr)
 	}
-
-	ast, issues := env.Compile(`created_at.getSeconds("Asia/Tokyo") == 7`)
-	require.NoError(t, issues.Err())
-	res, err := cel2sql.ConvertParameterized(ast, cel2sql.WithDialect(spark.New()))
-	require.NoError(t, err)
-	assert.Equal(t, "second(created_at AT TIME ZONE ?) = ?", res.SQL)
-	assert.Equal(t, []any{"Asia/Tokyo", int64(7)}, res.Parameters)
 }
 
 // timezoneAccessors is every timestamp accessor that takes a time zone, with
-// the SQL MySQL writes for created_at.<accessor>("Asia/Tokyo").
+// the SQL MySQL writes for created_at.<accessor>("Asia/Tokyo"). getHours is
+// conformance case timestamps/timestamp_getHours_withTimezone.
 var timezoneAccessors = []struct {
 	accessor string
 	mysql    string
@@ -303,7 +285,6 @@ var timezoneAccessors = []struct {
 	{"getDayOfMonth", "EXTRACT(DAY FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1"},
 	{"getDayOfWeek", "DAYOFWEEK(CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1"},
 	{"getDayOfYear", "DAYOFYEAR(CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) - 1"},
-	{"getHours", "EXTRACT(HOUR FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))"},
 	{"getMinutes", "EXTRACT(MINUTE FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))"},
 	{"getSeconds", "EXTRACT(SECOND FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo'))"},
 	{"getMilliseconds", "EXTRACT(MICROSECOND FROM CONVERT_TZ(created_at, '+00:00', 'Asia/Tokyo')) DIV 1000"},

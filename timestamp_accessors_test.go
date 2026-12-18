@@ -140,25 +140,6 @@ func TestTimestampAccessorsWithZoneFollowCEL(t *testing.T) {
 	}
 }
 
-// The zone is bound before the value the accessor is compared with.
-func TestTimestampAccessorZoneParameterOrder(t *testing.T) {
-	env := peopleEnv(t)
-	ast, issues := env.Compile(`created_at.getDayOfWeek("Asia/Tokyo") == 1`)
-	require.NoError(t, issues.Err())
-	for d, want := range map[dialect.Dialect]string{
-		postgres.New(): "EXTRACT(DOW FROM created_at AT TIME ZONE $1) = $2",
-		mysql.New():    "DAYOFWEEK(CONVERT_TZ(created_at, '+00:00', ?)) - 1 = ?",
-		duckdb.New():   "EXTRACT(DOW FROM created_at AT TIME ZONE $1) = $2",
-		bigquery.New(): "(EXTRACT(DAYOFWEEK FROM created_at AT TIME ZONE @p1) - 1) = @p2",
-		spark.New():    "(dayofweek(created_at AT TIME ZONE ?) - 1) = ?",
-	} {
-		res, err := cel2sql.ConvertParameterized(ast, cel2sql.WithDialect(d))
-		require.NoError(t, err)
-		assert.Equal(t, want, res.SQL)
-		assert.Equal(t, []any{"Asia/Tokyo", int64(1)}, res.Parameters)
-	}
-}
-
 // An accessor is not always one SQL term: getMonth() ends in "- 1", and
 // getMilliseconds() in "% 1000" on some dialects. As an operand of arithmetic
 // it is put in parentheses unless it is a single term already.
@@ -175,12 +156,6 @@ func TestTimestampAccessorInArithmetic(t *testing.T) {
 			sqlite: "10 - (CAST(strftime('%d', created_at) AS INTEGER) - 1) = 3", duckdb: "10 - (EXTRACT(DAY FROM created_at) - 1) = 3",
 			bigquery: "10 - (EXTRACT(DAY FROM created_at) - 1) = 3", spark: "10 - (EXTRACT(DAY FROM created_at) - 1) = 3",
 			opensearch: "10 - (EXTRACT(DAY FROM created_at) - 1) = 3",
-		},
-		`-created_at.getMonth() == -2`: {
-			postgres: "-(EXTRACT(MONTH FROM created_at) - 1) = -2", mysql: "-(EXTRACT(MONTH FROM created_at) - 1) = -2",
-			sqlite: "-(CAST(strftime('%m', created_at) AS INTEGER) - 1) = -2", duckdb: "-(EXTRACT(MONTH FROM created_at) - 1) = -2",
-			bigquery: "-(EXTRACT(MONTH FROM created_at) - 1) = -2", spark: "-(EXTRACT(MONTH FROM created_at) - 1) = -2",
-			opensearch: "-(EXTRACT(MONTH FROM created_at) - 1) = -2",
 		},
 		`created_at.getDayOfWeek() + 1 == 6`: {
 			postgres: "EXTRACT(DOW FROM created_at) + 1 = 6", mysql: "(DAYOFWEEK(created_at) - 1) + 1 = 6",

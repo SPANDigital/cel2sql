@@ -105,14 +105,11 @@ func <Name>EnvFactory() func(envSetup string) (*EnvResult, error) {
 func Test<Name>SharedCases(t *testing.T) {
     testutil.RunAllConvertTests(t, dialect.<Name>, testutil.<Name>EnvFactory())
 }
-func Test<Name>ParameterizedSharedCases(t *testing.T) {
-    testutil.RunAllParameterizedTests(t, dialect.<Name>, testutil.<Name>EnvFactory())
-}
 ```
 
 ### 9. Shared test cases
 
-`testcases/*.go` — for **every** test case across `basic_tests.go`, `operator_tests.go`, `string_tests.go`, `regex_tests.go`, `cast_tests.go`, `array_tests.go`, `timestamp_tests.go`, `comprehension_tests.go`, `json_tests.go`, `parameterized_tests.go`: add a `dialect.<Name>` entry to `WantSQL` (and `WantParams` for parameterized cases). Where the dialect cannot express a case, add `SkipDialect[dialect.<Name>] = "<reason>"`.
+The shared CEL-to-SQL cases are owned by the conformance suite (`conformance/`, a pinned copy of cel2sql-conformance run by `conformance/conformance_test.go`); the new dialect's expected SQL for them is added there, upstream. `testcases/basic_tests.go` keeps only the cases the suite does not cover: add a `dialect.<Name>` entry to each `WantSQL`, or `SkipDialect[dialect.<Name>] = "<reason>"` where the dialect cannot express the case.
 
 Use the `gen_expected_sql.go.tmpl` template to generate actual outputs in bulk.
 

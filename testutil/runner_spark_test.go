@@ -10,7 +10,3 @@ import (
 func TestSparkSharedCases(t *testing.T) {
 	testutil.RunAllConvertTests(t, dialect.Spark, testutil.SparkEnvFactory())
 }
-
-func TestSparkParameterizedSharedCases(t *testing.T) {
-	testutil.RunAllParameterizedTests(t, dialect.Spark, testutil.SparkEnvFactory())
-}

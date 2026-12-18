@@ -10,7 +10,3 @@ import (
 func TestSQLiteSharedCases(t *testing.T) {
 	testutil.RunAllConvertTests(t, dialect.SQLite, testutil.SQLiteEnvFactory())
 }
-
-func TestSQLiteParameterizedSharedCases(t *testing.T) {
-	testutil.RunAllParameterizedTests(t, dialect.SQLite, testutil.SQLiteEnvFactory())
-}

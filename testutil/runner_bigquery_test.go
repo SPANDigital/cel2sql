@@ -10,7 +10,3 @@ import (
 func TestBigQuerySharedCases(t *testing.T) {
 	testutil.RunAllConvertTests(t, dialect.BigQuery, testutil.BigQueryEnvFactory())
 }
-
-func TestBigQueryParameterizedSharedCases(t *testing.T) {
-	testutil.RunAllParameterizedTests(t, dialect.BigQuery, testutil.BigQueryEnvFactory())
-}

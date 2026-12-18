@@ -34,20 +34,6 @@ func TestConvertParameterized(t *testing.T) {
 	}{
 		// String parameters
 		{
-			name:           "simple string equality",
-			celExpr:        `name == "John"`,
-			wantSQL:        "name = $1",
-			wantParamCount: 1,
-			wantParams:     []any{"John"},
-		},
-		{
-			name:           "multiple string parameters",
-			celExpr:        `name == "John" && name != "Jane"`,
-			wantSQL:        "name = $1 AND name != $2",
-			wantParamCount: 2,
-			wantParams:     []any{"John", "Jane"},
-		},
-		{
 			name:           "string with escaped quotes",
 			celExpr:        `name == "O'Brien"`,
 			wantSQL:        "name = $1",
@@ -95,13 +81,6 @@ func TestConvertParameterized(t *testing.T) {
 		},
 
 		// Boolean and NULL constants (kept inline)
-		{
-			name:           "boolean TRUE constant",
-			celExpr:        `active == true`,
-			wantSQL:        "active IS TRUE",
-			wantParamCount: 0,
-			wantParams:     nil,
-		},
 		{
 			name:           "boolean FALSE constant",
 			celExpr:        `active == false`,

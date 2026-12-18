@@ -85,66 +85,6 @@ func TestConvert(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name:    "startsWith",
-			args:    args{source: `name.startsWith("a")`},
-			want:    "name LIKE 'a%' ESCAPE E'\\\\'",
-			wantErr: false,
-		},
-		{
-			name:    "endsWith",
-			args:    args{source: `name.endsWith("z")`},
-			want:    "name LIKE '%z' ESCAPE E'\\\\'",
-			wantErr: false,
-		},
-		{
-			name:    "matches",
-			args:    args{source: `name.matches("a+")`},
-			want:    "name ~ 'a+'",
-			wantErr: false,
-		},
-		{
-			name:    "matches_function_style",
-			args:    args{source: `matches(name, "^[0-9]+$")`},
-			want:    "name ~ '^[0-9]+$'",
-			wantErr: false,
-		},
-		{
-			name:    "matches_with_word_boundary",
-			args:    args{source: `name.matches("\\btest\\b")`},
-			want:    "name ~ '\\ytest\\y'",
-			wantErr: false,
-		},
-		{
-			name:    "matches_with_digit_class",
-			args:    args{source: `name.matches("\\d{3}-\\d{4}")`},
-			want:    "name ~ '[[:digit:]]{3}-[[:digit:]]{4}'",
-			wantErr: false,
-		},
-		{
-			name:    "matches_with_word_class",
-			args:    args{source: `name.matches("\\w+@\\w+\\.\\w+")`},
-			want:    "name ~ '[[:alnum:]_]+@[[:alnum:]_]+\\.[[:alnum:]_]+'",
-			wantErr: false,
-		},
-		{
-			name:    "matches_complex_pattern",
-			args:    args{source: `name.matches(".*pattern.*")`},
-			want:    "name ~ '.*pattern.*'",
-			wantErr: false,
-		},
-		{
-			name:    "contains",
-			args:    args{source: `name.contains("abc")`},
-			want:    "POSITION('abc' IN name) > 0",
-			wantErr: false,
-		},
-		{
-			name:    "&&",
-			args:    args{source: `name.startsWith("a") && name.endsWith("z")`},
-			want:    "name LIKE 'a%' ESCAPE E'\\\\' AND name LIKE '%z' ESCAPE E'\\\\'",
-			wantErr: false,
-		},
-		{
 			name:    "||",
 			args:    args{source: `name.startsWith("a") || name.endsWith("z")`},
 			want:    "name LIKE 'a%' ESCAPE E'\\\\' OR name LIKE '%z' ESCAPE E'\\\\'",
@@ -155,84 +95,6 @@ func TestConvert(t *testing.T) {
 			args:    args{source: `age >= 10 && (name.startsWith("a") || name.endsWith("z"))`},
 			want:    "age >= 10 AND (name LIKE 'a%' ESCAPE E'\\\\' OR name LIKE '%z' ESCAPE E'\\\\')",
 			wantErr: false,
-		},
-		{
-			name:    "IF",
-			args:    args{source: `name == "a" ? "a" : "b"`},
-			want:    "CASE WHEN name = 'a' THEN 'a' ELSE 'b' END",
-			wantErr: false,
-		},
-		{
-			name:    "==",
-			args:    args{source: `name == "a"`},
-			want:    "name = 'a'",
-			wantErr: false,
-		},
-		{
-			name:    "!=",
-			args:    args{source: `age != 20`},
-			want:    "age != 20",
-			wantErr: false,
-		},
-		{
-			name:    "IS NULL",
-			args:    args{source: `null_var == null`},
-			want:    "null_var IS NULL",
-			wantErr: false,
-		},
-		{
-			name:    "IS NOT TRUE",
-			args:    args{source: `adult != true`},
-			want:    "adult IS NOT TRUE",
-			wantErr: false,
-		},
-		{
-			name:    "<",
-			args:    args{source: `age < 20`},
-			want:    "age < 20",
-			wantErr: false,
-		},
-		{
-			name:    ">=",
-			args:    args{source: `height >= 1.6180339887`},
-			want:    "height >= 1.6180339887",
-			wantErr: false,
-		},
-		{
-			name:    "NOT",
-			args:    args{source: `!adult`},
-			want:    "NOT adult",
-			wantErr: false,
-		},
-		{
-			name:    "-",
-			args:    args{source: `-1`},
-			want:    "-1",
-			wantErr: false,
-		},
-		{
-			name:    "list",
-			args:    args{source: `[1, 2, 3][0] == 1`},
-			want:    "(ARRAY[1, 2, 3])[1] = 1", // PostgreSQL arrays are 1-indexed; a literal is parenthesized to be subscripted
-			wantErr: false,
-		},
-		{
-			name:    "list_var",
-			args:    args{source: `string_list[0] == "a"`},
-			want:    "string_list[1] = 'a'", // PostgreSQL arrays are 1-indexed
-			wantErr: false,
-		},
-		{
-			name:    "array_index_overflow",
-			args:    args{source: `string_list[9223372036854775807]`}, // math.MaxInt64
-			want:    "",
-			wantErr: true,
-		},
-		{
-			name:    "array_index_negative",
-			args:    args{source: `string_list[-1]`},
-			want:    "",
-			wantErr: true,
 		},
 		{
 			name:    "map",
@@ -259,30 +121,6 @@ func TestConvert(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "add",
-			args:    args{source: `1 + 2 == 3`},
-			want:    "1 + 2 = 3",
-			wantErr: false,
-		},
-		{
-			name:    "concatString",
-			args:    args{source: `"a" + "b" == "ab"`},
-			want:    "'a' || 'b' = 'ab'",
-			wantErr: false,
-		},
-		{
-			name:    "concatList",
-			args:    args{source: `1 in [1] + [2, 3]`},
-			want:    "1 = ANY(ARRAY[1] || ARRAY[2, 3])", // PostgreSQL array concatenation and membership
-			wantErr: false,
-		},
-		{
-			name:    "modulo",
-			args:    args{source: `5 % 3 == 2`},
-			want:    "MOD(5, 3) = 2",
-			wantErr: false,
-		},
-		{
 			name:    "date",
 			args:    args{source: `birthday > date(2000, 1, 1) + 1`},
 			want:    "birthday > DATE(2000, 1, 1) + 1",
@@ -304,30 +142,6 @@ func TestConvert(t *testing.T) {
 			name:    "timestamp",
 			args:    args{source: `created_at - duration("60m") <= timestamp(datetime("2021-09-01 18:00:00"), "Asia/Tokyo")`},
 			want:    "created_at - INTERVAL '1 HOUR' <= DATETIME('2021-09-01 18:00:00') AT TIME ZONE 'Asia/Tokyo'",
-			wantErr: false,
-		},
-		{
-			name:    "duration_second",
-			args:    args{source: `duration("10s")`},
-			want:    "INTERVAL '10 SECOND'",
-			wantErr: false,
-		},
-		{
-			name:    "duration_minute",
-			args:    args{source: `duration("1h1m")`},
-			want:    "INTERVAL '61 MINUTE'",
-			wantErr: false,
-		},
-		{
-			name:    "duration_hour",
-			args:    args{source: `duration("60m")`},
-			want:    "INTERVAL '1 HOUR'",
-			wantErr: false,
-		},
-		{
-			name:    "interval",
-			args:    args{source: `interval(1, MONTH)`},
-			want:    "INTERVAL '1 MONTH'",
 			wantErr: false,
 		},
 		{
@@ -379,30 +193,6 @@ func TestConvert(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:    "timestamp_getSeconds",
-			args:    args{source: `created_at.getSeconds()`},
-			want:    "FLOOR(EXTRACT(SECOND FROM created_at))",
-			wantErr: false,
-		},
-		{
-			name:    "\"timestamp_getHours_withTimezone",
-			args:    args{source: `created_at.getHours("Asia/Tokyo")`},
-			want:    "EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')",
-			wantErr: false,
-		},
-		{
-			name:    "date_getFullYear",
-			args:    args{source: `birthday.getFullYear()`},
-			want:    "EXTRACT(YEAR FROM birthday)",
-			wantErr: false,
-		},
-		{
-			name:    "datetime_getMonth",
-			args:    args{source: `scheduled_at.getMonth()`},
-			want:    "EXTRACT(MONTH FROM scheduled_at) - 1",
-			wantErr: false,
-		},
-		{
 			name:    "datetime_getDayOfMonth",
 			args:    args{source: `scheduled_at.getDayOfMonth()`},
 			want:    "EXTRACT(DAY FROM scheduled_at) - 1",
@@ -445,63 +235,9 @@ func TestConvert(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:    "cast_bool",
-			args:    args{source: `bool(0) == false`},
-			want:    "CAST(0 AS BOOLEAN) IS FALSE",
-			wantErr: false,
-		},
-		{
-			name:    "cast_bytes",
-			args:    args{source: `bytes("test")`},
-			want:    "CAST('test' AS BYTEA)",
-			wantErr: false,
-		},
-		{
-			name:    "cast_int",
-			args:    args{source: `int(true) == 1`},
-			want:    "CAST(TRUE AS INTEGER) = 1",
-			wantErr: false,
-		},
-		{
-			name:    "cast_string",
-			args:    args{source: `string(true) == "true"`},
-			want:    "CAST(TRUE AS TEXT) = 'true'",
-			wantErr: false,
-		},
-		{
-			name:    "cast_string_from_timestamp",
-			args:    args{source: `string(created_at)`},
-			want:    "CAST(created_at AS TEXT)",
-			wantErr: false,
-		},
-		{
-			name:    "cast_int_epoch",
-			args:    args{source: `int(created_at)`},
-			want:    "EXTRACT(EPOCH FROM created_at)::bigint",
-			wantErr: false,
-		},
-		{
-			name:    "size_string",
-			args:    args{source: `size("test")`},
-			want:    "LENGTH('test')",
-			wantErr: false,
-		},
-		{
 			name:    "size_bytes",
 			args:    args{source: `size(bytes("test"))`},
 			want:    "LENGTH(CAST('test' AS BYTEA))",
-			wantErr: false,
-		},
-		{
-			name:    "size_list",
-			args:    args{source: `size(string_list)`},
-			want:    "COALESCE(ARRAY_LENGTH(string_list, 1), 0)",
-			wantErr: false,
-		},
-		{
-			name:    "size_list_comparison",
-			args:    args{source: `size(string_list) > 0`},
-			want:    "COALESCE(ARRAY_LENGTH(string_list, 1), 0) > 0",
 			wantErr: false,
 		},
 	}
