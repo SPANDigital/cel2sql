@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797598548836,
+  "lastUpdate": 1797601483736,
   "repoUrl": "https://github.com/SPANDigital/cel2sql",
   "entries": {
     "Benchmark": [
@@ -493200,6 +493200,1734 @@ window.BENCHMARK_DATA = {
             "value": 2,
             "unit": "allocs/op",
             "extra": "198618 times\n4 procs"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "richard.wooding@spandigital.com",
+            "name": "Richard Wooding",
+            "username": "richardwooding"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "82b8805583982194bdcc833bce0d7161f569ce5f",
+          "message": "chore: prepare CHANGELOG for v4.6.0 release (#245)\n\nCo-authored-by: Richard Wooding <rwooding@apple.com>\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-18T15:41:09+02:00",
+          "tree_id": "4d09bcbc6fc870f1bd69880e98bb16a2c5f0967b",
+          "url": "https://github.com/SPANDigital/cel2sql/commit/82b8805583982194bdcc833bce0d7161f569ce5f"
+        },
+        "date": 1797601474938,
+        "tool": "go",
+        "benches": [
+          {
+            "name": "BenchmarkByteArrayConversion (github.com/spandigital/cel2sql/v4)",
+            "value": 8351,
+            "unit": "ns/op\t   14979 B/op\t      31 allocs/op",
+            "extra": "140578 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkByteArrayConversion (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 8351,
+            "unit": "ns/op",
+            "extra": "140578 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkByteArrayConversion (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 14979,
+            "unit": "B/op",
+            "extra": "140578 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkByteArrayConversion (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 31,
+            "unit": "allocs/op",
+            "extra": "140578 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/equality (github.com/spandigital/cel2sql/v4)",
+            "value": 2456,
+            "unit": "ns/op\t    1864 B/op\t      26 allocs/op",
+            "extra": "467604 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/equality (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 2456,
+            "unit": "ns/op",
+            "extra": "467604 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/equality (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 1864,
+            "unit": "B/op",
+            "extra": "467604 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/equality (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 26,
+            "unit": "allocs/op",
+            "extra": "467604 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/greater_than (github.com/spandigital/cel2sql/v4)",
+            "value": 2774,
+            "unit": "ns/op\t    1864 B/op\t      26 allocs/op",
+            "extra": "465789 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/greater_than (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 2774,
+            "unit": "ns/op",
+            "extra": "465789 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/greater_than (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 1864,
+            "unit": "B/op",
+            "extra": "465789 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/greater_than (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 26,
+            "unit": "allocs/op",
+            "extra": "465789 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/string_equality (github.com/spandigital/cel2sql/v4)",
+            "value": 2942,
+            "unit": "ns/op\t    1904 B/op\t      28 allocs/op",
+            "extra": "388741 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/string_equality (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 2942,
+            "unit": "ns/op",
+            "extra": "388741 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/string_equality (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 1904,
+            "unit": "B/op",
+            "extra": "388741 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/string_equality (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 28,
+            "unit": "allocs/op",
+            "extra": "388741 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/boolean_check (github.com/spandigital/cel2sql/v4)",
+            "value": 1731,
+            "unit": "ns/op\t    1464 B/op\t      18 allocs/op",
+            "extra": "684390 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/boolean_check (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 1731,
+            "unit": "ns/op",
+            "extra": "684390 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/boolean_check (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 1464,
+            "unit": "B/op",
+            "extra": "684390 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertSimple/boolean_check (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 18,
+            "unit": "allocs/op",
+            "extra": "684390 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/logical_and (github.com/spandigital/cel2sql/v4)",
+            "value": 3642,
+            "unit": "ns/op\t    2448 B/op\t      38 allocs/op",
+            "extra": "322346 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/logical_and (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3642,
+            "unit": "ns/op",
+            "extra": "322346 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/logical_and (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2448,
+            "unit": "B/op",
+            "extra": "322346 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/logical_and (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 38,
+            "unit": "allocs/op",
+            "extra": "322346 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/logical_or (github.com/spandigital/cel2sql/v4)",
+            "value": 5344,
+            "unit": "ns/op\t    2848 B/op\t      46 allocs/op",
+            "extra": "267974 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/logical_or (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 5344,
+            "unit": "ns/op",
+            "extra": "267974 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/logical_or (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2848,
+            "unit": "B/op",
+            "extra": "267974 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/logical_or (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 46,
+            "unit": "allocs/op",
+            "extra": "267974 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_add (github.com/spandigital/cel2sql/v4)",
+            "value": 4082,
+            "unit": "ns/op\t    2304 B/op\t      36 allocs/op",
+            "extra": "286543 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_add (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 4082,
+            "unit": "ns/op",
+            "extra": "286543 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_add (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2304,
+            "unit": "B/op",
+            "extra": "286543 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_add (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 36,
+            "unit": "allocs/op",
+            "extra": "286543 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_sub (github.com/spandigital/cel2sql/v4)",
+            "value": 4121,
+            "unit": "ns/op\t    2304 B/op\t      36 allocs/op",
+            "extra": "279700 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_sub (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 4121,
+            "unit": "ns/op",
+            "extra": "279700 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_sub (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2304,
+            "unit": "B/op",
+            "extra": "279700 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_sub (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 36,
+            "unit": "allocs/op",
+            "extra": "279700 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_mul (github.com/spandigital/cel2sql/v4)",
+            "value": 3997,
+            "unit": "ns/op\t    2368 B/op\t      42 allocs/op",
+            "extra": "255432 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_mul (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3997,
+            "unit": "ns/op",
+            "extra": "255432 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_mul (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2368,
+            "unit": "B/op",
+            "extra": "255432 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_mul (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 42,
+            "unit": "allocs/op",
+            "extra": "255432 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_div (github.com/spandigital/cel2sql/v4)",
+            "value": 3769,
+            "unit": "ns/op\t    2368 B/op\t      42 allocs/op",
+            "extra": "317230 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_div (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3769,
+            "unit": "ns/op",
+            "extra": "317230 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_div (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2368,
+            "unit": "B/op",
+            "extra": "317230 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/arithmetic_div (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 42,
+            "unit": "allocs/op",
+            "extra": "317230 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/modulo (github.com/spandigital/cel2sql/v4)",
+            "value": 3187,
+            "unit": "ns/op\t    2304 B/op\t      36 allocs/op",
+            "extra": "359892 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/modulo (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3187,
+            "unit": "ns/op",
+            "extra": "359892 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/modulo (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2304,
+            "unit": "B/op",
+            "extra": "359892 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/modulo (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 36,
+            "unit": "allocs/op",
+            "extra": "359892 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/string_concat (github.com/spandigital/cel2sql/v4)",
+            "value": 3712,
+            "unit": "ns/op\t    2576 B/op\t      42 allocs/op",
+            "extra": "319275 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/string_concat (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3712,
+            "unit": "ns/op",
+            "extra": "319275 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/string_concat (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2576,
+            "unit": "B/op",
+            "extra": "319275 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/string_concat (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 42,
+            "unit": "allocs/op",
+            "extra": "319275 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/complex_expression (github.com/spandigital/cel2sql/v4)",
+            "value": 8690,
+            "unit": "ns/op\t    5105 B/op\t      87 allocs/op",
+            "extra": "134700 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/complex_expression (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 8690,
+            "unit": "ns/op",
+            "extra": "134700 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/complex_expression (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 5105,
+            "unit": "B/op",
+            "extra": "134700 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertOperators/complex_expression (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 87,
+            "unit": "allocs/op",
+            "extra": "134700 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/all_simple (github.com/spandigital/cel2sql/v4)",
+            "value": 7311,
+            "unit": "ns/op\t    5497 B/op\t      80 allocs/op",
+            "extra": "160785 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/all_simple (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 7311,
+            "unit": "ns/op",
+            "extra": "160785 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/all_simple (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 5497,
+            "unit": "B/op",
+            "extra": "160785 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/all_simple (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 80,
+            "unit": "allocs/op",
+            "extra": "160785 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/all_complex (github.com/spandigital/cel2sql/v4)",
+            "value": 9929,
+            "unit": "ns/op\t    7322 B/op\t     102 allocs/op",
+            "extra": "118176 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/all_complex (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 9929,
+            "unit": "ns/op",
+            "extra": "118176 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/all_complex (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 7322,
+            "unit": "B/op",
+            "extra": "118176 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/all_complex (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 102,
+            "unit": "allocs/op",
+            "extra": "118176 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_simple (github.com/spandigital/cel2sql/v4)",
+            "value": 7947,
+            "unit": "ns/op\t    6042 B/op\t      89 allocs/op",
+            "extra": "149436 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_simple (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 7947,
+            "unit": "ns/op",
+            "extra": "149436 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_simple (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 6042,
+            "unit": "B/op",
+            "extra": "149436 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_simple (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 89,
+            "unit": "allocs/op",
+            "extra": "149436 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_complex (github.com/spandigital/cel2sql/v4)",
+            "value": 10196,
+            "unit": "ns/op\t    7770 B/op\t     111 allocs/op",
+            "extra": "116042 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_complex (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 10196,
+            "unit": "ns/op",
+            "extra": "116042 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_complex (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 7770,
+            "unit": "B/op",
+            "extra": "116042 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_complex (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 111,
+            "unit": "allocs/op",
+            "extra": "116042 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_one (github.com/spandigital/cel2sql/v4)",
+            "value": 9339,
+            "unit": "ns/op\t    7050 B/op\t     100 allocs/op",
+            "extra": "128790 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_one (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 9339,
+            "unit": "ns/op",
+            "extra": "128790 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_one (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 7050,
+            "unit": "B/op",
+            "extra": "128790 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/exists_one (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 100,
+            "unit": "allocs/op",
+            "extra": "128790 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/filter (github.com/spandigital/cel2sql/v4)",
+            "value": 9600,
+            "unit": "ns/op\t    7218 B/op\t     117 allocs/op",
+            "extra": "117049 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/filter (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 9600,
+            "unit": "ns/op",
+            "extra": "117049 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/filter (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 7218,
+            "unit": "B/op",
+            "extra": "117049 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/filter (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 117,
+            "unit": "allocs/op",
+            "extra": "117049 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/map (github.com/spandigital/cel2sql/v4)",
+            "value": 8012,
+            "unit": "ns/op\t    6041 B/op\t      96 allocs/op",
+            "extra": "149613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/map (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 8012,
+            "unit": "ns/op",
+            "extra": "149613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/map (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 6041,
+            "unit": "B/op",
+            "extra": "149613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertComprehensions/map (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 96,
+            "unit": "allocs/op",
+            "extra": "149613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/simple_access (github.com/spandigital/cel2sql/v4)",
+            "value": 3986,
+            "unit": "ns/op\t    2296 B/op\t      36 allocs/op",
+            "extra": "301746 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/simple_access (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3986,
+            "unit": "ns/op",
+            "extra": "301746 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/simple_access (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2296,
+            "unit": "B/op",
+            "extra": "301746 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/simple_access (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 36,
+            "unit": "allocs/op",
+            "extra": "301746 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/nested_access (github.com/spandigital/cel2sql/v4)",
+            "value": 4563,
+            "unit": "ns/op\t    2536 B/op\t      41 allocs/op",
+            "extra": "264232 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/nested_access (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 4563,
+            "unit": "ns/op",
+            "extra": "264232 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/nested_access (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2536,
+            "unit": "B/op",
+            "extra": "264232 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/nested_access (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 41,
+            "unit": "allocs/op",
+            "extra": "264232 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/json_has (github.com/spandigital/cel2sql/v4)",
+            "value": 3105,
+            "unit": "ns/op\t    1936 B/op\t      28 allocs/op",
+            "extra": "375180 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/json_has (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3105,
+            "unit": "ns/op",
+            "extra": "375180 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/json_has (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 1936,
+            "unit": "B/op",
+            "extra": "375180 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/json_has (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 28,
+            "unit": "allocs/op",
+            "extra": "375180 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/nested_json_has (github.com/spandigital/cel2sql/v4)",
+            "value": 3535,
+            "unit": "ns/op\t    2088 B/op\t      31 allocs/op",
+            "extra": "326467 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/nested_json_has (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3535,
+            "unit": "ns/op",
+            "extra": "326467 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/nested_json_has (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2088,
+            "unit": "B/op",
+            "extra": "326467 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/nested_json_has (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 31,
+            "unit": "allocs/op",
+            "extra": "326467 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/json_comparison (github.com/spandigital/cel2sql/v4)",
+            "value": 3943,
+            "unit": "ns/op\t    2296 B/op\t      36 allocs/op",
+            "extra": "285244 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/json_comparison (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3943,
+            "unit": "ns/op",
+            "extra": "285244 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/json_comparison (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2296,
+            "unit": "B/op",
+            "extra": "285244 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/json_comparison (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 36,
+            "unit": "allocs/op",
+            "extra": "285244 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/complex_json (github.com/spandigital/cel2sql/v4)",
+            "value": 8118,
+            "unit": "ns/op\t    4057 B/op\t      65 allocs/op",
+            "extra": "142837 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/complex_json (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 8118,
+            "unit": "ns/op",
+            "extra": "142837 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/complex_json (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 4057,
+            "unit": "B/op",
+            "extra": "142837 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertJSONPath/complex_json (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 65,
+            "unit": "allocs/op",
+            "extra": "142837 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/simple_pattern (github.com/spandigital/cel2sql/v4)",
+            "value": 8243,
+            "unit": "ns/op\t    5476 B/op\t      69 allocs/op",
+            "extra": "143142 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/simple_pattern (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 8243,
+            "unit": "ns/op",
+            "extra": "143142 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/simple_pattern (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 5476,
+            "unit": "B/op",
+            "extra": "143142 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/simple_pattern (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 69,
+            "unit": "allocs/op",
+            "extra": "143142 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/case_insensitive (github.com/spandigital/cel2sql/v4)",
+            "value": 8017,
+            "unit": "ns/op\t    5557 B/op\t      81 allocs/op",
+            "extra": "150008 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/case_insensitive (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 8017,
+            "unit": "ns/op",
+            "extra": "150008 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/case_insensitive (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 5557,
+            "unit": "B/op",
+            "extra": "150008 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/case_insensitive (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 81,
+            "unit": "allocs/op",
+            "extra": "150008 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/complex_pattern (github.com/spandigital/cel2sql/v4)",
+            "value": 8653,
+            "unit": "ns/op\t    6237 B/op\t      74 allocs/op",
+            "extra": "133749 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/complex_pattern (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 8653,
+            "unit": "ns/op",
+            "extra": "133749 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/complex_pattern (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 6237,
+            "unit": "B/op",
+            "extra": "133749 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/complex_pattern (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 74,
+            "unit": "allocs/op",
+            "extra": "133749 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_digit_class (github.com/spandigital/cel2sql/v4)",
+            "value": 6666,
+            "unit": "ns/op\t    4631 B/op\t      63 allocs/op",
+            "extra": "179761 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_digit_class (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 6666,
+            "unit": "ns/op",
+            "extra": "179761 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_digit_class (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 4631,
+            "unit": "B/op",
+            "extra": "179761 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_digit_class (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 63,
+            "unit": "allocs/op",
+            "extra": "179761 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_word_class (github.com/spandigital/cel2sql/v4)",
+            "value": 6175,
+            "unit": "ns/op\t    4193 B/op\t      61 allocs/op",
+            "extra": "192687 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_word_class (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 6175,
+            "unit": "ns/op",
+            "extra": "192687 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_word_class (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 4193,
+            "unit": "B/op",
+            "extra": "192687 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_word_class (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 61,
+            "unit": "allocs/op",
+            "extra": "192687 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_word_boundary (github.com/spandigital/cel2sql/v4)",
+            "value": 7081,
+            "unit": "ns/op\t    4810 B/op\t      67 allocs/op",
+            "extra": "169206 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_word_boundary (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 7081,
+            "unit": "ns/op",
+            "extra": "169206 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_word_boundary (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 4810,
+            "unit": "B/op",
+            "extra": "169206 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertRegex/with_word_boundary (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 67,
+            "unit": "allocs/op",
+            "extra": "169206 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_and_5 (github.com/spandigital/cel2sql/v4)",
+            "value": 11044,
+            "unit": "ns/op\t    6850 B/op\t     107 allocs/op",
+            "extra": "108717 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_and_5 (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 11044,
+            "unit": "ns/op",
+            "extra": "108717 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_and_5 (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 6850,
+            "unit": "B/op",
+            "extra": "108717 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_and_5 (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 107,
+            "unit": "allocs/op",
+            "extra": "108717 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_and_10 (github.com/spandigital/cel2sql/v4)",
+            "value": 21229,
+            "unit": "ns/op\t   13675 B/op\t     198 allocs/op",
+            "extra": "56240 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_and_10 (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 21229,
+            "unit": "ns/op",
+            "extra": "56240 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_and_10 (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 13675,
+            "unit": "B/op",
+            "extra": "56240 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_and_10 (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 198,
+            "unit": "allocs/op",
+            "extra": "56240 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_parentheses_5 (github.com/spandigital/cel2sql/v4)",
+            "value": 2456,
+            "unit": "ns/op\t    1864 B/op\t      26 allocs/op",
+            "extra": "483898 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_parentheses_5 (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 2456,
+            "unit": "ns/op",
+            "extra": "483898 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_parentheses_5 (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 1864,
+            "unit": "B/op",
+            "extra": "483898 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_parentheses_5 (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 26,
+            "unit": "allocs/op",
+            "extra": "483898 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_ternary (github.com/spandigital/cel2sql/v4)",
+            "value": 9561,
+            "unit": "ns/op\t    6105 B/op\t     102 allocs/op",
+            "extra": "123805 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_ternary (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 9561,
+            "unit": "ns/op",
+            "extra": "123805 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_ternary (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 6105,
+            "unit": "B/op",
+            "extra": "123805 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_ternary (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 102,
+            "unit": "allocs/op",
+            "extra": "123805 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_arithmetic (github.com/spandigital/cel2sql/v4)",
+            "value": 6254,
+            "unit": "ns/op\t    3977 B/op\t      68 allocs/op",
+            "extra": "193521 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_arithmetic (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 6254,
+            "unit": "ns/op",
+            "extra": "193521 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_arithmetic (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 3977,
+            "unit": "B/op",
+            "extra": "193521 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertDeeplyNested/nested_arithmetic (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 68,
+            "unit": "allocs/op",
+            "extra": "193521 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertLargeExpression/mixed_conditions_20 (github.com/spandigital/cel2sql/v4)",
+            "value": 49399,
+            "unit": "ns/op\t   30545 B/op\t     445 allocs/op",
+            "extra": "24236 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertLargeExpression/mixed_conditions_20 (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 49399,
+            "unit": "ns/op",
+            "extra": "24236 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertLargeExpression/mixed_conditions_20 (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 30545,
+            "unit": "B/op",
+            "extra": "24236 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertLargeExpression/mixed_conditions_20 (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 445,
+            "unit": "allocs/op",
+            "extra": "24236 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertLargeExpression/large_and_chain (github.com/spandigital/cel2sql/v4)",
+            "value": 44075,
+            "unit": "ns/op\t   27720 B/op\t     399 allocs/op",
+            "extra": "27174 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertLargeExpression/large_and_chain (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 44075,
+            "unit": "ns/op",
+            "extra": "27174 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertLargeExpression/large_and_chain (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 27720,
+            "unit": "B/op",
+            "extra": "27174 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertLargeExpression/large_and_chain (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 399,
+            "unit": "allocs/op",
+            "extra": "27174 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/timestamp_comparison (github.com/spandigital/cel2sql/v4)",
+            "value": 4140,
+            "unit": "ns/op\t    2800 B/op\t      47 allocs/op",
+            "extra": "284847 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/timestamp_comparison (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 4140,
+            "unit": "ns/op",
+            "extra": "284847 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/timestamp_comparison (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2800,
+            "unit": "B/op",
+            "extra": "284847 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/timestamp_comparison (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 47,
+            "unit": "allocs/op",
+            "extra": "284847 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/date_function (github.com/spandigital/cel2sql/v4)",
+            "value": 2065,
+            "unit": "ns/op\t    1784 B/op\t      28 allocs/op",
+            "extra": "569818 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/date_function (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 2065,
+            "unit": "ns/op",
+            "extra": "569818 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/date_function (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 1784,
+            "unit": "B/op",
+            "extra": "569818 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/date_function (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 28,
+            "unit": "allocs/op",
+            "extra": "569818 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/datetime_function (github.com/spandigital/cel2sql/v4)",
+            "value": 2085,
+            "unit": "ns/op\t    1784 B/op\t      28 allocs/op",
+            "extra": "554110 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/datetime_function (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 2085,
+            "unit": "ns/op",
+            "extra": "554110 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/datetime_function (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 1784,
+            "unit": "B/op",
+            "extra": "554110 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertTimestamps/datetime_function (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 28,
+            "unit": "allocs/op",
+            "extra": "554110 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/startsWith (github.com/spandigital/cel2sql/v4)",
+            "value": 2555,
+            "unit": "ns/op\t    1936 B/op\t      30 allocs/op",
+            "extra": "445934 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/startsWith (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 2555,
+            "unit": "ns/op",
+            "extra": "445934 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/startsWith (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 1936,
+            "unit": "B/op",
+            "extra": "445934 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/startsWith (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 30,
+            "unit": "allocs/op",
+            "extra": "445934 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/endsWith (github.com/spandigital/cel2sql/v4)",
+            "value": 2580,
+            "unit": "ns/op\t    1936 B/op\t      30 allocs/op",
+            "extra": "460684 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/endsWith (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 2580,
+            "unit": "ns/op",
+            "extra": "460684 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/endsWith (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 1936,
+            "unit": "B/op",
+            "extra": "460684 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/endsWith (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 30,
+            "unit": "allocs/op",
+            "extra": "460684 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/contains (github.com/spandigital/cel2sql/v4)",
+            "value": 2516,
+            "unit": "ns/op\t    1992 B/op\t      30 allocs/op",
+            "extra": "449934 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/contains (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 2516,
+            "unit": "ns/op",
+            "extra": "449934 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/contains (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 1992,
+            "unit": "B/op",
+            "extra": "449934 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/contains (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 30,
+            "unit": "allocs/op",
+            "extra": "449934 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/concatenation (github.com/spandigital/cel2sql/v4)",
+            "value": 3728,
+            "unit": "ns/op\t    2576 B/op\t      42 allocs/op",
+            "extra": "310978 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/concatenation (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3728,
+            "unit": "ns/op",
+            "extra": "310978 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/concatenation (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2576,
+            "unit": "B/op",
+            "extra": "310978 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/concatenation (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 42,
+            "unit": "allocs/op",
+            "extra": "310978 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/multiple_string_ops (github.com/spandigital/cel2sql/v4)",
+            "value": 7178,
+            "unit": "ns/op\t    4473 B/op\t      77 allocs/op",
+            "extra": "170083 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/multiple_string_ops (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 7178,
+            "unit": "ns/op",
+            "extra": "170083 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/multiple_string_ops (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 4473,
+            "unit": "B/op",
+            "extra": "170083 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/multiple_string_ops (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 77,
+            "unit": "allocs/op",
+            "extra": "170083 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/split_basic (github.com/spandigital/cel2sql/v4)",
+            "value": 4357,
+            "unit": "ns/op\t    2921 B/op\t      48 allocs/op",
+            "extra": "272364 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/split_basic (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 4357,
+            "unit": "ns/op",
+            "extra": "272364 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/split_basic (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2921,
+            "unit": "B/op",
+            "extra": "272364 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/split_basic (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 48,
+            "unit": "allocs/op",
+            "extra": "272364 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/split_with_limit (github.com/spandigital/cel2sql/v4)",
+            "value": 5406,
+            "unit": "ns/op\t    3073 B/op\t      52 allocs/op",
+            "extra": "255732 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/split_with_limit (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 5406,
+            "unit": "ns/op",
+            "extra": "255732 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/split_with_limit (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 3073,
+            "unit": "B/op",
+            "extra": "255732 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/split_with_limit (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 52,
+            "unit": "allocs/op",
+            "extra": "255732 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/join_basic (github.com/spandigital/cel2sql/v4)",
+            "value": 3659,
+            "unit": "ns/op\t    2616 B/op\t      49 allocs/op",
+            "extra": "308121 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/join_basic (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3659,
+            "unit": "ns/op",
+            "extra": "308121 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/join_basic (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2616,
+            "unit": "B/op",
+            "extra": "308121 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/join_basic (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 49,
+            "unit": "allocs/op",
+            "extra": "308121 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/join_no_delimiter (github.com/spandigital/cel2sql/v4)",
+            "value": 3121,
+            "unit": "ns/op\t    2416 B/op\t      42 allocs/op",
+            "extra": "389241 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/join_no_delimiter (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3121,
+            "unit": "ns/op",
+            "extra": "389241 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/join_no_delimiter (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2416,
+            "unit": "B/op",
+            "extra": "389241 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/join_no_delimiter (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 42,
+            "unit": "allocs/op",
+            "extra": "389241 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/format_simple (github.com/spandigital/cel2sql/v4)",
+            "value": 3595,
+            "unit": "ns/op\t    2504 B/op\t      43 allocs/op",
+            "extra": "313602 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/format_simple (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3595,
+            "unit": "ns/op",
+            "extra": "313602 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/format_simple (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2504,
+            "unit": "B/op",
+            "extra": "313602 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/format_simple (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 43,
+            "unit": "allocs/op",
+            "extra": "313602 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/format_multiple_args (github.com/spandigital/cel2sql/v4)",
+            "value": 3223,
+            "unit": "ns/op\t    2424 B/op\t      45 allocs/op",
+            "extra": "366729 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/format_multiple_args (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3223,
+            "unit": "ns/op",
+            "extra": "366729 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/format_multiple_args (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2424,
+            "unit": "B/op",
+            "extra": "366729 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertStringOperations/format_multiple_args (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 45,
+            "unit": "allocs/op",
+            "extra": "366729 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/simple_comparison (github.com/spandigital/cel2sql/v4)",
+            "value": 7275,
+            "unit": "ns/op\t    5235 B/op\t      81 allocs/op",
+            "extra": "164182 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/simple_comparison (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 7275,
+            "unit": "ns/op",
+            "extra": "164182 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/simple_comparison (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 5235,
+            "unit": "B/op",
+            "extra": "164182 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/simple_comparison (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 81,
+            "unit": "allocs/op",
+            "extra": "164182 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/json_path (github.com/spandigital/cel2sql/v4)",
+            "value": 7175,
+            "unit": "ns/op\t    4889 B/op\t      76 allocs/op",
+            "extra": "168279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/json_path (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 7175,
+            "unit": "ns/op",
+            "extra": "168279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/json_path (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 4889,
+            "unit": "B/op",
+            "extra": "168279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/json_path (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 76,
+            "unit": "allocs/op",
+            "extra": "168279 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/regex_pattern (github.com/spandigital/cel2sql/v4)",
+            "value": 12741,
+            "unit": "ns/op\t    8698 B/op\t     119 allocs/op",
+            "extra": "94466 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/regex_pattern (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 12741,
+            "unit": "ns/op",
+            "extra": "94466 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/regex_pattern (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 8698,
+            "unit": "B/op",
+            "extra": "94466 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/regex_pattern (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 119,
+            "unit": "allocs/op",
+            "extra": "94466 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/array_operation (github.com/spandigital/cel2sql/v4)",
+            "value": 7920,
+            "unit": "ns/op\t    5619 B/op\t      92 allocs/op",
+            "extra": "148634 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/array_operation (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 7920,
+            "unit": "ns/op",
+            "extra": "148634 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/array_operation (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 5619,
+            "unit": "B/op",
+            "extra": "148634 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/array_operation (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 92,
+            "unit": "allocs/op",
+            "extra": "148634 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/complex_query (github.com/spandigital/cel2sql/v4)",
+            "value": 23775,
+            "unit": "ns/op\t   14343 B/op\t     221 allocs/op",
+            "extra": "50805 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/complex_query (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 23775,
+            "unit": "ns/op",
+            "extra": "50805 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/complex_query (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 14343,
+            "unit": "B/op",
+            "extra": "50805 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAnalyzeQuery/complex_query (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 221,
+            "unit": "allocs/op",
+            "extra": "50805 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/no_options (github.com/spandigital/cel2sql/v4)",
+            "value": 3139,
+            "unit": "ns/op\t    2112 B/op\t      32 allocs/op",
+            "extra": "371341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/no_options (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3139,
+            "unit": "ns/op",
+            "extra": "371341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/no_options (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2112,
+            "unit": "B/op",
+            "extra": "371341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/no_options (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 32,
+            "unit": "allocs/op",
+            "extra": "371341 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_schemas (github.com/spandigital/cel2sql/v4)",
+            "value": 3142,
+            "unit": "ns/op\t    2112 B/op\t      32 allocs/op",
+            "extra": "371839 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_schemas (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3142,
+            "unit": "ns/op",
+            "extra": "371839 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_schemas (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2112,
+            "unit": "B/op",
+            "extra": "371839 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_schemas (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 32,
+            "unit": "allocs/op",
+            "extra": "371839 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_max_depth (github.com/spandigital/cel2sql/v4)",
+            "value": 3159,
+            "unit": "ns/op\t    2112 B/op\t      32 allocs/op",
+            "extra": "380104 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_max_depth (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3159,
+            "unit": "ns/op",
+            "extra": "380104 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_max_depth (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2112,
+            "unit": "B/op",
+            "extra": "380104 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_max_depth (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 32,
+            "unit": "allocs/op",
+            "extra": "380104 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_max_output (github.com/spandigital/cel2sql/v4)",
+            "value": 3137,
+            "unit": "ns/op\t    2112 B/op\t      32 allocs/op",
+            "extra": "381440 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_max_output (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3137,
+            "unit": "ns/op",
+            "extra": "381440 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_max_output (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2112,
+            "unit": "B/op",
+            "extra": "381440 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/with_max_output (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 32,
+            "unit": "allocs/op",
+            "extra": "381440 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/all_options (github.com/spandigital/cel2sql/v4)",
+            "value": 3148,
+            "unit": "ns/op\t    2112 B/op\t      32 allocs/op",
+            "extra": "374469 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/all_options (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 3148,
+            "unit": "ns/op",
+            "extra": "374469 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/all_options (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 2112,
+            "unit": "B/op",
+            "extra": "374469 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConvertWithOptions/all_options (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 32,
+            "unit": "allocs/op",
+            "extra": "374469 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkParameterizedVsInline/Parameterized (github.com/spandigital/cel2sql/v4)",
+            "value": 592674,
+            "unit": "ns/op\t   14400 B/op\t    1718 allocs/op",
+            "extra": "1990 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkParameterizedVsInline/Parameterized (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 592674,
+            "unit": "ns/op",
+            "extra": "1990 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkParameterizedVsInline/Parameterized (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 14400,
+            "unit": "B/op",
+            "extra": "1990 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkParameterizedVsInline/Parameterized (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 1718,
+            "unit": "allocs/op",
+            "extra": "1990 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkParameterizedVsInline/Inline (github.com/spandigital/cel2sql/v4)",
+            "value": 508277,
+            "unit": "ns/op\t   14088 B/op\t    1710 allocs/op",
+            "extra": "2353 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkParameterizedVsInline/Inline (github.com/spandigital/cel2sql/v4) - ns/op",
+            "value": 508277,
+            "unit": "ns/op",
+            "extra": "2353 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkParameterizedVsInline/Inline (github.com/spandigital/cel2sql/v4) - B/op",
+            "value": 14088,
+            "unit": "B/op",
+            "extra": "2353 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkParameterizedVsInline/Inline (github.com/spandigital/cel2sql/v4) - allocs/op",
+            "value": 1710,
+            "unit": "allocs/op",
+            "extra": "2353 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Small (github.com/spandigital/cel2sql/v4/pg)",
+            "value": 627.5,
+            "unit": "ns/op\t     120 B/op\t       5 allocs/op",
+            "extra": "1904390 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Small (github.com/spandigital/cel2sql/v4/pg) - ns/op",
+            "value": 627.5,
+            "unit": "ns/op",
+            "extra": "1904390 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Small (github.com/spandigital/cel2sql/v4/pg) - B/op",
+            "value": 120,
+            "unit": "B/op",
+            "extra": "1904390 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Small (github.com/spandigital/cel2sql/v4/pg) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "1904390 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Medium (github.com/spandigital/cel2sql/v4/pg)",
+            "value": 635.7,
+            "unit": "ns/op\t     120 B/op\t       5 allocs/op",
+            "extra": "1693684 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Medium (github.com/spandigital/cel2sql/v4/pg) - ns/op",
+            "value": 635.7,
+            "unit": "ns/op",
+            "extra": "1693684 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Medium (github.com/spandigital/cel2sql/v4/pg) - B/op",
+            "value": 120,
+            "unit": "B/op",
+            "extra": "1693684 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Medium (github.com/spandigital/cel2sql/v4/pg) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "1693684 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Large (github.com/spandigital/cel2sql/v4/pg)",
+            "value": 631.5,
+            "unit": "ns/op\t     120 B/op\t       5 allocs/op",
+            "extra": "1918204 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Large (github.com/spandigital/cel2sql/v4/pg) - ns/op",
+            "value": 631.5,
+            "unit": "ns/op",
+            "extra": "1918204 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Large (github.com/spandigital/cel2sql/v4/pg) - B/op",
+            "value": 120,
+            "unit": "B/op",
+            "extra": "1918204 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldLookup_Large (github.com/spandigital/cel2sql/v4/pg) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "1918204 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldNames_Small (github.com/spandigital/cel2sql/v4/pg)",
+            "value": 139.6,
+            "unit": "ns/op\t     176 B/op\t       2 allocs/op",
+            "extra": "8429820 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldNames_Small (github.com/spandigital/cel2sql/v4/pg) - ns/op",
+            "value": 139.6,
+            "unit": "ns/op",
+            "extra": "8429820 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldNames_Small (github.com/spandigital/cel2sql/v4/pg) - B/op",
+            "value": 176,
+            "unit": "B/op",
+            "extra": "8429820 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldNames_Small (github.com/spandigital/cel2sql/v4/pg) - allocs/op",
+            "value": 2,
+            "unit": "allocs/op",
+            "extra": "8429820 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldNames_Large (github.com/spandigital/cel2sql/v4/pg)",
+            "value": 7444,
+            "unit": "ns/op\t   16400 B/op\t       2 allocs/op",
+            "extra": "163636 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldNames_Large (github.com/spandigital/cel2sql/v4/pg) - ns/op",
+            "value": 7444,
+            "unit": "ns/op",
+            "extra": "163636 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldNames_Large (github.com/spandigital/cel2sql/v4/pg) - B/op",
+            "value": 16400,
+            "unit": "B/op",
+            "extra": "163636 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFieldNames_Large (github.com/spandigital/cel2sql/v4/pg) - allocs/op",
+            "value": 2,
+            "unit": "allocs/op",
+            "extra": "163636 times\n4 procs"
           }
         ]
       }
