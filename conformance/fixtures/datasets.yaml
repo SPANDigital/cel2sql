@@ -130,8 +130,14 @@ people:
         created_at: "2024-06-01T12:00:00.2504Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
 
 # The table behind the `product` environment, whose one variable is a row of
-# it. `metadata` and `tags` are JSONB on PostgreSQL and `attributes` is JSON,
-# as environments.yaml declares them.
+# it. `metadata`, `tags`, `items` and `keywords` are JSONB on PostgreSQL, and
+# `attributes`, `parts` and `aliases` are JSON, as environments.yaml declares
+# them.
+#
+# `items` and `parts` are arrays of objects, the same on every row. `keywords`
+# and `aliases` are arrays of strings whose element type the schema does not
+# give. Under `metadata` and `attributes`, `labels` is a list one key down and
+# `specs.finishes` a list two keys down.
 product:
   columns:
     id: int
@@ -140,13 +146,27 @@ product:
     metadata: jsonb
     attributes: json
     tags: jsonb
+    items: jsonb
+    parts: json
+    keywords: jsonb
+    aliases: json
   rows:
-    - { id: 1, name: Widget, price: 9.99, metadata: { brand: Acme, specs: { color: red } },
-        attributes: { size: L }, tags: [electronics, sale] }
-    - { id: 2, name: Gadget, price: 19.5, metadata: { brand: Globex, specs: { color: blue } },
-        attributes: { size: M }, tags: [toys] }
-    - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: {}, tags: [] }
-    # The key is present and its value is JSON null.
-    - { id: 4, name: Blank, price: 5.0, metadata: { brand: null }, attributes: { size: null }, tags: [electronics] }
+    - { id: 1, name: Widget, price: 9.99,
+        metadata: { brand: Acme, specs: { color: red, finishes: [matte, gloss] }, labels: [new, featured] },
+        attributes: { size: L, specs: { finishes: [satin] }, labels: [old] }, tags: [electronics, sale],
+        items: [{ sku: { code: A1 } }, { sku: {} }], parts: [{ sku: { code: A1 } }, { sku: {} }],
+        keywords: [new, sale], aliases: [old] }
+    - { id: 2, name: Gadget, price: 19.5,
+        metadata: { brand: Globex, specs: { color: blue, finishes: [gloss] }, labels: [old] },
+        attributes: { size: M, specs: { finishes: [matte] }, labels: [new] }, tags: [toys],
+        items: [{ sku: { code: null } }], parts: [{ sku: { code: null } }], keywords: [old], aliases: [new] }
+    - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: {}, tags: [], items: [], parts: [], keywords: [], aliases: [] }
+    # The key is present and its value is JSON null. The labels contain "new"
+    # as text, but not as an element.
+    - { id: 4, name: Blank, price: 5.0, metadata: { brand: null, labels: [newer] },
+        attributes: { size: null, labels: [newer] }, tags: [electronics],
+        items: [{ other: 1 }], parts: [{ other: 1 }], keywords: [newer], aliases: [newer] }
     # A nested key whose value is JSON null: specs.color is present.
-    - { id: 5, name: Shell, price: 2.0, metadata: { specs: { color: null } }, attributes: {}, tags: [] }
+    - { id: 5, name: Shell, price: 2.0, metadata: { specs: { color: null, finishes: [] }, labels: [] },
+        attributes: { specs: { finishes: [] }, labels: [] }, tags: [],
+        items: [{ sku: {} }], parts: [{ sku: {} }], keywords: [], aliases: [] }

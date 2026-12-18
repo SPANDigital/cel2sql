@@ -378,3 +378,228 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: strings/last_index_of
+  note: lastIndexOf() counts from 0 and is -1 when the substring is absent. The string and the substring are reversed, and the position of one in the other counted back from the end. Bob, John and zoë have their last o at 1; bob@example.com has one at 1 and its last at 13, so it is not selected. SQLite has no REVERSE function, so conversion fails there, as for strings/reverse.
+  cel: |-
+    name.lastIndexOf("o") == 1
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CASE WHEN POSITION(REVERSE('o') IN REVERSE(name)) > 0 THEN LENGTH(name) - POSITION(REVERSE('o') IN REVERSE(name)) - LENGTH('o') + 1 ELSE -1 END = 1
+    mysql: |-
+      CASE WHEN POSITION(REVERSE('o') IN REVERSE(name)) > 0 THEN CHAR_LENGTH(name) - POSITION(REVERSE('o') IN REVERSE(name)) - CHAR_LENGTH('o') + 1 ELSE -1 END = 1
+    duckdb: |-
+      CASE WHEN POSITION(REVERSE('o') IN REVERSE(name)) > 0 THEN LENGTH(name) - POSITION(REVERSE('o') IN REVERSE(name)) - LENGTH('o') + 1 ELSE -1 END = 1
+    bigquery: |-
+      CASE WHEN STRPOS(REVERSE(name), REVERSE('o')) > 0 THEN LENGTH(name) - STRPOS(REVERSE(name), REVERSE('o')) - LENGTH('o') + 1 ELSE -1 END = 1
+    spark: |-
+      CASE WHEN POSITION(REVERSE('o') IN REVERSE(name)) > 0 THEN LENGTH(name) - POSITION(REVERSE('o') IN REVERSE(name)) - LENGTH('o') + 1 ELSE -1 END = 1
+    opensearch: |-
+      CASE WHEN POSITION(REVERSE('o') IN REVERSE(name)) > 0 THEN LENGTH(name) - POSITION(REVERSE('o') IN REVERSE(name)) - LENGTH('o') + 1 ELSE -1 END = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite]
+  rows:
+    dataset: people
+    ids: [2, 14, 22]
+
+- id: strings/last_index_of_offset_at_match
+  note: |-
+    lastIndexOf(sub, offset) finds the last match that starts at or before offset, so a match that starts exactly at offset counts: "Carol".lastIndexOf("o", 3) is 3, as is Hugo's. The search is over the prefix that ends where a match starting at offset would end, SUBSTRING(name, 1, offset + LENGTH(sub)); SUBSTRING(name, 1, offset) drops the match at offset and gives -1. See SPEC.md, "lastIndexOf with an offset".
+  cel: |-
+    name.lastIndexOf("o", 3) == 3
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = 3
+    mysql: |-
+      CASE WHEN CHAR_LENGTH(name) > 3 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + CHAR_LENGTH('o')))) > 0 THEN CHAR_LENGTH(SUBSTRING(name, 1, 3 + CHAR_LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + CHAR_LENGTH('o')))) - CHAR_LENGTH('o') + 1 ELSE -1 END = 3
+    duckdb: |-
+      CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = 3
+    bigquery: |-
+      CASE WHEN LENGTH(name) > 3 AND STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o'))), REVERSE('o')) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('o'))) - STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o'))), REVERSE('o')) - LENGTH('o') + 1 ELSE -1 END = 3
+    spark: |-
+      CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = 3
+    opensearch: |-
+      CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = 3
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite]
+  rows:
+    dataset: people
+    ids: [3, 26]
+
+- id: strings/last_index_of_offset_match_spans_offset
+  note: |-
+    A match that starts at offset and ends after it: "Carol".lastIndexOf("ol", 3) is 3. The prefix searched must run on past offset by the length of the substring; SUBSTRING(name, 1, offset + 1) is "Caro", which does not hold "ol".
+  cel: |-
+    name.lastIndexOf("ol", 3) == 3
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('ol'))) - POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) - LENGTH('ol') + 1 ELSE -1 END = 3
+    mysql: |-
+      CASE WHEN CHAR_LENGTH(name) > 3 AND POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + CHAR_LENGTH('ol')))) > 0 THEN CHAR_LENGTH(SUBSTRING(name, 1, 3 + CHAR_LENGTH('ol'))) - POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + CHAR_LENGTH('ol')))) - CHAR_LENGTH('ol') + 1 ELSE -1 END = 3
+    duckdb: |-
+      CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('ol'))) - POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) - LENGTH('ol') + 1 ELSE -1 END = 3
+    bigquery: |-
+      CASE WHEN LENGTH(name) > 3 AND STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol'))), REVERSE('ol')) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('ol'))) - STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol'))), REVERSE('ol')) - LENGTH('ol') + 1 ELSE -1 END = 3
+    spark: |-
+      CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('ol'))) - POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) - LENGTH('ol') + 1 ELSE -1 END = 3
+    opensearch: |-
+      CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('ol'))) - POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) - LENGTH('ol') + 1 ELSE -1 END = 3
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite]
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: strings/last_index_of_offset_skips_later_match
+  note: |-
+    A match that starts after offset is not found: Carol, 50%_off, Hugo and "run test now" have an o, but none at index 2 or before, so lastIndexOf("o", 2) is -1. SQL that ignores the offset finds the later o and selects none of them. Bob, John, zoë and bob@example.com have an o at 1.
+  cel: |-
+    name.contains("o") && name.lastIndexOf("o", 2) == -1
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      POSITION('o' IN name) > 0 AND CASE WHEN LENGTH(name) > 2 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 2 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
+    mysql: |-
+      LOCATE('o', name) > 0 AND CASE WHEN CHAR_LENGTH(name) > 2 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + CHAR_LENGTH('o')))) > 0 THEN CHAR_LENGTH(SUBSTRING(name, 1, 2 + CHAR_LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + CHAR_LENGTH('o')))) - CHAR_LENGTH('o') + 1 ELSE -1 END = -1
+    duckdb: |-
+      CONTAINS(name, 'o') AND CASE WHEN LENGTH(name) > 2 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 2 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
+    bigquery: |-
+      STRPOS(name, 'o') > 0 AND CASE WHEN LENGTH(name) > 2 AND STRPOS(REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o'))), REVERSE('o')) > 0 THEN LENGTH(SUBSTRING(name, 1, 2 + LENGTH('o'))) - STRPOS(REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o'))), REVERSE('o')) - LENGTH('o') + 1 ELSE -1 END = -1
+    spark: |-
+      LOCATE('o', name) > 0 AND CASE WHEN LENGTH(name) > 2 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 2 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
+    opensearch: |-
+      LOCATE('o', name) > 0 AND CASE WHEN LENGTH(name) > 2 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 2 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite]
+  rows:
+    dataset: people
+    ids: [3, 7, 17, 26]
+
+- id: strings/last_index_of_offset_no_match
+  note: No match at all gives -1. Alice and Carol are the names of five characters, and neither holds a z. The size() test keeps the offset inside every name selected.
+  cel: |-
+    size(name) == 5 && name.lastIndexOf("z", 3) == -1
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      LENGTH(name) = 5 AND CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('z'))) - POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) - LENGTH('z') + 1 ELSE -1 END = -1
+    mysql: |-
+      CHAR_LENGTH(name) = 5 AND CASE WHEN CHAR_LENGTH(name) > 3 AND POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + CHAR_LENGTH('z')))) > 0 THEN CHAR_LENGTH(SUBSTRING(name, 1, 3 + CHAR_LENGTH('z'))) - POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + CHAR_LENGTH('z')))) - CHAR_LENGTH('z') + 1 ELSE -1 END = -1
+    duckdb: |-
+      LENGTH(name) = 5 AND CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('z'))) - POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) - LENGTH('z') + 1 ELSE -1 END = -1
+    bigquery: |-
+      LENGTH(name) = 5 AND CASE WHEN LENGTH(name) > 3 AND STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z'))), REVERSE('z')) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('z'))) - STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z'))), REVERSE('z')) - LENGTH('z') + 1 ELSE -1 END = -1
+    spark: |-
+      LENGTH(name) = 5 AND CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('z'))) - POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) - LENGTH('z') + 1 ELSE -1 END = -1
+    opensearch: |-
+      LENGTH(name) = 5 AND CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('z'))) - POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) - LENGTH('z') + 1 ELSE -1 END = -1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite]
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: strings/last_index_of_offset_beyond_length
+  note: |-
+    An offset at or beyond the end of the string gives -1, even where the string holds a match: "hello mellow".lastIndexOf("ello", 20) is -1 (cel-go, ext/README.md, LastIndexOf). Bob, Carol, John, zoë and Hugo have an o but no more than five characters; "run test now" has no o at index 5 or before. bob@example.com has an o at 1 and is not selected. SQL that searches the prefix without testing the length finds the o in the short names.
+  cel: |-
+    name.contains("o") && name.lastIndexOf("o", 5) == -1
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      POSITION('o' IN name) > 0 AND CASE WHEN LENGTH(name) > 5 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 5 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
+    mysql: |-
+      LOCATE('o', name) > 0 AND CASE WHEN CHAR_LENGTH(name) > 5 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + CHAR_LENGTH('o')))) > 0 THEN CHAR_LENGTH(SUBSTRING(name, 1, 5 + CHAR_LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + CHAR_LENGTH('o')))) - CHAR_LENGTH('o') + 1 ELSE -1 END = -1
+    duckdb: |-
+      CONTAINS(name, 'o') AND CASE WHEN LENGTH(name) > 5 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 5 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
+    bigquery: |-
+      STRPOS(name, 'o') > 0 AND CASE WHEN LENGTH(name) > 5 AND STRPOS(REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o'))), REVERSE('o')) > 0 THEN LENGTH(SUBSTRING(name, 1, 5 + LENGTH('o'))) - STRPOS(REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o'))), REVERSE('o')) - LENGTH('o') + 1 ELSE -1 END = -1
+    spark: |-
+      LOCATE('o', name) > 0 AND CASE WHEN LENGTH(name) > 5 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 5 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
+    opensearch: |-
+      LOCATE('o', name) > 0 AND CASE WHEN LENGTH(name) > 5 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 5 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite]
+  rows:
+    dataset: people
+    ids: [2, 3, 14, 17, 22, 26]
+
+- id: strings/last_index_of_negative_offset
+  note: |-
+    A negative offset is an error in CEL on every string ("hello mellow".lastIndexOf("ello", -1), cel-go, ext/README.md, LastIndexOf), so no row could be selected. Conversion of a literal negative offset must fail rather than emit SQL that selects rows.
+  cel: |-
+    name.lastIndexOf("o", -1) == -1
+  env: default
+  requires: [strings-ext]
+  error:
+    kind: invalid-arguments
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: Conversion of lastIndexOf fails on SQLite with unsupported-dialect-feature whatever the offset, for want of REVERSE (strings/last_index_of). Which of the two failures a port reports first is not specified.
+
+- id: strings/substring_expression_start
+  note: |-
+    substring(start, end) whose start is an expression of more than one term: the last two characters. The length is end - start, and the start is written in parentheses there: LENGTH(name) - (LENGTH(name) - 2), which is 2. Unparenthesized, LENGTH(name) - LENGTH(name) - 2 is -2, which PostgreSQL rejects ("negative substring length not allowed") and MySQL reads as an empty string. On PostgreSQL a start or end that is not a literal is cast to integer, which also keeps it in one piece (see SPEC.md, "SUBSTRING arguments"). Only Bob ends in ob. Names of one character fail in CEL, whose start is then -1, and are not selected; SQL gives at most one character, which is not ob.
+  cel: |-
+    name.substring(size(name) - 2, size(name)) == "ob"
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      SUBSTRING(name, CAST(LENGTH(name) - 2 AS INTEGER) + 1, CAST(LENGTH(name) AS INTEGER) - CAST(LENGTH(name) - 2 AS INTEGER)) = 'ob'
+    mysql: |-
+      SUBSTRING(name, CHAR_LENGTH(name) - 2 + 1, CHAR_LENGTH(name) - (CHAR_LENGTH(name) - 2)) = 'ob'
+    sqlite: |-
+      SUBSTRING(name, LENGTH(name) - 2 + 1, LENGTH(name) - (LENGTH(name) - 2)) = 'ob'
+    duckdb: |-
+      SUBSTRING(name, LENGTH(name) - 2 + 1, LENGTH(name) - (LENGTH(name) - 2)) = 'ob'
+    bigquery: |-
+      SUBSTRING(name, LENGTH(name) - 2 + 1, LENGTH(name) - (LENGTH(name) - 2)) = 'ob'
+    spark: |-
+      SUBSTRING(name, LENGTH(name) - 2 + 1, LENGTH(name) - (LENGTH(name) - 2)) = 'ob'
+    opensearch: |-
+      SUBSTRING(name, LENGTH(name) - 2 + 1, LENGTH(name) - (LENGTH(name) - 2)) = 'ob'
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: strings/substring_expression_end
+  note: |-
+    substring(start, end) whose end is not a literal. The length is end - start, with the literal start folded in: LENGTH(name) - 1. On PostgreSQL the end is cast to integer, as any start or end that is not a literal is (see SPEC.md, "SUBSTRING arguments"). Only Bob gives ob; bob@example.com gives ob@example.com.
+  cel: |-
+    name.substring(1, size(name)) == "ob"
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      SUBSTRING(name, 2, CAST(LENGTH(name) AS INTEGER) - 1) = 'ob'
+    mysql: |-
+      SUBSTRING(name, 2, CHAR_LENGTH(name) - 1) = 'ob'
+    sqlite: |-
+      SUBSTRING(name, 2, LENGTH(name) - 1) = 'ob'
+    duckdb: |-
+      SUBSTRING(name, 2, LENGTH(name) - 1) = 'ob'
+    bigquery: |-
+      SUBSTRING(name, 2, LENGTH(name) - 1) = 'ob'
+    spark: |-
+      SUBSTRING(name, 2, LENGTH(name) - 1) = 'ob'
+    opensearch: |-
+      SUBSTRING(name, 2, LENGTH(name) - 1) = 'ob'
+  rows:
+    dataset: people
+    ids: [2]

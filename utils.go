@@ -17,6 +17,12 @@ func isMapType(typ *exprpb.Type) bool {
 	return ok
 }
 
+// isDynType checks if a type is dyn, as a value read from a JSON column is.
+func isDynType(typ *exprpb.Type) bool {
+	_, ok := typ.GetTypeKind().(*exprpb.Type_Dyn)
+	return ok
+}
+
 // isListType checks if a type is a list/array type
 func isListType(typ *exprpb.Type) bool {
 	_, ok := typ.TypeKind.(*exprpb.Type_ListType_)

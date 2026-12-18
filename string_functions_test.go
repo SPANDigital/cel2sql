@@ -237,7 +237,7 @@ func TestStringFunctions_CharAt(t *testing.T) {
 		{
 			name:     "dynamic index",
 			expr:     "person.name.charAt(person.position) == 'x'",
-			expected: "SUBSTRING(person.name, person.position + 1, 1) = 'x'",
+			expected: "SUBSTRING(person.name, CAST(person.position AS INTEGER) + 1, 1) = 'x'",
 		},
 	}
 
@@ -365,7 +365,7 @@ func TestStringFunctions_Substring(t *testing.T) {
 		{
 			name:     "substring with dynamic start",
 			expr:     "person.name.substring(person.startpos, person.endpos) == 'test'",
-			expected: "SUBSTRING(person.name, person.startpos + 1, person.endpos - (person.startpos)) = 'test'",
+			expected: "SUBSTRING(person.name, CAST(person.startpos AS INTEGER) + 1, CAST(person.endpos AS INTEGER) - CAST(person.startpos AS INTEGER)) = 'test'",
 		},
 	}
 

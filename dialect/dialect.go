@@ -509,6 +509,22 @@ type StringReverseWriter interface {
 	WriteStringReverse(w *strings.Builder, writeExpr func() error) error
 }
 
+// SubstringBoundWriter is an optional interface for a dialect whose SUBSTRING
+// does not take every integer type as its position and length. PostgreSQL
+// declares SUBSTRING(text, integer [, integer]) only, and a CEL int is bigint,
+// which does not convert to integer implicitly ("function substring(text,
+// bigint, bigint) does not exist"): a bigint column, or an int bound as a
+// parameter, fails there. The converter calls it for each position or length
+// term of SUBSTRING that is not an integer literal (substring, charAt, and
+// indexOf and lastIndexOf with an offset). A dialect that does not implement
+// it gets the expression as it stands.
+type SubstringBoundWriter interface {
+	// WriteSubstringBound writes the integer that writeExpr writes as a
+	// position or length term of SUBSTRING. For PostgreSQL: CAST(expr AS
+	// INTEGER), which also keeps an expression of several terms in one piece.
+	WriteSubstringBound(w *strings.Builder, writeExpr func() error) error
+}
+
 // ListSubquerySourceWriter is an optional interface for a dialect on which the
 // list that a map or filter comprehension builds cannot be the source of
 // another comprehension as the subquery that WriteArraySubqueryOpen begins. On

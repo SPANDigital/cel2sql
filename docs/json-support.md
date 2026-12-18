@@ -168,6 +168,45 @@ size(doc.labels) == 2
 // PostgreSQL: COALESCE(jsonb_array_length(doc->'labels'), 0) = 2
 ```
 
+A list reached through a JSON column whose CEL type is `dyn`, such as
+`product.metadata.labels` or `product.metadata.specs.finishes`, is read the
+same way, by membership and by a comprehension: every step of the path as JSON
+and the elements as text.
+
+```go
+"new" in product.metadata.labels
+// PostgreSQL: 'new' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'labels')))
+
+product.metadata.specs.finishes.exists(f, f == "matte")
+// PostgreSQL: EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'specs'->'finishes') AS f WHERE f = 'matte')
+// DuckDB:     EXISTS (SELECT 1 FROM UNNEST(CAST((product.metadata->'specs'->'finishes') AS VARCHAR[])) AS _t(f) WHERE f = 'matte')
+```
+
+### Element Types
+
+A repeated JSON column's `ElementType` says what its elements are: `text` (or
+another scalar type) takes them as text, `json` or `jsonb` as JSON values.
+Where the schema gives no element type, the expression decides: membership of
+a string, and a comprehension that does not read fields of its variable, take
+the elements as text (`jsonb_array_elements_text`, `VARCHAR[]` on DuckDB,
+`JSON_VALUE_ARRAY` on BigQuery); a comprehension that reads fields of its
+variable (`items.exists(i, i.price > 10)`, `has(i.sku)`) takes them as JSON. On
+MySQL the `JSON_TABLE` column is `TEXT` for text and `JSON` for JSON values,
+since a `TEXT` column is NULL for an object.
+
+`has()` on a path of two or more keys below an iteration variable bound to JSON
+values, or below a variable named to `WithJSONVariables`, tests the whole path
+in the value, as on a column:
+
+```go
+product.items.exists(i, has(i.sku.code))
+// PostgreSQL (jsonb): EXISTS (SELECT 1 FROM jsonb_array_elements(product.items) AS i WHERE jsonb_extract_path(i, 'sku', 'code') IS NOT NULL)
+// PostgreSQL (json):  ... json_array_elements(product.parts) AS p WHERE p->'sku'->'code' IS NOT NULL
+// MySQL:              ... JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i WHERE JSON_CONTAINS_PATH(i.value, 'one', '$.sku.code')
+// SQLite:             ... WHERE json_type(i.value, '$.sku.code') IS NOT NULL
+// DuckDB:             ... WHERE json_exists(i, '$.sku.code')
+```
+
 ### Array of Objects
 
 ```go

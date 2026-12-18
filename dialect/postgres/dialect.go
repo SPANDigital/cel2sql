@@ -26,15 +26,28 @@ var _ dialect.Dialect = (*Dialect)(nil)
 
 // PostgreSQL implements the optional typed bytes interfaces, needs a
 // subscripted list literal or function call, and a JSON access on the right
-// of || or ~, in parentheses, and has JSON functions that differ between json
-// and jsonb.
+// of || or ~, in parentheses, has JSON functions that differ between json
+// and jsonb, and has a SUBSTRING that takes integer and not bigint.
 var (
 	_ dialect.TypedBytesLiteralWriter             = (*Dialect)(nil)
 	_ dialect.TypedBytesParamWriter               = (*Dialect)(nil)
 	_ dialect.ListIndexOperandParenthesizer       = (*Dialect)(nil)
 	_ dialect.JSONAccessRightOperandParenthesizer = (*Dialect)(nil)
 	_ dialect.JSONTypeWriter                      = (*Dialect)(nil)
+	_ dialect.SubstringBoundWriter                = (*Dialect)(nil)
 )
+
+// WriteSubstringBound writes CAST(expr AS INTEGER), implementing
+// dialect.SubstringBoundWriter: SUBSTRING takes integer, and a CEL int is
+// bigint, which PostgreSQL does not convert to integer implicitly.
+func (d *Dialect) WriteSubstringBound(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CAST(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(" AS INTEGER)")
+	return nil
+}
 
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.PostgreSQL }
