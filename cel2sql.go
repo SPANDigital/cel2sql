@@ -1423,7 +1423,13 @@ func (con *converter) callCharAt(target *exprpb.Expr, args []*exprpb.Expr) error
 	return nil
 }
 
-// callIndexOf handles CEL indexOf() string function
+// callIndexOf handles CEL indexOf() string function.
+//
+// indexOf(sub, offset) searches SUBSTRING(s, offset + 1) and adds the offset
+// back to a match; a literal offset is folded into the position. An offset
+// at or past the end gives -1, and a literal negative offset fails conversion
+// with ErrInvalidArguments (SPEC.md of the conformance suite, "indexOf with an
+// offset").
 func (con *converter) callIndexOf(target *exprpb.Expr, args []*exprpb.Expr) error {
 	// CEL indexOf function: string.indexOf(substring) or string.indexOf(substring, offset)
 	// Convert to PostgreSQL: POSITION(substring IN string) - 1 (to convert to 0-indexed)
@@ -1454,6 +1460,13 @@ func (con *converter) callIndexOf(target *exprpb.Expr, args []*exprpb.Expr) erro
 	if stringExpr == nil || substringExpr == nil {
 		return fmt.Errorf("%w: indexOf() requires both string and substring arguments", ErrInvalidArguments)
 	}
+	// A negative offset is an error in CEL, so a literal one fails conversion;
+	// one that is not a literal cannot be checked here.
+	if offsetExpr != nil {
+		if offset, ok := intLiteral(offsetExpr); ok && offset < 0 {
+			return fmt.Errorf("%w: indexOf() offset must not be negative, got %d", ErrInvalidArguments, offset)
+		}
+	}
 
 	writeString := func() error {
 		return con.visitMaybeNested(stringExpr, isBinaryOrTernaryOperator(stringExpr))
@@ -1468,9 +1481,10 @@ func (con *converter) callIndexOf(target *exprpb.Expr, args []*exprpb.Expr) erro
 				return err
 			}
 			con.str.WriteString(", ")
-			// Convert 0-indexed offset to 1-indexed
-			if constExpr := offsetExpr.GetConstExpr(); constExpr != nil {
-				con.str.WriteString(strconv.FormatInt(constExpr.GetInt64Value()+1, 10))
+			// Convert the 0-based offset to a 1-based position; a literal
+			// offset is folded into the position.
+			if offset, ok := intLiteral(offsetExpr); ok {
+				con.str.WriteString(strconv.FormatInt(offset+1, 10))
 			} else {
 				if err := con.writeSubstringBound(offsetExpr, false); err != nil {
 					return err

@@ -37,13 +37,6 @@
 
 # Found by the sync to suite v0.7.0.
 
-- id: strings/index_of_negative_offset
-  reason: >-
-    Real defect: Convert and ConvertParameterized succeed, writing
-    CASE WHEN POSITION('o' IN SUBSTRING(name, 0)) > 0 THEN ... + -1 - 1
-    ELSE -1 END = -1 (INSTR/STRPOS on SQLite/BigQuery), where the suite
-    expects invalid-arguments on every dialect.
-
 - id: json/json_dyn_list_objects_exists
   dialects: [mysql]
   reason: >-
