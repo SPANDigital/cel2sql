@@ -156,7 +156,7 @@ type Dialect interface {
 	WriteJSONArrayLength(w *strings.Builder, writeExpr func() error) error
 
 	// WriteJSONExtractPath writes a JSON path extraction function.
-	// For PostgreSQL: jsonb_extract_path_text(root, 'seg1', 'seg2').
+	// For PostgreSQL: jsonb_extract_path(root, 'seg1', 'seg2').
 	WriteJSONExtractPath(w *strings.Builder, pathSegments []string, writeRoot func() error) error
 
 	// WriteJSONArrayMembership writes a JSON array membership test for the IN operator.
@@ -359,7 +359,9 @@ type ListIndexOperandParenthesizer interface {
 // UNNEST(list) AS x names a one-column table x, so x is a struct and not the
 // element; UNNEST(list) AS _t(x) names the column, and means the element on
 // every version. The converter uses it only after UNNEST, never after a JSON
-// array source such as json_each, whose rows have several columns. A dialect
+// array source such as json_each, whose rows have several columns (a dialect
+// whose JSON array source is an UNNEST writes its alias itself, through
+// JSONArraySourceWriter). A dialect
 // that does not implement it gets " AS <alias>".
 type UnnestAliasWriter interface {
 	// WriteUnnestAlias writes the alias of an UNNEST source, including the
@@ -430,4 +432,97 @@ type ListConcatWriter interface {
 	// writeLHS writes followed by those of the list writeRHS writes. Each is
 	// written as a whole function argument, never in parentheses.
 	WriteListConcat(w *strings.Builder, writeLHS, writeRHS func() error) error
+}
+
+// NumericCastWriter is an optional interface for a dialect whose conversion of
+// a JSON value to a number is not "(expr)" followed by WriteCastToNumeric. A
+// JSON value whose CEL type is a number is extracted as text, and is converted
+// wherever it is compared or is an operand of arithmetic. BigQuery has no ::
+// cast, so it writes CAST(expr AS FLOAT64). A dialect that does not implement
+// it gets "(expr)" and then WriteCastToNumeric: (expr)::numeric on PostgreSQL,
+// (expr) + 0 on MySQL.
+type NumericCastWriter interface {
+	// WriteNumericCast writes the number that the text writeExpr writes holds.
+	// For BigQuery: CAST(expr AS FLOAT64).
+	WriteNumericCast(w *strings.Builder, writeExpr func() error) error
+}
+
+// JSONArraySourceWriter is an optional interface for a dialect whose source
+// for a comprehension over a JSON array is not WriteJSONArrayElements followed
+// by " AS <alias>". On DuckDB json_each(x) AS t binds t to the row of
+// json_each, a struct, so the array is cast to a list and unnested, which binds
+// the element on every version: UNNEST(CAST(x AS VARCHAR[])) AS _t(t).
+type JSONArraySourceWriter interface {
+	// WriteJSONArraySource writes the source of a comprehension over the JSON
+	// array that writeArray writes, and the alias that binds each element to
+	// alias. asText is true when the elements are read as text, as
+	// WriteJSONArrayElements's asText.
+	WriteJSONArraySource(w *strings.Builder, asText bool, writeArray func() error, alias string) error
+}
+
+// JSONAccessRightOperandParenthesizer is an optional interface for a dialect
+// on which a JSON field access must be written in parentheses when it is the
+// right operand of string concatenation or of a regex match against a pattern
+// that is not a literal. On PostgreSQL ||, ~ and ->> have the same precedence
+// and group left to right, so 'x' || page->>'title' is ('x' || page)->>'title'.
+// The left operand needs none: page->>'title' || 'x' groups as intended. A
+// dialect that does not implement it gets the access bare there, unless
+// JSONAccessOperandParenthesizer asks for parentheses.
+type JSONAccessRightOperandParenthesizer interface {
+	// ParenthesizeJSONAccessRightOperand reports whether a JSON access that is
+	// the right operand of operator, "||" or "~" as the converter writes
+	// them, must be put in parentheses.
+	ParenthesizeJSONAccessRightOperand(operator string) bool
+}
+
+// LikePatternConcatWriter is an optional interface for a dialect on which the
+// LIKE pattern that startsWith and endsWith build from a value that is not a
+// literal cannot be joined to '%' with ||. On MySQL || is logical OR, so
+// the pattern is CONCAT(REPLACE(...), '%'). A dialect that does not implement
+// it gets pattern || '%' and '%' || pattern.
+type LikePatternConcatWriter interface {
+	// WriteLikePatternConcat writes the string writeLHS writes followed by the
+	// string writeRHS writes.
+	WriteLikePatternConcat(w *strings.Builder, writeLHS, writeRHS func() error) error
+}
+
+// StringPositionWriter is an optional interface for a dialect without the
+// syntax POSITION(needle IN haystack). The converter uses it for indexOf and
+// lastIndexOf. SQLite reads POSITION(x IN name) as a subquery of a table
+// named name, so it writes INSTR(haystack, needle); BigQuery writes
+// STRPOS(haystack, needle). A dialect that does not implement it gets
+// POSITION(needle IN haystack).
+type StringPositionWriter interface {
+	// WriteStringPosition writes the 1-based position of the first occurrence
+	// of the string writeNeedle writes in the string writeHaystack writes, 0
+	// when there is none.
+	WriteStringPosition(w *strings.Builder, writeHaystack, writeNeedle func() error) error
+}
+
+// StringReverseWriter is an optional interface for a dialect whose reversal
+// of a string is not REVERSE(expr), or which has none. The converter uses it
+// for reverse and lastIndexOf. SQLite has no REVERSE function, so it returns
+// ErrUnsupportedFeature. A dialect that does not implement it gets
+// REVERSE(expr).
+type StringReverseWriter interface {
+	// WriteStringReverse writes the string that writeExpr writes, reversed.
+	WriteStringReverse(w *strings.Builder, writeExpr func() error) error
+}
+
+// ListSubquerySourceWriter is an optional interface for a dialect on which the
+// list that a map or filter comprehension builds cannot be the source of
+// another comprehension as the subquery that WriteArraySubqueryOpen begins. On
+// MySQL a subquery inside the argument of JSON_TABLE does not see the columns
+// of the row, so string_list.map(x, x + "!").exists(y, ...) fails ("Unknown
+// column 'string_list' in 'a table function argument'"). Such a dialect writes
+// the elements as a derived table instead, one row per element, whose rows
+// WriteIterVarRef reads. A dialect that does not implement it gets the array
+// subquery inside WriteUnnest.
+type ListSubquerySourceWriter interface {
+	// WriteListSubquerySource writes, as a comprehension source, the rows of
+	// the subquery that selects the element writeElement writes from the
+	// source and condition that writeFrom writes (everything after FROM). The
+	// converter writes the alias after it. For MySQL:
+	// (SELECT elem AS value FROM <from>).
+	WriteListSubquerySource(w *strings.Builder, writeElement, writeFrom func() error) error
 }

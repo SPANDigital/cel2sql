@@ -24,11 +24,14 @@ func init() {
 var _ dialect.Dialect = (*Dialect)(nil)
 
 // MySQL writes a nested JSON access as one path, its own regex match against
-// a pattern expression, and its own list concatenation.
+// a pattern expression, its own list concatenation, its own join of a LIKE
+// pattern built at run time, and a map or filter as a derived table.
 var (
-	_ dialect.JSONPathAccessWriter = (*Dialect)(nil)
-	_ dialect.RegexMatchExprWriter = (*Dialect)(nil)
-	_ dialect.ListConcatWriter     = (*Dialect)(nil)
+	_ dialect.JSONPathAccessWriter     = (*Dialect)(nil)
+	_ dialect.RegexMatchExprWriter     = (*Dialect)(nil)
+	_ dialect.ListConcatWriter         = (*Dialect)(nil)
+	_ dialect.LikePatternConcatWriter  = (*Dialect)(nil)
+	_ dialect.ListSubquerySourceWriter = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -688,5 +691,30 @@ func (d *Dialect) WriteComprehensionNotExists(w *strings.Builder, writeBody func
 		return err
 	}
 	w.WriteString(") = 0")
+	return nil
+}
+
+// WriteLikePatternConcat writes CONCAT(lhs, rhs). It implements
+// dialect.LikePatternConcatWriter: || is logical OR on MySQL, and
+// pattern || '%' ESCAPE ... is a syntax error there.
+func (d *Dialect) WriteLikePatternConcat(w *strings.Builder, writeLHS, writeRHS func() error) error {
+	return d.WriteStringConcat(w, writeLHS, writeRHS)
+}
+
+// WriteListSubquerySource writes (SELECT elem AS value FROM <from>), a
+// derived table with the column value that WriteIterVarRef reads. It
+// implements dialect.ListSubquerySourceWriter. A subquery in the argument of
+// JSON_TABLE does not see the columns of the row on MySQL 8.0 and 8.4; a
+// derived table does.
+func (d *Dialect) WriteListSubquerySource(w *strings.Builder, writeElement, writeFrom func() error) error {
+	w.WriteString("(SELECT ")
+	if err := writeElement(); err != nil {
+		return err
+	}
+	w.WriteString(" AS value FROM ")
+	if err := writeFrom(); err != nil {
+		return err
+	}
+	w.WriteString(")")
 	return nil
 }

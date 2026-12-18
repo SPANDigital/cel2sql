@@ -38,7 +38,7 @@ When implementing a new dialect, scan each row to find which existing dialect's 
 
 | Method | PostgreSQL | DuckDB | MySQL | SQLite | BigQuery | Spark | OpenSearch |
 |---|---|---|---|---|---|---|---|
-| `WriteCastToNumeric` | `::numeric` | `::DOUBLE` | ` + 0` | ` + 0` | `::FLOAT64` | ` + 0` | (no-op; object sub-fields are typed) |
+| `WriteCastToNumeric` | `::numeric` | `::DOUBLE` | ` + 0` | ` + 0` | `::FLOAT64` (unused: `NumericCastWriter`) | ` + 0` | (no-op; object sub-fields are typed) |
 | `WriteTypeName` (int) | `BIGINT` | `BIGINT` | `SIGNED` | `INTEGER` | `INT64` | `BIGINT` |
 | `WriteTypeName` (string) | `TEXT` | `VARCHAR` | `CHAR` | `TEXT` | `STRING` | `STRING` |
 | `WriteTypeName` (bool) | `BOOLEAN` | `BOOLEAN` | `UNSIGNED` | `INTEGER` | `BOOL` | `BOOLEAN` |
@@ -64,7 +64,7 @@ When implementing a new dialect, scan each row to find which existing dialect's 
 | `WriteJSONFieldAccess` (final) | `b->>'f'` | `b->>'f'` | `b->>'$.f'` | `json_extract(b, '$.f')` | `JSON_VALUE(b, '$.f')` | `get_json_object(b, '$.f')` |
 | `WriteJSONFieldAccess` (intermediate) | `b->'f'` | `b->'f'` | `b->'$.f'` | `json_extract(b, '$.f')` | `JSON_QUERY(b, '$.f')` | `get_json_object(b, '$.f')` |
 | `WriteJSONExistence` | `b ? 'f'` | `json_exists(b, '$.f')` | `JSON_CONTAINS_PATH(b, 'one', '$.f')` | `json_type(b, '$.f') IS NOT NULL` | `JSON_VALUE(b, '$.f') IS NOT NULL` | `get_json_object(b, '$.f') IS NOT NULL` |
-| `WriteJSONArrayElements` | `jsonb_array_elements(e)` (must be set-returning!) | `json_each(e)` | varies | `json_each(e)` | `UNNEST(JSON_QUERY_ARRAY(e))` | `EXPLODE(from_json(e, 'ARRAY<STRING>'))` |
+| `WriteJSONArrayElements` | `jsonb_array_elements(e)` (must be set-returning!) | `json_each(e)` (the converter uses `JSONArraySourceWriter`) | varies | `json_each(e)` | `UNNEST(JSON_VALUE_ARRAY(e))` as text, else `UNNEST(JSON_QUERY_ARRAY(e))` | `EXPLODE(from_json(e, 'ARRAY<STRING>'))` |
 | `WriteJSONArrayMembership` (RHS of `lhs = `) | `ANY(ARRAY(SELECT jsonb_func(e)))` | `EXISTS (SELECT 1 FROM json_each(e) WHERE json_extract_string(value, '$') = elem)` | `JSON_OVERLAPS(JSON_ARRAY(elem), e)` | `(SELECT value FROM json_each(e))` | `UNNEST(JSON_VALUE_ARRAY(e))` | `(SELECT col FROM (SELECT EXPLODE(from_json(e, 'ARRAY<STRING>')) AS col) t)` |
 
 ## Timestamps
@@ -126,4 +126,11 @@ A dialect implements these only when its SQL differs from what the converter wri
 | `JSONPathAccessWriter` | MySQL, DuckDB | nested JSON access in one call: `b->>'$.a.f'` (MySQL); `(b->'a'->>'f')` (DuckDB) |
 | `JSONAccessOperandParenthesizer` | DuckDB | a JSON access that is an operand is parenthesized, `age > 30 AND (b->>'f') = 'x'`, `'x' = (b->>'f')`, unless it is the left operand of a comparison that is a whole condition or parenthesized group (before DuckDB 2.0, `->>` binds more loosely than an operator to its left) |
 | `RegexMatchExprWriter` | MySQL, DuckDB, BigQuery, Spark, OpenSearch | `matches()` with a pattern that is not a literal: `t REGEXP p`, `regexp_matches(t, p)`, `REGEXP_CONTAINS(t, p)`, `t RLIKE p`, `(t REGEXP p) = 1`; without it, `t ~ p` |
-| `ListConcatWriter` | MySQL | `list + list`: `JSON_MERGE_PRESERVE(a, b)` (`\|\|` is logical OR on MySQL); without it, `a \|\| b` |
+| `ListConcatWriter` | MySQL, SQLite | `list + list`: `JSON_MERGE_PRESERVE(a, b)` (`\|\|` is logical OR on MySQL); unsupported on SQLite (no function joins two JSON arrays); without it, `a \|\| b` |
+| `NumericCastWriter` | BigQuery | a JSON number compared or in arithmetic: `CAST(e AS FLOAT64)`; without it, `(e)` and `WriteCastToNumeric` |
+| `JSONArraySourceWriter` | DuckDB | a comprehension over a JSON array: `UNNEST(CAST(e AS VARCHAR[])) AS _t(x)` (`JSON[]` for objects); without it, `WriteJSONArrayElements(e) AS x` |
+| `JSONAccessRightOperandParenthesizer` | PostgreSQL | a JSON access on the right of `\|\|` or `~` is parenthesized: `'x' \|\| (b->>'f')` (they share the precedence of `->>`) |
+| `LikePatternConcatWriter` | MySQL | `startsWith`/`endsWith` with a pattern that is not a literal: `CONCAT(REPLACE(…), '%')`; without it, `REPLACE(…) \|\| '%'` |
+| `StringPositionWriter` | SQLite, BigQuery | `indexOf`/`lastIndexOf`: `INSTR(s, x)`, `STRPOS(s, x)`; without it, `POSITION(x IN s)` |
+| `StringReverseWriter` | SQLite | `reverse`/`lastIndexOf`: unsupported (no `REVERSE`); without it, `REVERSE(s)` |
+| `ListSubquerySourceWriter` | MySQL | a `map`/`filter` iterated by another comprehension: derived table `(SELECT e AS value FROM …) AS y`; without it, the array subquery inside `WriteUnnest` |

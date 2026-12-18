@@ -26,6 +26,12 @@ var _ dialect.Dialect = (*Dialect)(nil)
 // BigQuery writes its own regex match against a pattern expression.
 var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
 
+// Optional interfaces the converter checks for.
+var (
+	_ dialect.NumericCastWriter    = (*Dialect)(nil)
+	_ dialect.StringPositionWriter = (*Dialect)(nil)
+)
+
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.BigQuery }
 
@@ -138,8 +144,9 @@ func (d *Dialect) WriteArrayMembership(w *strings.Builder, writeElem func() erro
 
 // WriteCastToNumeric writes a BigQuery numeric cast (CAST(... AS FLOAT64)).
 func (d *Dialect) WriteCastToNumeric(w *strings.Builder) {
-	// BigQuery doesn't have a ::type cast syntax; this is used after expressions.
-	// For BigQuery, the converter should use CAST(expr AS FLOAT64) instead.
+	// BigQuery has no ::type cast syntax. The converter does not call this for
+	// BigQuery: it uses WriteNumericCast (dialect.NumericCastWriter), which
+	// writes CAST(expr AS FLOAT64).
 	w.WriteString("::FLOAT64")
 }
 
@@ -301,8 +308,16 @@ func (d *Dialect) WriteJSONExistence(w *strings.Builder, _ bool, fieldName strin
 }
 
 // WriteJSONArrayElements writes BigQuery JSON array expansion.
-func (d *Dialect) WriteJSONArrayElements(w *strings.Builder, _ bool, _ bool, writeExpr func() error) error {
-	w.WriteString("UNNEST(JSON_QUERY_ARRAY(")
+//
+// Elements read as text use JSON_VALUE_ARRAY, which gives each string without
+// its quotes; JSON_QUERY_ARRAY gives each element as JSON, and a string keeps
+// its quotes, so t LIKE 'elec%' would never match.
+func (d *Dialect) WriteJSONArrayElements(w *strings.Builder, _ bool, asText bool, writeExpr func() error) error {
+	if asText {
+		w.WriteString("UNNEST(JSON_VALUE_ARRAY(")
+	} else {
+		w.WriteString("UNNEST(JSON_QUERY_ARRAY(")
+	}
 	if err := writeExpr(); err != nil {
 		return err
 	}
@@ -624,6 +639,32 @@ func (d *Dialect) WriteComprehensionExists(w *strings.Builder, writeBody func() 
 func (d *Dialect) WriteComprehensionNotExists(w *strings.Builder, writeBody func() error) error {
 	w.WriteString("NOT EXISTS (SELECT 1 FROM ")
 	if err := writeBody(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteNumericCast writes CAST(expr AS FLOAT64). It implements
+// dialect.NumericCastWriter: BigQuery has no :: cast.
+func (d *Dialect) WriteNumericCast(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CAST(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(" AS FLOAT64)")
+	return nil
+}
+
+// WriteStringPosition writes STRPOS(haystack, needle). It implements
+// dialect.StringPositionWriter: BigQuery has no POSITION(needle IN haystack).
+func (d *Dialect) WriteStringPosition(w *strings.Builder, writeHaystack, writeNeedle func() error) error {
+	w.WriteString("STRPOS(")
+	if err := writeHaystack(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	if err := writeNeedle(); err != nil {
 		return err
 	}
 	w.WriteString(")")

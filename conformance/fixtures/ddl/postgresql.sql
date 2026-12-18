@@ -40,3 +40,4 @@ INSERT INTO product (id, name, price, metadata, attributes, tags) VALUES (1, 'Wi
 INSERT INTO product (id, name, price, metadata, attributes, tags) VALUES (2, 'Gadget', 19.5, '{"brand":"Globex","specs":{"color":"blue"}}', '{"size":"M"}', '["toys"]');
 INSERT INTO product (id, name, price, metadata, attributes, tags) VALUES (3, 'Thing', 1, '{}', '{}', '[]');
 INSERT INTO product (id, name, price, metadata, attributes, tags) VALUES (4, 'Blank', 5, '{"brand":null}', '{"size":null}', '["electronics"]');
+INSERT INTO product (id, name, price, metadata, attributes, tags) VALUES (5, 'Shell', 2, '{"specs":{"color":null}}', '{}', '[]');

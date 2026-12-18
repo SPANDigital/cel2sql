@@ -159,7 +159,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_jsonb_nested_field",
 			celExpr:       `has(information_assets.metadata.corpus.section)`,
 			table:         "information_assets",
-			expectedSQL:   `jsonb_extract_path_text(information_assets.metadata, 'corpus', 'section') IS NOT NULL`,
+			expectedSQL:   `jsonb_extract_path(information_assets.metadata, 'corpus', 'section') IS NOT NULL`,
 			expectedCount: 6, // All records have metadata.corpus.section
 			description:   "Test has() for nested JSONB field existence",
 		},
@@ -183,7 +183,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_jsonb_deeply_nested_field",
 			celExpr:       `has(information_assets.metadata.corpus.tags)`,
 			table:         "information_assets",
-			expectedSQL:   `jsonb_extract_path_text(information_assets.metadata, 'corpus', 'tags') IS NOT NULL`,
+			expectedSQL:   `jsonb_extract_path(information_assets.metadata, 'corpus', 'tags') IS NOT NULL`,
 			expectedCount: 6, // All records have corpus.tags
 			description:   "Test has() for deeply nested JSONB field existence",
 		},
@@ -191,7 +191,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_jsonb_version_field",
 			celExpr:       `has(information_assets.metadata.version.major)`,
 			table:         "information_assets",
-			expectedSQL:   `jsonb_extract_path_text(information_assets.metadata, 'version', 'major') IS NOT NULL`,
+			expectedSQL:   `jsonb_extract_path(information_assets.metadata, 'version', 'major') IS NOT NULL`,
 			expectedCount: 6, // All records have version.major
 			description:   "Test has() for nested version field",
 		},
@@ -199,7 +199,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_jsonb_author_department",
 			celExpr:       `has(information_assets.metadata.author.department)`,
 			table:         "information_assets",
-			expectedSQL:   `jsonb_extract_path_text(information_assets.metadata, 'author', 'department') IS NOT NULL`,
+			expectedSQL:   `jsonb_extract_path(information_assets.metadata, 'author', 'department') IS NOT NULL`,
 			expectedCount: 6, // All records have author.department
 			description:   "Test has() for author department field",
 		},
@@ -215,7 +215,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_documents_deep_nested",
 			celExpr:       `has(documents.content.metadata.corpus.section)`,
 			table:         "documents",
-			expectedSQL:   `jsonb_extract_path_text(documents.content, 'metadata', 'corpus', 'section') IS NOT NULL`,
+			expectedSQL:   `jsonb_extract_path(documents.content, 'metadata', 'corpus', 'section') IS NOT NULL`,
 			expectedCount: 3, // Documents with content.metadata.corpus.section
 			description:   "Test has() for deeply nested document field",
 		},
@@ -223,7 +223,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_classification_security",
 			celExpr:       `has(information_assets.classification.security.level)`,
 			table:         "information_assets",
-			expectedSQL:   `jsonb_extract_path_text(information_assets.classification, 'security', 'level') IS NOT NULL`,
+			expectedSQL:   `jsonb_extract_path(information_assets.classification, 'security', 'level') IS NOT NULL`,
 			expectedCount: 6, // All records have classification.security.level
 			description:   "Test has() for classification security level",
 		},
@@ -231,7 +231,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_conditional_and",
 			celExpr:       `has(information_assets.metadata.corpus.section) && information_assets.metadata.corpus.section == "Getting Started"`,
 			table:         "information_assets",
-			expectedSQL:   `jsonb_extract_path_text(information_assets.metadata, 'corpus', 'section') IS NOT NULL AND information_assets.metadata->'corpus'->>'section' = 'Getting Started'`,
+			expectedSQL:   `jsonb_extract_path(information_assets.metadata, 'corpus', 'section') IS NOT NULL AND information_assets.metadata->'corpus'->>'section' = 'Getting Started'`,
 			expectedCount: 2, // Records where corpus.section exists AND equals "Getting Started"
 			description:   "Test has() combined with equality condition",
 		},
@@ -239,7 +239,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_conditional_or",
 			celExpr:       `has(information_assets.metadata.nonexistent) || has(information_assets.metadata.corpus.section)`,
 			table:         "information_assets",
-			expectedSQL:   `information_assets.metadata ? 'nonexistent' OR jsonb_extract_path_text(information_assets.metadata, 'corpus', 'section') IS NOT NULL`,
+			expectedSQL:   `information_assets.metadata ? 'nonexistent' OR jsonb_extract_path(information_assets.metadata, 'corpus', 'section') IS NOT NULL`,
 			expectedCount: 6, // All records have corpus.section even though none have nonexistent
 			description:   "Test has() with OR condition",
 		},
@@ -272,8 +272,8 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 				if strings.Contains(tc.expectedSQL, "?") {
 					assert.Contains(t, sqlCondition, "?", "SQL should contain JSONB existence operator")
 				}
-				if strings.Contains(tc.expectedSQL, "jsonb_extract_path_text") {
-					assert.Contains(t, sqlCondition, "jsonb_extract_path_text", "SQL should contain path extraction function")
+				if strings.Contains(tc.expectedSQL, "jsonb_extract_path") {
+					assert.Contains(t, sqlCondition, "jsonb_extract_path", "SQL should contain path extraction function")
 				}
 				if strings.Contains(tc.expectedSQL, "IS NOT NULL") {
 					assert.Contains(t, sqlCondition, "IS NOT NULL", "SQL should contain NOT NULL check")

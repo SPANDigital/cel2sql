@@ -154,3 +154,252 @@
   rows:
     dataset: people
     ids: [15]
+
+- id: comprehensions/all_int_list
+  note: |-
+    all() over a list of ints. Only row 2's scores hold a value under 60; an empty list satisfies all(). On MySQL the element is TEXT from JSON_TABLE, and the comparison with an integer is numeric.
+  cel: scores.all(s, s >= 60)
+  env: default
+  sql:
+    postgresql: NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS s WHERE NOT (s >= 60))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(scores, '$[*]' COLUMNS(value TEXT PATH '$')) AS s WHERE NOT (s.value >= 60)) = 0
+    sqlite: NOT EXISTS (SELECT 1 FROM json_each(scores) AS s WHERE NOT (s.value >= 60))
+    duckdb: NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS _t(s) WHERE NOT (s >= 60))
+    bigquery: NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS s WHERE NOT (s >= 60))
+    spark: NOT EXISTS (SELECT 1 FROM EXPLODE(scores) AS s WHERE NOT (s >= 60))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+
+- id: comprehensions/exists_outer_column
+  note: |-
+    The predicate refers to a column of the row as well as to the element. Row 1's 85 is under 90, three times its age; row 2's 55 is not under 51.
+  cel: scores.exists(s, s < age * 3)
+  env: default
+  sql:
+    postgresql: EXISTS (SELECT 1 FROM UNNEST(scores) AS s WHERE s < age * 3)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(scores, '$[*]' COLUMNS(value TEXT PATH '$')) AS s WHERE s.value < age * 3) > 0
+    sqlite: EXISTS (SELECT 1 FROM json_each(scores) AS s WHERE s.value < age * 3)
+    duckdb: EXISTS (SELECT 1 FROM UNNEST(scores) AS _t(s) WHERE s < age * 3)
+    bigquery: EXISTS (SELECT 1 FROM UNNEST(scores) AS s WHERE s < age * 3)
+    spark: EXISTS (SELECT 1 FROM EXPLODE(scores) AS s WHERE s < age * 3)
+    opensearch: EXISTS (SELECT * FROM scores AS s WHERE s < age * 3)
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: comprehensions/exists_literal_list
+  note: exists() over a literal list, compared with a column of the row. Rows 2 and 3 are 17 and 45.
+  cel: '[17, 45].exists(a, a == age)'
+  env: default
+  sql:
+    postgresql: EXISTS (SELECT 1 FROM UNNEST(ARRAY[17, 45]) AS a WHERE a = age)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY(17, 45), '$[*]' COLUMNS(value TEXT PATH '$')) AS a WHERE a.value = age) > 0
+    sqlite: EXISTS (SELECT 1 FROM json_each(json_array(17, 45)) AS a WHERE a.value = age)
+    duckdb: EXISTS (SELECT 1 FROM UNNEST([17, 45]) AS _t(a) WHERE a = age)
+    bigquery: EXISTS (SELECT 1 FROM UNNEST([17, 45]) AS a WHERE a = age)
+    spark: EXISTS (SELECT 1 FROM EXPLODE(array(17, 45)) AS a WHERE a = age)
+    opensearch: EXISTS (SELECT * FROM (17, 45) AS a WHERE a = age)
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: comprehensions/exists_one_literal_list
+  note: exists_one() over a literal list. Exactly one of 10, 20 and 30 is greater than the age when the age is at least 20 and under 30.
+  cel: '[10, 20, 30].exists_one(x, x > age)'
+  env: default
+  sql:
+    postgresql: (SELECT COUNT(*) FROM UNNEST(ARRAY[10, 20, 30]) AS x WHERE x > age) = 1
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY(10, 20, 30), '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value > age) = 1
+    sqlite: (SELECT COUNT(*) FROM json_each(json_array(10, 20, 30)) AS x WHERE x.value > age) = 1
+    duckdb: (SELECT COUNT(*) FROM UNNEST([10, 20, 30]) AS _t(x) WHERE x > age) = 1
+    bigquery: (SELECT COUNT(*) FROM UNNEST([10, 20, 30]) AS x WHERE x > age) = 1
+    spark: (SELECT COUNT(*) FROM EXPLODE(array(10, 20, 30)) AS x WHERE x > age) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [4, 5, 6, 7, 8, 9, 10, 23, 24, 25, 26]
+
+- id: comprehensions/all_literal_list_string_column
+  note: all() over a literal list of strings, compared with a string column. Rows 11, 12 and 13 are named a or b.
+  cel: |-
+    ["a", "b"].all(x, x != name)
+  env: default
+  sql:
+    postgresql: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(ARRAY['a', 'b']) AS x WHERE NOT (x != name))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY('a', 'b'), '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value != name)) = 0
+    sqlite: |-
+      NOT EXISTS (SELECT 1 FROM json_each(json_array('a', 'b')) AS x WHERE NOT (x.value != name))
+    duckdb: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(['a', 'b']) AS _t(x) WHERE NOT (x != name))
+    bigquery: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(['a', 'b']) AS x WHERE NOT (x != name))
+    spark: |-
+      NOT EXISTS (SELECT 1 FROM EXPLODE(array('a', 'b')) AS x WHERE NOT (x != name))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    except:
+      mysql: |-
+        The fixtures declare name utf8mb4_0900_as_cs (SPEC.md, "Tested engines"), and a JSON_TABLE column has the connection's default collation, so comparing the two fails on 8.0 and 8.4 ("Illegal mix of collations"). With the default collation on both sides the expected text selects these rows. See SPEC.md, "Tested engines".
+
+- id: comprehensions/exists_starts_with_element
+  note: |-
+    startsWith() whose prefix is the element, not a literal, so the wildcards in it are escaped in SQL with REPLACE. Unescaped, the prefix 5_ would match row 19, 555-1234. On MySQL || is logical OR, so the prefix and '%' are joined with CONCAT: REPLACE(...) || '%' is a syntax error before ESCAPE on 8.0 and 8.4.
+  cel: |-
+    ["5_", "Al"].exists(p, name.startsWith(p))
+  env: default
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY['5_', 'Al']) AS p WHERE name LIKE REPLACE(REPLACE(REPLACE(p, '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE E'\\')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY('5_', 'Al'), '$[*]' COLUMNS(value TEXT PATH '$')) AS p WHERE name LIKE CONCAT(REPLACE(REPLACE(REPLACE(p.value, '\\', '\\\\'), '%', '\\%'), '_', '\\_'), '%') ESCAPE '\\') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_array('5_', 'Al')) AS p WHERE name LIKE REPLACE(REPLACE(REPLACE(p.value, '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(['5_', 'Al']) AS _t(p) WHERE name LIKE REPLACE(REPLACE(REPLACE(p, '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(['5_', 'Al']) AS p WHERE name LIKE REPLACE(REPLACE(REPLACE(p, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%')
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(array('5_', 'Al')) AS p WHERE name LIKE REPLACE(REPLACE(REPLACE(p, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' ESCAPE '\\')
+    opensearch: |-
+      EXISTS (SELECT * FROM ('5_', 'Al') AS p WHERE name LIKE REPLACE(REPLACE(REPLACE(p, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%')
+  rows:
+    dataset: people
+    ids: [1]
+    except:
+      mysql: |-
+        Comparing name with a JSON_TABLE column fails on the fixtures' collation ("Illegal mix of collations"), as in comprehensions/all_literal_list_string_column. With the default collation on both sides the expected text selects row 1 and not row 19.
+
+- id: comprehensions/map_then_exists
+  note: |-
+    exists() over the result of map(). On MySQL, JSON_TABLE((SELECT JSON_ARRAYAGG(...) FROM JSON_TABLE(string_list, ...)), ...) fails on 8.0 and 8.4 ("Unknown column 'string_list' in 'a table function argument'"): a subquery in the argument of JSON_TABLE does not see the row's columns. The mapped values are a derived table instead, which does.
+  cel: |-
+    string_list.map(x, x + "!").exists(y, y == "good!")
+  env: default
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x || '!' FROM UNNEST(string_list) AS x)) AS y WHERE y = 'good!')
+    mysql: |-
+      (SELECT COUNT(*) FROM (SELECT CONCAT(x.value, '!') AS value FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x) AS y WHERE y.value = 'good!') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each((SELECT json_group_array(x.value || '!') FROM json_each(string_list) AS x)) AS y WHERE y.value = 'good!')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x || '!' FROM UNNEST(string_list) AS _t(x))) AS _t(y) WHERE y = 'good!')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x || '!' FROM UNNEST(string_list) AS x)) AS y WHERE y = 'good!')
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE((SELECT collect_list(concat(x, '!')) FROM EXPLODE(string_list) AS x)) AS y WHERE y = 'good!')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [15]
+
+- id: comprehensions/filter_then_exists
+  note: exists() over the result of filter(). On MySQL the filtered elements are a derived table, for the reason given in comprehensions/map_then_exists. Row 15 holds good and bad.
+  cel: |-
+    string_list.filter(x, x != "bad").exists(y, y == "good")
+  env: default
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')) AS y WHERE y = 'good')
+    mysql: |-
+      (SELECT COUNT(*) FROM (SELECT x.value AS value FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value != 'bad') AS y WHERE y.value = 'good') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each((SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value != 'bad')) AS y WHERE y.value = 'good')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x != 'bad')) AS _t(y) WHERE y = 'good')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')) AS y WHERE y = 'good')
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE((SELECT collect_list(x) FROM EXPLODE(string_list) AS x WHERE x != 'bad')) AS y WHERE y = 'good')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [15]
+
+- id: comprehensions/nested_exists
+  note: A comprehension inside another, over the same column, whose predicate uses both iteration variables. Rows 1 and 15 hold two different strings; row 16 holds unique twice.
+  cel: string_list.exists(x, string_list.exists(y, x != y))
+  env: default
+  sql:
+    postgresql: EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS y WHERE x != y))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS y WHERE x.value != y.value) > 0) > 0
+    sqlite: EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE EXISTS (SELECT 1 FROM json_each(string_list) AS y WHERE x.value != y.value))
+    duckdb: EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(y) WHERE x != y))
+    bigquery: EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS y WHERE x != y))
+    spark: EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE EXISTS (SELECT 1 FROM EXPLODE(string_list) AS y WHERE x != y))
+    opensearch: EXISTS (SELECT * FROM string_list AS x WHERE EXISTS (SELECT * FROM string_list AS y WHERE x != y))
+  rows:
+    dataset: people
+    ids: [1, 15]
+
+- id: comprehensions/nesting_at_limit
+  note: |-
+    Three comprehensions nested, the most a port converts by default (see SPEC.md, "Limits"). The innermost refers to the outermost variable.
+  cel: string_list.exists(a, string_list.exists(b, string_list.exists(c, a != c)))
+  env: default
+  sql:
+    postgresql: EXISTS (SELECT 1 FROM UNNEST(string_list) AS a WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS b WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS c WHERE a != c)))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS a WHERE (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS b WHERE (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS c WHERE a.value != c.value) > 0) > 0) > 0
+    sqlite: EXISTS (SELECT 1 FROM json_each(string_list) AS a WHERE EXISTS (SELECT 1 FROM json_each(string_list) AS b WHERE EXISTS (SELECT 1 FROM json_each(string_list) AS c WHERE a.value != c.value)))
+    duckdb: EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(a) WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(b) WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(c) WHERE a != c)))
+    bigquery: EXISTS (SELECT 1 FROM UNNEST(string_list) AS a WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS b WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS c WHERE a != c)))
+    spark: EXISTS (SELECT 1 FROM EXPLODE(string_list) AS a WHERE EXISTS (SELECT 1 FROM EXPLODE(string_list) AS b WHERE EXISTS (SELECT 1 FROM EXPLODE(string_list) AS c WHERE a != c)))
+    opensearch: EXISTS (SELECT * FROM string_list AS a WHERE EXISTS (SELECT * FROM string_list AS b WHERE EXISTS (SELECT * FROM string_list AS c WHERE a != c)))
+  rows:
+    dataset: people
+    ids: [1, 15]
+
+- id: comprehensions/nesting_over_limit
+  note: |-
+    Four comprehensions nested, one more than a port converts by default (see SPEC.md, "Limits"). Each level is a correlated subquery, so the limit bounds the cost of the SQL.
+  cel: string_list.exists(a, string_list.exists(b, string_list.exists(c, string_list.exists(d, a == d))))
+  env: default
+  error:
+    kind: limit-exceeded
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: comprehensions/exists_negated
+  note: NOT before exists(). On MySQL exists() is a COUNT(*) comparison, and NOT binds more loosely than >, so NOT (SELECT COUNT(*) ...) > 0 is NOT ((...) > 0). Only row 1 holds a.
+  cel: |-
+    !string_list.exists(x, x == "a")
+  env: default
+  sql:
+    postgresql: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'a')
+    mysql: |-
+      NOT (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'a') > 0
+    sqlite: |-
+      NOT EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE x.value = 'a')
+    duckdb: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE x = 'a')
+    bigquery: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'a')
+    spark: |-
+      NOT EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE x = 'a')
+    opensearch: |-
+      NOT EXISTS (SELECT * FROM string_list AS x WHERE x = 'a')
+  rows:
+    dataset: people
+    ids: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]

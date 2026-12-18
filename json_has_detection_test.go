@@ -48,7 +48,7 @@ func TestHasUsesSchemaNotColumnName(t *testing.T) {
 		{
 			name:    "nested path below a non-listed jsonb column",
 			celExpr: `has(rec.payload.user.name)`,
-			wantSQL: `jsonb_extract_path_text(rec.payload, 'user', 'name') IS NOT NULL`,
+			wantSQL: `jsonb_extract_path(rec.payload, 'user', 'name') IS NOT NULL`,
 		},
 		{
 			name:    "non-JSON column falls through to a null check",

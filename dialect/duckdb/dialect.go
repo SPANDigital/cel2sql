@@ -24,8 +24,8 @@ func init() {
 var _ dialect.Dialect = (*Dialect)(nil)
 
 // DuckDB implements the optional bytes interfaces, and writes its own UNNEST
-// alias, nested JSON access, JSON access operands and regex match against a
-// pattern expression.
+// alias, nested JSON access, JSON access operands, regex match against a
+// pattern expression and comprehension source over a JSON array.
 var (
 	_ dialect.BytesLengthWriter              = (*Dialect)(nil)
 	_ dialect.TypedBytesLiteralWriter        = (*Dialect)(nil)
@@ -33,6 +33,7 @@ var (
 	_ dialect.JSONPathAccessWriter           = (*Dialect)(nil)
 	_ dialect.JSONAccessOperandParenthesizer = (*Dialect)(nil)
 	_ dialect.RegexMatchExprWriter           = (*Dialect)(nil)
+	_ dialect.JSONArraySourceWriter          = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -702,5 +703,26 @@ func (d *Dialect) WriteComprehensionNotExists(w *strings.Builder, writeBody func
 		return err
 	}
 	w.WriteString(")")
+	return nil
+}
+
+// WriteJSONArraySource writes UNNEST(CAST(array AS VARCHAR[])) AS _t(alias),
+// or JSON[] in place of VARCHAR[] for elements read as JSON. It implements
+// dialect.JSONArraySourceWriter. json_each(array) AS alias binds alias to
+// the row of json_each, a struct, so alias = 'x' fails; and UNNEST of the
+// ->> text fails, as UNNEST takes a list. The cast gives each element of a
+// JSON array of strings as text without its quotes, on 1.4.5, 1.5.6 and
+// 2.0.0, and _t(alias) names the element as WriteUnnestAlias does.
+func (d *Dialect) WriteJSONArraySource(w *strings.Builder, asText bool, writeArray func() error, alias string) error {
+	w.WriteString("UNNEST(CAST(")
+	if err := writeArray(); err != nil {
+		return err
+	}
+	if asText {
+		w.WriteString(" AS VARCHAR[]))")
+	} else {
+		w.WriteString(" AS JSON[]))")
+	}
+	d.WriteUnnestAlias(w, alias)
 	return nil
 }

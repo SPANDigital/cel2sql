@@ -805,9 +805,11 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		rhsParen = isSamePrecedence(fun, rhs)
 	}
 
-	// A JSON text access compared with a number is written in parentheses
-	// and cast below.
-	needsNumericCasting := con.isJSONTextExtraction(lhs) && isNumericComparison(fun) && isNumericType(rhsType)
+	// A JSON value used as a number, compared or in arithmetic, is extracted
+	// as text and converted to a number (SPEC "JSON numbers"); the conversion
+	// brings its own parentheses.
+	lhsNumber := con.isJSONNumberOperand(fun, lhs, rhs)
+	rhsNumber := con.isJSONNumberOperand(fun, rhs, lhs)
 
 	// On a dialect that needs it (DuckDB before 2.0), a JSON access that is
 	// an operand is written in parentheses, unless nothing can stand to its
@@ -817,19 +819,27 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 	// (EXISTS (... WHERE value = elem)); the list of IN is a function
 	// argument on every dialect, and is left alone.
 	// (isNumericComparison is true for every comparison operator.)
-	if !lhsParen && !needsNumericCasting && con.jsonAccessOperandNeedsParens(lhs) &&
+	if !lhsParen && !lhsNumber && con.jsonAccessOperandNeedsParens(lhs) &&
 		(!whole || !isNumericComparison(fun)) {
 		lhsParen = true
 	}
-	if !rhsParen && fun != operators.In && con.jsonAccessOperandNeedsParens(rhs) {
+	if !rhsParen && !rhsNumber && fun != operators.In && con.jsonAccessOperandNeedsParens(rhs) {
 		rhsParen = true
 	}
 
 	// Handle string concatenation via dialect before writing LHS.
 	// This allows MySQL to use CONCAT() instead of ||.
+	// One string operand is enough: CEL's + takes a string only with another
+	// string, so the other is a string too, though it may be typed dyn, as a
+	// JSON value is.
 	if fun == operators.Add &&
-		((lhsType.GetPrimitive() == exprpb.Type_STRING && rhsType.GetPrimitive() == exprpb.Type_STRING) ||
-			(isStringLiteral(lhs) || isStringLiteral(rhs))) {
+		(lhsType.GetPrimitive() == exprpb.Type_STRING || rhsType.GetPrimitive() == exprpb.Type_STRING ||
+			isStringLiteral(lhs) || isStringLiteral(rhs)) {
+		// On PostgreSQL || and ->> group left to right at one precedence, so
+		// a JSON access on the right is parenthesized.
+		if !rhsParen && con.jsonAccessRightOperandNeedsParens("||", rhs) {
+			rhsParen = true
+		}
 		return con.dialect.WriteStringConcat(&con.str,
 			func() error { return con.visitMaybeNested(lhs, lhsParen) },
 			func() error { return con.visitMaybeNested(rhs, rhsParen) },
@@ -882,18 +892,12 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		}
 	}
 
-	// Numeric casting for JSON text extraction
-	if needsNumericCasting {
-		con.str.WriteString("(")
-	}
-
-	if err := con.visitOperand(fun, lhs, lhsParen); err != nil {
+	if lhsNumber {
+		if err := con.writeJSONNumber(fun, lhs); err != nil {
+			return err
+		}
+	} else if err := con.visitOperand(fun, lhs, lhsParen); err != nil {
 		return err
-	}
-
-	if needsNumericCasting {
-		con.str.WriteString(")")
-		con.dialect.WriteCastToNumeric(&con.str)
 	}
 	var operator string
 	if fun == operators.Add && (lhsType.GetPrimitive() == exprpb.Type_STRING && rhsType.GetPrimitive() == exprpb.Type_STRING) {
@@ -941,7 +945,11 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 	if fun == operators.In && isFieldAccessExpression(rhs) {
 		con.str.WriteString("ANY(")
 	}
-	if err := con.visitOperand(fun, rhs, rhsParen); err != nil {
+	if rhsNumber {
+		if err := con.writeJSONNumber(fun, rhs); err != nil {
+			return err
+		}
+	} else if err := con.visitOperand(fun, rhs, rhsParen); err != nil {
 		return err
 	}
 	if fun == operators.In && isFieldAccessExpression(rhs) {
@@ -1044,17 +1052,40 @@ func (con *converter) callStartsWith(target *exprpb.Expr, args []*exprpb.Expr) e
 		con.dialect.WriteLikeEscape(&con.str)
 	} else {
 		// For non-literal patterns, escape special characters at runtime and concatenate with %
-		con.str.WriteString("REPLACE(REPLACE(REPLACE(")
-		if err := con.visit(args[0]); err != nil {
+		if err := con.writeLikePatternConcat(
+			func() error { return con.writeEscapedLikePattern(args[0]) },
+			func() error { con.dialect.WriteStringLiteral(&con.str, "%"); return nil },
+		); err != nil {
 			return err
 		}
-		con.writeLikeEscapeReplacements()
-		con.str.WriteString(" || ")
-		con.dialect.WriteStringLiteral(&con.str, "%")
 		con.dialect.WriteLikeEscape(&con.str)
 	}
 
 	return nil
+}
+
+// writeEscapedLikePattern writes the value of expr with the characters that
+// are special in a LIKE pattern escaped at run time.
+func (con *converter) writeEscapedLikePattern(expr *exprpb.Expr) error {
+	con.str.WriteString("REPLACE(REPLACE(REPLACE(")
+	if err := con.visit(expr); err != nil {
+		return err
+	}
+	con.writeLikeEscapeReplacements()
+	return nil
+}
+
+// writeLikePatternConcat joins two parts of a LIKE pattern built at run time:
+// with dialect.LikePatternConcatWriter where the dialect has it, || otherwise.
+func (con *converter) writeLikePatternConcat(writeLHS, writeRHS func() error) error {
+	if cw, ok := con.dialect.(dialect.LikePatternConcatWriter); ok {
+		return cw.WriteLikePatternConcat(&con.str, writeLHS, writeRHS)
+	}
+	if err := writeLHS(); err != nil {
+		return err
+	}
+	con.str.WriteString(" || ")
+	return writeRHS()
 }
 
 // writeLikeEscapeReplacements closes the three nested REPLACE calls that escape
@@ -1106,12 +1137,12 @@ func (con *converter) callEndsWith(target *exprpb.Expr, args []*exprpb.Expr) err
 		con.dialect.WriteLikeEscape(&con.str)
 	} else {
 		// For non-literal patterns, escape special characters at runtime and concatenate with %
-		con.dialect.WriteStringLiteral(&con.str, "%")
-		con.str.WriteString(" || REPLACE(REPLACE(REPLACE(")
-		if err := con.visit(args[0]); err != nil {
+		if err := con.writeLikePatternConcat(
+			func() error { con.dialect.WriteStringLiteral(&con.str, "%"); return nil },
+			func() error { return con.writeEscapedLikePattern(args[0]) },
+		); err != nil {
 			return err
 		}
-		con.writeLikeEscapeReplacements()
 		con.dialect.WriteLikeEscape(&con.str)
 	}
 
@@ -1249,7 +1280,8 @@ func (con *converter) callMatches(target *exprpb.Expr, args []*exprpb.Expr) erro
 		return err
 	}
 	con.str.WriteString(" ~ ")
-	return writePattern()
+	return con.visitMaybeNested(patternExpr,
+		isBinaryOrTernaryOperator(patternExpr) || con.jsonAccessRightOperandNeedsParens("~", patternExpr))
 }
 
 // callLowerASCII handles CEL lowerAscii() string function
@@ -1411,75 +1443,83 @@ func (con *converter) callIndexOf(target *exprpb.Expr, args []*exprpb.Expr) erro
 		return fmt.Errorf("%w: indexOf() requires both string and substring arguments", ErrInvalidArguments)
 	}
 
+	writeString := func() error {
+		return con.visitMaybeNested(stringExpr, isBinaryOrTernaryOperator(stringExpr))
+	}
+	writeSub := func() error { return con.visit(substringExpr) }
+	// The string searched: from the offset on, when there is one.
+	writeHaystack := writeString
 	if offsetExpr != nil {
-		// With offset: use SUBSTRING to search from offset, then adjust result
-		con.str.WriteString("CASE WHEN POSITION(")
-		if err := con.visit(substringExpr); err != nil {
-			return err
-		}
-		con.str.WriteString(" IN SUBSTRING(")
-		nested := isBinaryOrTernaryOperator(stringExpr)
-		if err := con.visitMaybeNested(stringExpr, nested); err != nil {
-			return err
-		}
-		con.str.WriteString(", ")
-		// Convert 0-indexed offset to 1-indexed
-		if constExpr := offsetExpr.GetConstExpr(); constExpr != nil {
-			offset := constExpr.GetInt64Value()
-			con.str.WriteString(strconv.FormatInt(offset+1, 10))
-		} else {
-			if err := con.visit(offsetExpr); err != nil {
+		writeHaystack = func() error {
+			con.str.WriteString("SUBSTRING(")
+			if err := writeString(); err != nil {
 				return err
 			}
-			con.str.WriteString(" + 1")
-		}
-		con.str.WriteString(")) > 0 THEN POSITION(")
-		if err := con.visit(substringExpr); err != nil {
-			return err
-		}
-		con.str.WriteString(" IN SUBSTRING(")
-		nested = isBinaryOrTernaryOperator(stringExpr)
-		if err := con.visitMaybeNested(stringExpr, nested); err != nil {
-			return err
-		}
-		con.str.WriteString(", ")
-		if constExpr := offsetExpr.GetConstExpr(); constExpr != nil {
-			offset := constExpr.GetInt64Value()
-			con.str.WriteString(strconv.FormatInt(offset+1, 10))
-		} else {
-			if err := con.visit(offsetExpr); err != nil {
-				return err
+			con.str.WriteString(", ")
+			// Convert 0-indexed offset to 1-indexed
+			if constExpr := offsetExpr.GetConstExpr(); constExpr != nil {
+				con.str.WriteString(strconv.FormatInt(constExpr.GetInt64Value()+1, 10))
+			} else {
+				if err := con.visit(offsetExpr); err != nil {
+					return err
+				}
+				con.str.WriteString(" + 1")
 			}
-			con.str.WriteString(" + 1")
+			con.str.WriteString(")")
+			return nil
 		}
-		con.str.WriteString(")) + ")
+	}
+
+	// Position is 1-based and 0 when absent; CEL counts from 0 and gives -1.
+	con.str.WriteString("CASE WHEN ")
+	if err := con.writeStringPosition(writeHaystack, writeSub); err != nil {
+		return err
+	}
+	con.str.WriteString(" > 0 THEN ")
+	if err := con.writeStringPosition(writeHaystack, writeSub); err != nil {
+		return err
+	}
+	if offsetExpr != nil {
+		con.str.WriteString(" + ")
 		if err := con.visit(offsetExpr); err != nil {
 			return err
 		}
-		con.str.WriteString(" - 1 ELSE -1 END")
-	} else {
-		// Without offset: POSITION(substring IN string) - 1, return -1 if not found
-		con.str.WriteString("CASE WHEN POSITION(")
-		if err := con.visit(substringExpr); err != nil {
-			return err
-		}
-		con.str.WriteString(" IN ")
-		nested := isBinaryOrTernaryOperator(stringExpr)
-		if err := con.visitMaybeNested(stringExpr, nested); err != nil {
-			return err
-		}
-		con.str.WriteString(") > 0 THEN POSITION(")
-		if err := con.visit(substringExpr); err != nil {
-			return err
-		}
-		con.str.WriteString(" IN ")
-		nested = isBinaryOrTernaryOperator(stringExpr)
-		if err := con.visitMaybeNested(stringExpr, nested); err != nil {
-			return err
-		}
-		con.str.WriteString(") - 1 ELSE -1 END")
 	}
+	con.str.WriteString(" - 1 ELSE -1 END")
+	return nil
+}
 
+// writeStringPosition writes the 1-based position of the needle in the
+// haystack, 0 when absent: POSITION(needle IN haystack), or the dialect's own
+// form (dialect.StringPositionWriter).
+func (con *converter) writeStringPosition(writeHaystack, writeNeedle func() error) error {
+	if pw, ok := con.dialect.(dialect.StringPositionWriter); ok {
+		return pw.WriteStringPosition(&con.str, writeHaystack, writeNeedle)
+	}
+	con.str.WriteString("POSITION(")
+	if err := writeNeedle(); err != nil {
+		return err
+	}
+	con.str.WriteString(" IN ")
+	if err := writeHaystack(); err != nil {
+		return err
+	}
+	con.str.WriteString(")")
+	return nil
+}
+
+// writeStringReverse writes the string writeExpr writes, reversed:
+// REVERSE(expr), or the dialect's own form (dialect.StringReverseWriter),
+// which may be an error where the dialect has none.
+func (con *converter) writeStringReverse(writeExpr func() error) error {
+	if rw, ok := con.dialect.(dialect.StringReverseWriter); ok {
+		return rw.WriteStringReverse(&con.str, writeExpr)
+	}
+	con.str.WriteString("REVERSE(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	con.str.WriteString(")")
 	return nil
 }
 
@@ -1508,32 +1548,28 @@ func (con *converter) callLastIndexOf(target *exprpb.Expr, args []*exprpb.Expr) 
 		return fmt.Errorf("%w: lastIndexOf() requires both string and substring arguments", ErrInvalidArguments)
 	}
 
-	// Return -1 if not found, otherwise calculate position
-	con.str.WriteString("CASE WHEN POSITION(REVERSE(")
-	if err := con.visit(substringExpr); err != nil {
-		return err
-	}
-	con.str.WriteString(") IN REVERSE(")
-	nested := isBinaryOrTernaryOperator(stringExpr)
-	if err := con.visitMaybeNested(stringExpr, nested); err != nil {
-		return err
-	}
-	con.str.WriteString(")) > 0 THEN ")
-	if err := con.dialect.WriteStringLength(&con.str, func() error {
+	writeString := func() error {
 		return con.visitMaybeNested(stringExpr, isBinaryOrTernaryOperator(stringExpr))
-	}); err != nil {
+	}
+	writeRevString := func() error { return con.writeStringReverse(writeString) }
+	writeRevSub := func() error {
+		return con.writeStringReverse(func() error { return con.visit(substringExpr) })
+	}
+
+	// Return -1 if not found, otherwise calculate position
+	con.str.WriteString("CASE WHEN ")
+	if err := con.writeStringPosition(writeRevString, writeRevSub); err != nil {
 		return err
 	}
-	con.str.WriteString(" - POSITION(REVERSE(")
-	if err := con.visit(substringExpr); err != nil {
+	con.str.WriteString(" > 0 THEN ")
+	if err := con.dialect.WriteStringLength(&con.str, writeString); err != nil {
 		return err
 	}
-	con.str.WriteString(") IN REVERSE(")
-	nested = isBinaryOrTernaryOperator(stringExpr)
-	if err := con.visitMaybeNested(stringExpr, nested); err != nil {
+	con.str.WriteString(" - ")
+	if err := con.writeStringPosition(writeRevString, writeRevSub); err != nil {
 		return err
 	}
-	con.str.WriteString(")) - ")
+	con.str.WriteString(" - ")
 	if err := con.dialect.WriteStringLength(&con.str, func() error {
 		return con.visit(substringExpr)
 	}); err != nil {
@@ -1714,13 +1750,9 @@ func (con *converter) callReverse(target *exprpb.Expr, args []*exprpb.Expr) erro
 		return fmt.Errorf("%w: reverse() requires a string argument", ErrInvalidArguments)
 	}
 
-	con.str.WriteString("REVERSE(")
-	nested := isBinaryOrTernaryOperator(stringExpr)
-	if err := con.visitMaybeNested(stringExpr, nested); err != nil {
-		return err
-	}
-	con.str.WriteString(")")
-	return nil
+	return con.writeStringReverse(func() error {
+		return con.visitMaybeNested(stringExpr, isBinaryOrTernaryOperator(stringExpr))
+	})
 }
 
 // callSplit handles CEL split() string function
@@ -2258,6 +2290,9 @@ func (con *converter) visitCallUnary(expr *exprpb.Expr) error {
 		return newConversionErrorf(errMsgInvalidOperator, "unary operator: %s", fun)
 	}
 	con.str.WriteString(operator)
+	if fun == operators.Negate && con.isJSONNumberOperand(fun, args[0], nil) {
+		return con.writeJSONNumber(fun, args[0])
+	}
 	nested := isComplexOperator(args[0])
 	return con.visitOperand(fun, args[0], nested)
 }
@@ -2774,7 +2809,7 @@ func (con *converter) visitNestedJSONHas(expr *exprpb.Expr) error {
 }
 
 // visitJSONColumnReference visits a JSON column reference without adding JSON access operators
-// This is used for jsonb_extract_path_text where we need the column reference as-is
+// This is used for jsonb_extract_path where we need the column reference as-is
 func (con *converter) visitJSONColumnReference(expr *exprpb.Expr) error {
 	if selectExpr := expr.GetSelectExpr(); selectExpr != nil {
 		operand := selectExpr.GetOperand()
@@ -2902,21 +2937,35 @@ func (con *converter) visitStructMap(expr *exprpb.Expr) error {
 // dialect has one: DuckDB before 2.0 binds UNNEST(list) AS x to a struct, not
 // to the element. A JSON array source is always " AS <alias>", because its
 // rows have more than one column.
+//
+// A list held in a JSON value (doc.labels) is a JSON array source too, on a
+// dialect with native arrays: there UNNEST of the extracted text fails. On a
+// dialect without them a list is JSON text already, and WriteUnnest takes it.
+//
+// The list that a map or filter builds is written through
+// dialect.ListSubquerySourceWriter where the dialect has it.
 func (con *converter) writeComprehensionSource(iterRange *exprpb.Expr, iterVar string) error {
-	isJSONArray := con.isJSONArrayField(iterRange)
-	if isJSONArray {
-		jsonFunc := con.getJSONArrayFunction(iterRange)
-		isJSONB := con.isJSONBField(iterRange)
-		// Determine if we need text extraction or object extraction
-		asText := strings.HasSuffix(jsonFunc, "_text")
-		if err := con.dialect.WriteJSONArrayElements(&con.str, isJSONB, asText, func() error {
-			return con.visit(iterRange)
-		}); err != nil {
+	if lw, ok := con.dialect.(dialect.ListSubquerySourceWriter); ok {
+		handled, err := con.writeListSubquerySource(lw, iterRange)
+		if err != nil {
 			return err
 		}
-		con.str.WriteString(" AS ")
-		con.str.WriteString(iterVar)
-		return nil
+		if handled {
+			con.str.WriteString(" AS ")
+			con.str.WriteString(iterVar)
+			return nil
+		}
+	}
+	if con.isJSONArrayField(iterRange) {
+		jsonFunc := con.getJSONArrayFunction(iterRange)
+		// Determine if we need text extraction or object extraction
+		asText := strings.HasSuffix(jsonFunc, "_text")
+		return con.writeJSONArraySource(con.isJSONBField(iterRange), asText,
+			func() error { return con.visit(iterRange) }, iterVar)
+	}
+	if con.dialect.SupportsNativeArrays() && con.isJSONListAccess(iterRange) {
+		return con.writeJSONArraySource(con.jsonValueIsJSONB(iterRange), con.jsonListElementsAreText(iterRange),
+			func() error { return con.visitNestedJSONForArray(iterRange) }, iterVar)
 	}
 	if err := con.dialect.WriteUnnest(&con.str, func() error {
 		return con.visit(iterRange)
@@ -2930,6 +2979,67 @@ func (con *converter) writeComprehensionSource(iterRange *exprpb.Expr, iterVar s
 	con.str.WriteString(" AS ")
 	con.str.WriteString(iterVar)
 	return nil
+}
+
+// writeJSONArraySource writes a comprehension source over the JSON array that
+// writeArray writes, and its alias: through dialect.JSONArraySourceWriter
+// where the dialect has it, else WriteJSONArrayElements and " AS <alias>".
+func (con *converter) writeJSONArraySource(isJSONB, asText bool, writeArray func() error, iterVar string) error {
+	if sw, ok := con.dialect.(dialect.JSONArraySourceWriter); ok {
+		return sw.WriteJSONArraySource(&con.str, asText, writeArray, iterVar)
+	}
+	if err := con.dialect.WriteJSONArrayElements(&con.str, isJSONB, asText, writeArray); err != nil {
+		return err
+	}
+	con.str.WriteString(" AS ")
+	con.str.WriteString(iterVar)
+	return nil
+}
+
+// writeListSubquerySource writes the list that the map or filter
+// comprehension iterRange builds as the rows of a subquery, through
+// dialect.ListSubquerySourceWriter. It reports false, having written nothing,
+// when iterRange is not such a comprehension.
+func (con *converter) writeListSubquerySource(lw dialect.ListSubquerySourceWriter, iterRange *exprpb.Expr) (bool, error) {
+	comprehension := iterRange.GetComprehensionExpr()
+	if comprehension == nil {
+		return false, nil
+	}
+	info, err := con.identifyComprehension(iterRange)
+	if err != nil || (info.Type != ComprehensionMap && info.Type != ComprehensionFilter) {
+		return false, nil //nolint:nilerr // not a list-building comprehension: the caller writes it as before
+	}
+	// The inner comprehension counts toward the nesting limit as it would as
+	// an array subquery (visitComprehension).
+	con.comprehensionDepth++
+	defer func() { con.comprehensionDepth-- }()
+	if con.comprehensionDepth > maxComprehensionDepth {
+		return false, fmt.Errorf("%w: depth %d exceeds limit of %d",
+			ErrMaxComprehensionDepthExceeded, con.comprehensionDepth, maxComprehensionDepth)
+	}
+	defer con.bindIterVar(info.IterVar, con.iterRangeYieldsJSON(comprehension.GetIterRange()))()
+
+	condition := info.Filter
+	if info.Type == ComprehensionFilter {
+		condition = info.Predicate
+	}
+	return true, lw.WriteListSubquerySource(&con.str,
+		func() error {
+			if info.Type == ComprehensionMap && info.Transform != nil {
+				return con.visit(info.Transform)
+			}
+			return con.dialect.WriteIterVarRef(&con.str, info.IterVar)
+		},
+		func() error {
+			if err := con.writeComprehensionSource(comprehension.GetIterRange(), info.IterVar); err != nil {
+				return err
+			}
+			if condition != nil {
+				con.str.WriteString(" WHERE ")
+				return con.visitCondition(condition)
+			}
+			return nil
+		})
 }
 
 // bindIterVar records how a comprehension's iteration variable was bound, for
