@@ -70,68 +70,8 @@ func RunConvertTests(
 	}
 }
 
-// RunParameterizedTests runs a set of ParameterizedTestCase entries for a given dialect.
-func RunParameterizedTests(
-	t *testing.T,
-	dialectName dialect.Name,
-	cases []testcases.ParameterizedTestCase,
-	envFactory func(envSetup string) (*EnvResult, error),
-	opts ...cel2sql.ConvertOption,
-) {
-	t.Helper()
-	for _, tc := range cases {
-		t.Run(tc.Name, func(t *testing.T) {
-			// Check skip
-			if tc.SkipDialect != nil {
-				if reason, ok := tc.SkipDialect[dialectName]; ok && reason != "" {
-					t.Skip(reason)
-				}
-			}
-
-			wantSQL, hasExpected := tc.WantSQL[dialectName]
-			wantErr := tc.WantErr[dialectName]
-
-			if !hasExpected && !wantErr {
-				t.Skipf("no expected SQL for dialect %s", dialectName)
-			}
-
-			// Build CEL environment
-			envResult, err := envFactory(tc.EnvSetup)
-			require.NoError(t, err, "failed to create CEL environment")
-
-			// Compile CEL expression
-			ast, issues := envResult.Env.Compile(tc.CELExpr)
-			if issues != nil && issues.Err() != nil {
-				if wantErr {
-					return
-				}
-				t.Fatalf("CEL compile failed: %v", issues.Err())
-			}
-
-			// Merge options
-			allOpts := make([]cel2sql.ConvertOption, 0, len(envResult.Opts)+len(opts))
-			allOpts = append(allOpts, envResult.Opts...)
-			allOpts = append(allOpts, opts...)
-
-			// Convert
-			result, err := cel2sql.ConvertParameterized(ast, allOpts...)
-			if wantErr {
-				assert.Error(t, err)
-				return
-			}
-
-			if assert.NoError(t, err) {
-				assert.Equal(t, wantSQL, result.SQL, "SQL mismatch for dialect %s", dialectName)
-
-				if wantParams, ok := tc.WantParams[dialectName]; ok && len(wantParams) > 0 {
-					assert.Equal(t, wantParams, result.Parameters, "params mismatch for dialect %s", dialectName)
-				}
-			}
-		})
-	}
-}
-
-// RunAllConvertTests runs all standard test suites for a given dialect.
+// RunAllConvertTests runs the shared test cases (testcases.BasicTests) for a
+// given dialect.
 func RunAllConvertTests(
 	t *testing.T,
 	dialectName dialect.Name,
@@ -140,41 +80,5 @@ func RunAllConvertTests(
 ) {
 	t.Run("basic", func(t *testing.T) {
 		RunConvertTests(t, dialectName, testcases.BasicTests(), envFactory, opts...)
-	})
-	t.Run("operators", func(t *testing.T) {
-		RunConvertTests(t, dialectName, testcases.OperatorTests(), envFactory, opts...)
-	})
-	t.Run("strings", func(t *testing.T) {
-		RunConvertTests(t, dialectName, testcases.StringTests(), envFactory, opts...)
-	})
-	t.Run("regex", func(t *testing.T) {
-		RunConvertTests(t, dialectName, testcases.RegexTests(), envFactory, opts...)
-	})
-	t.Run("casts", func(t *testing.T) {
-		RunConvertTests(t, dialectName, testcases.CastTests(), envFactory, opts...)
-	})
-	t.Run("arrays", func(t *testing.T) {
-		RunConvertTests(t, dialectName, testcases.ArrayTests(), envFactory, opts...)
-	})
-	t.Run("timestamps", func(t *testing.T) {
-		RunConvertTests(t, dialectName, testcases.TimestampTests(), envFactory, opts...)
-	})
-	t.Run("comprehensions", func(t *testing.T) {
-		RunConvertTests(t, dialectName, testcases.ComprehensionTests(), envFactory, opts...)
-	})
-	t.Run("json", func(t *testing.T) {
-		RunConvertTests(t, dialectName, testcases.JSONTests(), envFactory, opts...)
-	})
-}
-
-// RunAllParameterizedTests runs all parameterized test suites for a given dialect.
-func RunAllParameterizedTests(
-	t *testing.T,
-	dialectName dialect.Name,
-	envFactory func(envSetup string) (*EnvResult, error),
-	opts ...cel2sql.ConvertOption,
-) {
-	t.Run("parameterized", func(t *testing.T) {
-		RunParameterizedTests(t, dialectName, testcases.ParameterizedTests(), envFactory, opts...)
 	})
 }

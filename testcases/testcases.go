@@ -69,30 +69,3 @@ func (tc *ConvertTestCase) ShouldSkip(d dialect.Name) string {
 	}
 	return tc.SkipDialect[d]
 }
-
-// ParameterizedTestCase defines a test case for parameterized SQL conversion.
-type ParameterizedTestCase struct {
-	// Name is the test case name.
-	Name string
-
-	// CELExpr is the CEL expression source.
-	CELExpr string
-
-	// Category classifies the test case.
-	Category Category
-
-	// EnvSetup identifies which CEL environment setup to use.
-	EnvSetup string
-
-	// WantSQL maps dialect name to expected parameterized SQL output.
-	WantSQL map[dialect.Name]string
-
-	// WantParams maps dialect name to expected parameter values.
-	WantParams map[dialect.Name][]any
-
-	// WantErr maps dialect name to whether an error is expected.
-	WantErr map[dialect.Name]bool
-
-	// SkipDialect maps dialect name to a skip reason.
-	SkipDialect map[dialect.Name]string
-}

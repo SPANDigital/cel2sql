@@ -137,20 +137,6 @@ func TestLikeWildcardEscapingPerDialect(t *testing.T) {
 	}
 }
 
-func TestStringLiteralQuoteEscapingPerDialect(t *testing.T) {
-	want := map[string]string{
-		"postgres": `name = 'it''s'`, "sqlite": `name = 'it''s'`, "duckdb": `name = 'it''s'`,
-		"mysql": `name = 'it''s'`, "opensearch": `name = 'it''s'`,
-		// Neither accepts a doubled quote on every version, so both use a backslash.
-		"bigquery": `name = 'it\'s'`, "spark": `name = 'it\'s'`,
-	}
-	for _, tc := range literalDialects {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, want[tc.name], convertFor(t, tc.dialect, `name == "it's"`))
-		})
-	}
-}
-
 // BigQuery rejects a quoted string that contains a raw newline.
 func TestBigQueryStringLiteralEscapesNewlines(t *testing.T) {
 	require.Equal(t, `name = 'a\nb\rc'`, convertFor(t, bigquery.New(), `name == "a\nb\rc"`))

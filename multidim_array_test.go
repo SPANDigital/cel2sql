@@ -109,11 +109,6 @@ func TestMultiDimensionalArrayBackwardCompatibility(t *testing.T) {
 		expectedSQL string
 	}{
 		{
-			name:        "size without schema - defaults to 1D",
-			cel:         "size(string_list) > 0",
-			expectedSQL: "COALESCE(ARRAY_LENGTH(string_list, 1), 0) > 0",
-		},
-		{
 			name:        "size in complex expression - defaults to 1D",
 			cel:         "size(items) >= 2 && size(items) <= 5",
 			expectedSQL: "COALESCE(ARRAY_LENGTH(items, 1), 0) >= 2 AND COALESCE(ARRAY_LENGTH(items, 1), 0) <= 5",

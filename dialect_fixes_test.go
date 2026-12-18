@@ -100,15 +100,13 @@ func TestMySQLListMembershipUsesJSONOverlaps(t *testing.T) {
 
 // PostgreSQL subscripts only a column reference, a parameter or a
 // parenthesized expression, so a list literal or a function result is
-// parenthesized before it is indexed. Other dialects are unchanged.
+// parenthesized before it is indexed. Other dialects are unchanged
+// (conformance case arrays/list_index_literal).
 func TestPostgreSQLIndexedListIsParenthesized(t *testing.T) {
-	pg, duck, bq, sp := postgres.New(), duckdb.New(), bigquery.New(), spark.New()
+	pg, duck := postgres.New(), duckdb.New()
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`[1, 2, 3][0] == 1`: {
-			pg:   {sql: "(ARRAY[1, 2, 3])[1] = 1", params: "(ARRAY[$1, $2, $3])[1] = $4"},
-			duck: {sql: "[1, 2, 3][1] = 1"},
-			bq:   {sql: "[1, 2, 3][OFFSET(0)] = 1"},
-			sp:   {sql: "array(1, 2, 3)[0] = 1"},
+			pg: {sql: "(ARRAY[1, 2, 3])[1] = 1", params: "(ARRAY[$1, $2, $3])[1] = $4"},
 		},
 		`[name, "z"][1] == "z"`: {pg: {sql: "(ARRAY[name, 'z'])[2] = 'z'"}},
 		`name.split(",")[1] == "b"`: {
@@ -127,7 +125,6 @@ func TestDuckDBRegexUsesRegexpMatches(t *testing.T) {
 	duck := duckdb.New()
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`name.matches("a+")`:          {duck: {sql: "regexp_matches(name, 'a+')", params: "regexp_matches(name, 'a+')"}},
-		`name.matches("^x\\\\' OR")`:  {duck: {sql: `regexp_matches(name, '^x\\'' OR')`}},
 		`name.matches("(?i)ALI")`:     {duck: {sql: "regexp_matches(name, 'ALI', 'i')"}},
 		`matches(name, "\\btest\\b")`: {duck: {sql: `regexp_matches(name, '\btest\b')`}},
 	})
@@ -160,9 +157,6 @@ func TestDuckDBNegativeDurationIsParenthesized(t *testing.T) {
 		`created_at - duration("-30m") < timestamp("2024-01-01T00:00:00Z")`: {
 			duck: {sql: "created_at - INTERVAL (-30) MINUTE < CAST('2024-01-01T00:00:00Z' AS TIMESTAMPTZ)"},
 			my:   {sql: "created_at - INTERVAL -30 MINUTE < CAST('2024-01-01T00:00:00Z' AS DATETIME)"},
-		},
-		`created_at + duration("90s") < timestamp("2024-01-01T00:00:00Z")`: {
-			duck: {sql: "created_at + INTERVAL 90 SECOND < CAST('2024-01-01T00:00:00Z' AS TIMESTAMPTZ)"},
 		},
 	})
 }
@@ -207,22 +201,17 @@ func TestNestedJSONAccessOnMySQLAndDuckDB(t *testing.T) {
 
 // On DuckDB json_each's value is JSON, so a membership test compares the
 // element as text. The schema-typed product environment is the one the
-// conformance suite uses for JSON.
+// conformance suite uses for JSON. The inline forms on every dialect are
+// conformance cases json/json_array_membership and json/json_nested_access.
 func TestDuckDBJSONArrayMembershipComparesText(t *testing.T) {
 	env, opts := productEnv(t)
-	duck, sq := duckdb.New(), sqlite.New()
+	duck := duckdb.New()
 	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
 		`"electronics" in product.tags`: {
 			duck: {
 				sql:    "EXISTS (SELECT 1 FROM json_each(product.tags) WHERE json_extract_string(value, '$') = 'electronics')",
 				params: "EXISTS (SELECT 1 FROM json_each(product.tags) WHERE json_extract_string(value, '$') = $1)",
 			},
-			sq: {sql: "EXISTS (SELECT 1 FROM json_each(product.tags) WHERE value = 'electronics')"},
-		},
-		`product.metadata.specs.color == "red"`: {
-			duck:           {sql: "(product.metadata->'specs'->>'color') = 'red'"},
-			mysql.New():    {sql: "product.metadata->>'$.specs.color' = 'red'"},
-			postgres.New(): {sql: "product.metadata->'specs'->>'color' = 'red'"},
 		},
 	})
 }
@@ -349,11 +338,7 @@ func TestMySQLListConcatenationUsesJSONMergePreserve(t *testing.T) {
 func TestRegexCaseInsensitiveFlagIsKept(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`name.matches("(?i)^alice$")`: {
-			mysql.New():    {sql: "REGEXP_LIKE(name, '^alice$', 'i')", params: "REGEXP_LIKE(name, '^alice$', 'i')"},
-			bigquery.New(): {sql: "REGEXP_CONTAINS(name, '(?i)^alice$')"},
-			spark.New():    {sql: "name RLIKE '(?i)^alice$'"},
-			postgres.New(): {sql: "name ~* '^alice$'"},
-			duckdb.New():   {sql: "regexp_matches(name, '^alice$', 'i')"},
+			mysql.New(): {sql: "REGEXP_LIKE(name, '^alice$', 'i')", params: "REGEXP_LIKE(name, '^alice$', 'i')"},
 		},
 		`name.matches("^alice$")`: {
 			mysql.New():    {sql: "name REGEXP '^alice$'"},
@@ -374,10 +359,6 @@ func TestRegexPatternFromColumnUsesTheDialectsMatch(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`name.matches(pattern)`: {
 			postgres.New():   {sql: "name ~ pattern", params: "name ~ pattern"},
-			mysql.New():      {sql: "name REGEXP pattern"},
-			duckdb.New():     {sql: "regexp_matches(name, pattern)"},
-			bigquery.New():   {sql: "REGEXP_CONTAINS(name, pattern)"},
-			spark.New():      {sql: "name RLIKE pattern"},
 			opensearch.New(): {sql: "(name REGEXP pattern) = 1"},
 		},
 		`name.matches("^" + pattern)`: {
@@ -399,8 +380,6 @@ func TestRegexPatternFromColumnUsesTheDialectsMatch(t *testing.T) {
 func TestMySQLSplitIsUnsupported(t *testing.T) {
 	env := fixesEnv(t)
 	for _, expr := range []string{
-		`name.split(" ").size() == 3`,
-		`"a,b,c".split(",").size() == 3`,
 		`name.split(",", 2).size() == 2`,
 	} {
 		t.Run(expr, func(t *testing.T) {

@@ -168,7 +168,7 @@ cel2sql supports PostgreSQL (default), MySQL, SQLite, DuckDB, and BigQuery. When
 
 - Call `con.dialect.*` methods for any SQL that differs between databases
 - Standard SQL (AND, OR, =, !=, etc.) stays inline in the converter
-- Add expected SQL for all dialects in `testcases/*.go`
+- Add expected SQL for all dialects to the conformance suite (`conformance/`, synced from cel2sql-conformance), or to a hand-written test where the suite cannot express the case
 - Run `make ci` to verify all dialects pass
 
 ### Adding a New Dialect
@@ -195,7 +195,7 @@ To add support for a new SQL dialect:
 
 6. **Add test runner**: `testutil/runner_<name>_test.go`
 
-7. **Add expected SQL to all test case files** in `testcases/`
+7. **Add expected SQL** for the new dialect to `testcases/basic_tests.go` and to the conformance suite
 
 8. **Update `dialect/dialect.go`** to add the dialect name constant
 
@@ -242,7 +242,7 @@ cel2sql/
 ├── bigquery/               # BigQuery type provider
 ├── schema/                 # Dialect-agnostic schema types
 ├── sqltypes/               # Custom SQL types for CEL
-├── testcases/              # Shared test cases with per-dialect expected SQL
+├── testcases/              # Shared test cases the conformance suite does not cover
 ├── conformance/            # Pinned cross-language conformance suite, its runner and gaps.yaml
 ├── testutil/               # Test runner + env factories
 └── examples/               # Usage examples
@@ -255,7 +255,7 @@ cel2sql/
 - **dialect/*/dialect.go**: Per-dialect SQL generation implementations
 - **pg/provider.go**, **mysql/provider.go**, etc.: Type system integration per dialect
 - **sqltypes/types.go**: Custom SQL type definitions for CEL
-- **testcases/*.go**: Shared test cases with expected SQL for all dialects
+- **testcases/*.go**: Shared test cases the conformance suite does not cover, with expected SQL for all dialects
 
 ## Debugging
 

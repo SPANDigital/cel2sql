@@ -968,7 +968,7 @@ cel2sql/
 │   └── opensearch/         # OpenSearch SQL dialect (no IndexAdvisor; no arrays/subquery expressions)
 ├── sqltypes/               # Custom SQL types for CEL
 │   └── types.go
-├── testcases/              # Shared test cases with per-dialect expected SQL
+├── testcases/              # Shared test cases the conformance suite does not cover
 ├── testutil/               # Multi-dialect test runner + env factories
 └── examples/               # Usage examples
     ├── basic/

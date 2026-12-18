@@ -10,7 +10,3 @@ import (
 func TestDuckDBSharedCases(t *testing.T) {
 	testutil.RunAllConvertTests(t, dialect.DuckDB, testutil.DuckDBEnvFactory())
 }
-
-func TestDuckDBParameterizedSharedCases(t *testing.T) {
-	testutil.RunAllParameterizedTests(t, dialect.DuckDB, testutil.DuckDBEnvFactory())
-}
