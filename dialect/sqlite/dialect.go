@@ -23,6 +23,13 @@ func init() {
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
 
+// Optional interfaces the converter checks for.
+var (
+	_ dialect.ListConcatWriter     = (*Dialect)(nil)
+	_ dialect.StringPositionWriter = (*Dialect)(nil)
+	_ dialect.StringReverseWriter  = (*Dialect)(nil)
+)
+
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.SQLite }
 
@@ -592,4 +599,33 @@ func (d *Dialect) WriteComprehensionNotExists(w *strings.Builder, writeBody func
 	}
 	w.WriteString(")")
 	return nil
+}
+
+// WriteListConcat returns dialect.ErrUnsupportedFeature. It implements
+// dialect.ListConcatWriter. A list is JSON text on SQLite, which has no
+// function that joins two JSON arrays, and || joins their text:
+// json_array(1) || json_array(2, 3) is [1][2,3], which is not JSON.
+func (d *Dialect) WriteListConcat(_ *strings.Builder, _, _ func() error) error {
+	return fmt.Errorf("%w: list concatenation, as SQLite has no function that joins two JSON arrays", dialect.ErrUnsupportedFeature)
+}
+
+// WriteStringPosition writes INSTR(haystack, needle). It implements
+// dialect.StringPositionWriter: SQLite has no POSITION(needle IN haystack).
+func (d *Dialect) WriteStringPosition(w *strings.Builder, writeHaystack, writeNeedle func() error) error {
+	w.WriteString("INSTR(")
+	if err := writeHaystack(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	if err := writeNeedle(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteStringReverse returns dialect.ErrUnsupportedFeature. It implements
+// dialect.StringReverseWriter: SQLite has no REVERSE function.
+func (d *Dialect) WriteStringReverse(_ *strings.Builder, _ func() error) error {
+	return fmt.Errorf("%w: string reversal, as SQLite has no REVERSE function", dialect.ErrUnsupportedFeature)
 }

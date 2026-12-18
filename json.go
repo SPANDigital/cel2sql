@@ -99,21 +99,6 @@ func (con *converter) hasJSONFieldInChain(expr *exprpb.Expr) bool {
 	return false
 }
 
-// isJSONTextExtraction checks if an expression represents a JSON field extraction that returns text
-// This is used to determine if we need numeric casting for comparisons
-func (con *converter) isJSONTextExtraction(expr *exprpb.Expr) bool {
-	// Check if this is a select expression that would use JSON path operators
-	if selectExpr := expr.GetSelectExpr(); selectExpr != nil {
-		operand := selectExpr.GetOperand()
-		field := selectExpr.GetField()
-
-		// If this would trigger JSON path generation, it's a text extraction
-		return con.shouldUseJSONPath(operand, field)
-	}
-
-	return false
-}
-
 // isNestedJSONAccess checks if this is nested JSON field access like settings.permissions
 func (con *converter) isNestedJSONAccess(expr *exprpb.Expr) bool {
 	if selectExpr := expr.GetSelectExpr(); selectExpr != nil {
@@ -460,4 +445,89 @@ func (con *converter) jsonAccessOperandNeedsParens(expr *exprpb.Expr) bool {
 	}
 	path, isAccess := con.jsonTextAccessPath(expr)
 	return isAccess && p.ParenthesizeJSONAccessOperand(path, true)
+}
+
+// isJSONNumberOperand reports whether expr, an operand of fun beside other
+// (nil for a unary operator), is a JSON value that SQL must convert to a
+// number: a JSON access that is compared or is an operand of arithmetic, whose
+// own CEL type is a number or which meets a number. Its text is converted
+// (SPEC.md of the conformance suite, "JSON numbers"); uncast, PostgreSQL reads
+// x->>'k' + 1 as x->>('k' + 1) and has no = for integer and text.
+func (con *converter) isJSONNumberOperand(fun string, expr, other *exprpb.Expr) bool {
+	if !isNumericComparison(fun) && !isArithmeticOperator(fun) {
+		return false
+	}
+	if _, ok := con.jsonTextAccessPath(expr); !ok {
+		return false
+	}
+	return isNumericType(con.getType(expr)) || (other != nil && isNumericType(con.getType(other)))
+}
+
+// writeJSONNumber writes the JSON access expr converted to a number, through
+// dialect.NumericCastWriter where the dialect has it, else as (expr) followed
+// by WriteCastToNumeric. As the operand of *, / or unary minus the result is
+// parenthesized once more, since some dialects' conversion is (expr) + 0.
+func (con *converter) writeJSONNumber(fun string, expr *exprpb.Expr) error {
+	outer := fun == operators.Multiply || fun == operators.Divide || fun == operators.Modulo || fun == operators.Negate
+	if outer {
+		con.str.WriteString("(")
+	}
+	writeExpr := func() error { return con.visit(expr) }
+	if nw, ok := con.dialect.(dialect.NumericCastWriter); ok {
+		if err := nw.WriteNumericCast(&con.str, writeExpr); err != nil {
+			return err
+		}
+	} else {
+		con.str.WriteString("(")
+		if err := writeExpr(); err != nil {
+			return err
+		}
+		con.str.WriteString(")")
+		con.dialect.WriteCastToNumeric(&con.str)
+	}
+	if outer {
+		con.str.WriteString(")")
+	}
+	return nil
+}
+
+// jsonAccessRightOperandNeedsParens reports whether expr is a JSON access that
+// the dialect needs in parentheses as the right operand of operator, as
+// dialect.JSONAccessRightOperandParenthesizer describes.
+func (con *converter) jsonAccessRightOperandNeedsParens(operator string, expr *exprpb.Expr) bool {
+	p, ok := con.dialect.(dialect.JSONAccessRightOperandParenthesizer)
+	if !ok {
+		return false
+	}
+	_, isAccess := con.jsonTextAccessPath(expr)
+	return isAccess && p.ParenthesizeJSONAccessRightOperand(operator)
+}
+
+// isJSONListAccess reports whether expr is a list held in a JSON value, such
+// as doc.labels where doc is a map<string, list<string>> in one JSON column.
+func (con *converter) isJSONListAccess(expr *exprpb.Expr) bool {
+	return isListType(con.getType(expr)) && con.isJSONFieldAccess(expr)
+}
+
+// jsonValueIsJSONB reports whether the JSON value below which expr reads is
+// jsonb: a variable declared through WithJSONVariables, or a jsonb column.
+func (con *converter) jsonValueIsJSONB(expr *exprpb.Expr) bool {
+	for sel := expr.GetSelectExpr(); sel != nil; sel = expr.GetSelectExpr() {
+		operand := sel.GetOperand()
+		if ident := operand.GetIdentExpr(); ident != nil {
+			return con.isJSONVariable(ident.GetName()) || con.isFieldJSONB(ident.GetName(), sel.GetField())
+		}
+		expr = operand
+	}
+	return false
+}
+
+// jsonListElementsAreText reports whether the elements of the list-typed expr
+// are read as text: a list of strings, numbers or booleans.
+func (con *converter) jsonListElementsAreText(expr *exprpb.Expr) bool {
+	switch con.getType(expr).GetListType().GetElemType().GetPrimitive() {
+	case exprpb.Type_STRING, exprpb.Type_INT64, exprpb.Type_UINT64, exprpb.Type_DOUBLE, exprpb.Type_BOOL:
+		return true
+	}
+	return false
 }

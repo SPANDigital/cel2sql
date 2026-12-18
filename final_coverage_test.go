@@ -89,7 +89,7 @@ func TestNestedJSONHasOperations(t *testing.T) {
 			expression:  `has(record.metadata.user.name)`,
 			description: "has() with two-level nested JSON path",
 			checkSQL: func(t *testing.T, sql string) {
-				assert.Contains(t, sql, "jsonb_extract_path_text")
+				assert.Contains(t, sql, "jsonb_extract_path")
 				assert.Contains(t, sql, "record.metadata")
 				assert.Contains(t, sql, "'user'")
 				assert.Contains(t, sql, "'name'")
@@ -101,7 +101,7 @@ func TestNestedJSONHasOperations(t *testing.T) {
 			expression:  `has(record.metadata.settings.permissions.read)`,
 			description: "has() with three-level nested JSON path",
 			checkSQL: func(t *testing.T, sql string) {
-				assert.Contains(t, sql, "jsonb_extract_path_text")
+				assert.Contains(t, sql, "jsonb_extract_path")
 				assert.Contains(t, sql, "record.metadata")
 				assert.Contains(t, sql, "'settings'")
 				assert.Contains(t, sql, "'permissions'")
@@ -113,7 +113,7 @@ func TestNestedJSONHasOperations(t *testing.T) {
 			expression:  `has(record.properties.config.enabled)`,
 			description: "has() on different JSON column",
 			checkSQL: func(t *testing.T, sql string) {
-				assert.Contains(t, sql, "jsonb_extract_path_text")
+				assert.Contains(t, sql, "jsonb_extract_path")
 				assert.Contains(t, sql, "record.properties")
 				assert.Contains(t, sql, "'config'")
 				assert.Contains(t, sql, "'enabled'")
@@ -124,7 +124,7 @@ func TestNestedJSONHasOperations(t *testing.T) {
 			expression:  `has(record.metadata.a.b.c.d.e)`,
 			description: "has() with deeply nested path (5 levels)",
 			checkSQL: func(t *testing.T, sql string) {
-				assert.Contains(t, sql, "jsonb_extract_path_text")
+				assert.Contains(t, sql, "jsonb_extract_path")
 				assert.Contains(t, sql, "record.metadata")
 				assert.Contains(t, sql, "'a'")
 				assert.Contains(t, sql, "'e'")

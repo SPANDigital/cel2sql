@@ -30,8 +30,8 @@ var fixesRows = []struct {
 	pattern    string
 	createdAt  string
 }{
-	{1, "alice", `["a","b"]`, `{"brand":"Acme","specs":{"color":"red"}}`, `{"labels":["x","y"]}`, "li", "2024-01-01 00:20:00"},
-	{2, "bob", `["x","x!"]`, `{"brand":"Globex","specs":{"color":"blue"}}`, `{"labels":["xx","x y"]}`, "^x", "2024-01-01 00:40:00"},
+	{1, "alice", `["a","b"]`, `{"brand":"Acme","specs":{"color":"red"},"n":2}`, `{"labels":["x","y"]}`, "li", "2024-01-01 00:20:00"},
+	{2, "bob", `["x","x!"]`, `{"brand":"Globex","specs":{"color":"blue"},"n":5}`, `{"labels":["xx","x y"]}`, "^x", "2024-01-01 00:40:00"},
 	{3, "555-1234 ext", `[]`, `{}`, `{}`, "", "2023-12-31 23:00:00"},
 }
 
@@ -104,6 +104,30 @@ var fixesChecks = []struct {
 	// PostgreSQL: ~ and || have the same precedence, so the pattern
 	// expression is parenthesized.
 	{cel: `name.matches(pattern + "ce")`, ids: []int64{1}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
+	// Conformance suite v0.5.0. A JSON number in arithmetic, on either side:
+	// PostgreSQL read doc->>'n' * 2 as doc->>('n' * 2), and DuckDB has no
+	// arithmetic on VARCHAR.
+	{cel: `doc.n * 2 == 4`, ids: []int64{1}},
+	{cel: `10 - doc.n == 5`, ids: []int64{2}},
+	// PostgreSQL: 'x' || doc->>'brand' is ('x' || doc)->>'brand'; and so for ~.
+	{cel: `"x" + doc.brand == "xAcme"`, ids: []int64{1}},
+	{cel: `name + doc.brand == "aliceAcme"`, ids: []int64{1}},
+	{cel: `"Acme".matches(doc.brand)`, ids: []int64{1}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
+	// PostgreSQL, DuckDB: a comprehension over a list held in a JSON value
+	// unnested its text.
+	{cel: `lists.labels.exists(l, l == "x")`, ids: []int64{1}},
+	{cel: `name != "z" && lists.labels.exists_one(l, l.startsWith("x "))`, ids: []int64{2}},
+	// SQLite: POSITION(x IN y) was read as a subquery; it has no REVERSE.
+	{cel: `name.indexOf("li") == 1`, ids: []int64{1}},
+	{cel: `name.indexOf("b", 1) == 2`, ids: []int64{2}},
+	{cel: `name.lastIndexOf("b") == 2`, ids: []int64{2}, skip: map[string]string{"sqlite": "SQLite has no REVERSE"}},
+	// MySQL: pattern || '%' was logical OR, a syntax error before ESCAPE.
+	{cel: `name.endsWith(pattern + "ce")`, ids: []int64{1}},
+	{cel: `name.startsWith(name)`, ids: []int64{1, 2, 3}},
+	// MySQL: a subquery inside JSON_TABLE's argument did not see the row.
+	{cel: `tags.map(t, t + "!").exists(y, y == "x!!")`, ids: []int64{2}},
+	{cel: `tags.filter(t, t != "a").exists(y, y == "b")`, ids: []int64{1}},
+	{cel: `tags.map(t, t != "x", t + "!").exists(y, y == "x!!")`, ids: []int64{2}},
 }
 
 func runFixesChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {
@@ -128,6 +152,10 @@ var productChecks = []struct {
 	// DuckDB: json_each's value is JSON, and value = 'electronics' failed.
 	{cel: `"electronics" in product.tags`, ids: []int64{1, 3}},
 	{cel: `product.metadata.specs.color == "red"`, ids: []int64{1}},
+	// Conformance suite v0.5.0. DuckDB: json_each(product.tags) AS t bound t
+	// to a struct.
+	{cel: `product.tags.exists(t, t.startsWith("elec"))`, ids: []int64{1, 3}},
+	{cel: `product.tags.all(t, t != "toys")`, ids: []int64{1, 3}},
 }
 
 func runProductChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {

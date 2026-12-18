@@ -25,11 +25,13 @@ func init() {
 var _ dialect.Dialect = (*Dialect)(nil)
 
 // PostgreSQL implements the optional typed bytes interfaces, and needs a
-// subscripted list literal or function call in parentheses.
+// subscripted list literal or function call, and a JSON access on the right
+// of || or ~, in parentheses.
 var (
-	_ dialect.TypedBytesLiteralWriter       = (*Dialect)(nil)
-	_ dialect.TypedBytesParamWriter         = (*Dialect)(nil)
-	_ dialect.ListIndexOperandParenthesizer = (*Dialect)(nil)
+	_ dialect.TypedBytesLiteralWriter             = (*Dialect)(nil)
+	_ dialect.TypedBytesParamWriter               = (*Dialect)(nil)
+	_ dialect.ListIndexOperandParenthesizer       = (*Dialect)(nil)
+	_ dialect.JSONAccessRightOperandParenthesizer = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -323,9 +325,12 @@ func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() erro
 	return nil
 }
 
-// WriteJSONExtractPath writes jsonb_extract_path_text() IS NOT NULL for PostgreSQL.
+// WriteJSONExtractPath writes jsonb_extract_path() IS NOT NULL for PostgreSQL.
+// jsonb_extract_path gives a key whose value is JSON null as the JSON value
+// null, which is not SQL NULL, so the key counts as present, as CEL's has()
+// requires; jsonb_extract_path_text would give SQL NULL for it.
 func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string, writeRoot func() error) error {
-	w.WriteString("jsonb_extract_path_text(")
+	w.WriteString("jsonb_extract_path(")
 	if err := writeRoot(); err != nil {
 		return err
 	}
@@ -643,4 +648,12 @@ func (d *Dialect) WriteComprehensionNotExists(w *strings.Builder, writeBody func
 	}
 	w.WriteString(")")
 	return nil
+}
+
+// ParenthesizeJSONAccessRightOperand reports true for || and ~. It implements
+// dialect.JSONAccessRightOperandParenthesizer. PostgreSQL gives ||, ~ and the
+// JSON operators -> and ->> one precedence, grouped left to right, so
+// 'x' || page->>'title' is ('x' || page)->>'title'.
+func (d *Dialect) ParenthesizeJSONAccessRightOperand(operator string) bool {
+	return operator == "||" || operator == "~"
 }

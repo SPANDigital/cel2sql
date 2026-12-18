@@ -434,7 +434,7 @@ This protection is applied in all JSON operations:
 - Field access (`->>`)
 - Nested paths (`->`)
 - Existence checks (`?`)
-- Path extraction (`jsonb_extract_path_text()`)
+- Path extraction (`jsonb_extract_path()`)
 
 ### Field Name Validation
 

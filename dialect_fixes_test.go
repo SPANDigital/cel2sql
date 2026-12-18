@@ -392,3 +392,135 @@ func TestMySQLSplitIsUnsupported(t *testing.T) {
 		})
 	}
 }
+
+// numbersEnv declares counts, a map<string,int> held in one JSON column, and
+// items, a map whose values are lists of JSON objects.
+func numbersEnv(t *testing.T) *cel.Env {
+	t.Helper()
+	env, err := cel.NewEnv(
+		ext.Strings(),
+		cel.Variable("counts", cel.MapType(cel.StringType, cel.IntType)),
+		cel.Variable("items", cel.MapType(cel.StringType, cel.ListType(cel.MapType(cel.StringType, cel.DynType)))),
+		cel.Variable("age", cel.IntType),
+	)
+	require.NoError(t, err)
+	return env
+}
+
+var numbersOpts = []cel2sql.ConvertOption{cel2sql.WithJSONVariables("counts", "items")}
+
+// A JSON number is converted wherever it is compared or is an operand of
+// arithmetic, on either side (conformance suite v0.5.0, "JSON numbers"). As
+// an operand of *, / or unary minus the conversion is parenthesized once
+// more, since on MySQL, SQLite and Spark it is (x) + 0, and (x) + 0 * 2 would
+// be x.
+func TestJSONNumberIsConvertedInEveryPosition(t *testing.T) {
+	runFixes(t, numbersEnv(t), numbersOpts, map[string]map[dialect.Dialect]fixWant{
+		`counts.one * 2 == 2`: {
+			postgres.New(): {sql: "((counts->>'one')::numeric) * 2 = 2"},
+			mysql.New():    {sql: "((counts->>'$.one') + 0) * 2 = 2"},
+			bigquery.New(): {sql: "(CAST(JSON_VALUE(counts, '$.one') AS FLOAT64)) * 2 = 2"},
+		},
+		`-counts.one < 0`: {
+			postgres.New(): {sql: "-((counts->>'one')::numeric) < 0"},
+			sqlite.New():   {sql: "-((json_extract(counts, '$.one')) + 0) < 0"},
+		},
+		`age - counts.one > 1`: {
+			postgres.New(): {sql: "age - (counts->>'one')::numeric > 1", params: "age - (counts->>'one')::numeric > $1"},
+			duckdb.New():   {sql: "age - (counts->>'one')::DOUBLE > 1"},
+		},
+		`counts["one"] == age`: {
+			postgres.New(): {sql: "(counts->>'one')::numeric = age"},
+			spark.New():    {sql: "(get_json_object(counts, '$.one')) + 0 = age"},
+		},
+	})
+}
+
+// A comprehension over a list of JSON objects held in a JSON value expands it
+// as JSON: jsonb_array_elements on PostgreSQL, a cast to JSON[] on DuckDB, so
+// that the element's fields are read with the JSON operators.
+func TestComprehensionOverJSONListOfObjects(t *testing.T) {
+	runFixes(t, numbersEnv(t), numbersOpts, map[string]map[dialect.Dialect]fixWant{
+		`items.list.exists(i, i.name == "a")`: {
+			postgres.New(): {sql: "EXISTS (SELECT 1 FROM jsonb_array_elements(items->'list') AS i WHERE i->>'name' = 'a')"},
+			duckdb.New():   {sql: "EXISTS (SELECT 1 FROM UNNEST(CAST(items->'list' AS JSON[])) AS _t(i) WHERE i->>'name' = 'a')"},
+			bigquery.New(): {sql: "EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(items, '$.list'))) AS i WHERE JSON_VALUE(i, '$.name') = 'a')"},
+		},
+	})
+}
+
+// indexOf and lastIndexOf use the dialect's position function: INSTR on
+// SQLite, which has no POSITION(x IN y), and STRPOS on BigQuery. lastIndexOf
+// needs REVERSE, which SQLite does not have. (Conformance suite v0.5.0,
+// strings/index_of and strings/reverse.)
+func TestStringPositionAndReverseFollowTheDialect(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`name.indexOf("b", 1) == 2`: {
+			sqlite.New():   {sql: "CASE WHEN INSTR(SUBSTRING(name, 2), 'b') > 0 THEN INSTR(SUBSTRING(name, 2), 'b') + 1 - 1 ELSE -1 END = 2"},
+			bigquery.New(): {sql: "CASE WHEN STRPOS(SUBSTRING(name, 2), 'b') > 0 THEN STRPOS(SUBSTRING(name, 2), 'b') + 1 - 1 ELSE -1 END = 2"},
+			postgres.New(): {sql: "CASE WHEN POSITION('b' IN SUBSTRING(name, 2)) > 0 THEN POSITION('b' IN SUBSTRING(name, 2)) + 1 - 1 ELSE -1 END = 2"},
+		},
+		`name.lastIndexOf("b") == 2`: {
+			bigquery.New(): {sql: "CASE WHEN STRPOS(REVERSE(name), REVERSE('b')) > 0 THEN LENGTH(name) - STRPOS(REVERSE(name), REVERSE('b')) - LENGTH('b') + 1 ELSE -1 END = 2"},
+			postgres.New(): {sql: "CASE WHEN POSITION(REVERSE('b') IN REVERSE(name)) > 0 THEN LENGTH(name) - POSITION(REVERSE('b') IN REVERSE(name)) - LENGTH('b') + 1 ELSE -1 END = 2"},
+		},
+	})
+	for _, expr := range []string{`name.lastIndexOf("b") == 2`, `name.reverse() == "bob"`} {
+		ast, issues := fixesEnv(t).Compile(expr)
+		require.NoError(t, issues.Err())
+		_, err := cel2sql.Convert(ast, cel2sql.WithDialect(sqlite.New()))
+		require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature, expr)
+	}
+}
+
+// On MySQL a LIKE pattern built at run time is joined to '%' with CONCAT, as
+// || is logical OR there; for endsWith as for startsWith. (Conformance suite
+// v0.5.0, comprehensions/exists_starts_with_element.)
+func TestMySQLLikePatternUsesConcat(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`name.endsWith(pattern)`: {
+			mysql.New():    {sql: `name LIKE CONCAT('%', REPLACE(REPLACE(REPLACE(pattern, '\\', '\\\\'), '%', '\\%'), '_', '\\_')) ESCAPE '\\'`},
+			postgres.New(): {sql: `name LIKE '%' || REPLACE(REPLACE(REPLACE(pattern, '\', '\\'), '%', '\%'), '_', '\_') ESCAPE E'\\'`},
+		},
+	})
+}
+
+// On MySQL the list a map or filter builds is a derived table when another
+// comprehension iterates it: a subquery inside JSON_TABLE's argument does not
+// see the row's columns. (Conformance suite v0.5.0,
+// comprehensions/map_then_exists.) The map with a filter is written the same
+// way, and the derived table counts toward the nesting limit.
+func TestMySQLListComprehensionSourceIsADerivedTable(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`tags.map(t, t != "x", t + "!").exists(y, y == "x!!")`: {
+			mysql.New(): {sql: "(SELECT COUNT(*) FROM (SELECT CONCAT(t.value, '!') AS value FROM JSON_TABLE(tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE t.value != 'x') AS y WHERE y.value = 'x!!') > 0"},
+		},
+	})
+	// Three levels: exists, map, exists. A fourth is over the limit, as it is
+	// where the map is an array subquery (PostgreSQL).
+	ast, issues := fixesEnv(t).Compile(`tags.exists(a, tags.map(c, c + a).exists(d, d == "x"))`)
+	require.NoError(t, issues.Err())
+	_, err := cel2sql.Convert(ast, cel2sql.WithDialect(mysql.New()))
+	require.NoError(t, err)
+	ast, issues = fixesEnv(t).Compile(`tags.exists(b, tags.exists(a, tags.map(c, c + a).exists(d, d == b)))`)
+	require.NoError(t, issues.Err())
+	for _, d := range []dialect.Dialect{mysql.New(), postgres.New()} {
+		_, err = cel2sql.Convert(ast, cel2sql.WithDialect(d))
+		require.ErrorIs(t, err, cel2sql.ErrMaxComprehensionDepthExceeded, d.Name())
+	}
+}
+
+// On PostgreSQL a JSON access on the right of || or of ~ is parenthesized:
+// both have the precedence of ->> and group left to right. (Conformance suite
+// v0.5.0, json/json_string_concat_left.)
+func TestPostgreSQLJSONAccessRightOfConcatOrRegexIsParenthesized(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`"Acme".matches(doc.brand)`: {
+			postgres.New(): {sql: "'Acme' ~ (doc->>'brand')"},
+		},
+		`name + doc.brand == "xAcme"`: {
+			postgres.New(): {sql: "name || (doc->>'brand') = 'xAcme'"},
+			sqlite.New():   {sql: "name || json_extract(doc, '$.brand') = 'xAcme'"},
+		},
+	})
+}

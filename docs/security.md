@@ -160,7 +160,7 @@ All JSON operations are protected:
 | Field access | `->>` | `usr.data->>'key''name'` |
 | Nested access | `->` | `usr.data->'nested''key'` |
 | Existence check | `?` | `usr.data ? 'key''name'` |
-| Path extraction | `jsonb_extract_path_text()` | `jsonb_extract_path_text(usr.data, 'key''name')` |
+| Path extraction | `jsonb_extract_path()` | `jsonb_extract_path(usr.data, 'key''name')` |
 
 ### Defense in Depth
 
