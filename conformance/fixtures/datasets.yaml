@@ -139,6 +139,10 @@ people:
 # give. Under `metadata` and `attributes`, `labels` is a list one key down and
 # `specs.finishes` a list two keys down. `variants` is a list of objects one key
 # down, which the schema does not describe at all.
+#
+# `qty` in the elements of `items`, `parts` and `variants` is a JSON number. Its
+# values are chosen so that comparing them as text selects other rows: 10 is
+# more than 5, but "10" is less than "5".
 product:
   columns:
     id: int
@@ -154,24 +158,24 @@ product:
   rows:
     - { id: 1, name: Widget, price: 9.99,
         metadata: { brand: Acme, specs: { color: red, finishes: [matte, gloss] }, labels: [new, featured],
-          variants: [{ color: blue }, { color: red, sku: { code: A1 } }] },
-        attributes: { size: L, specs: { finishes: [satin] }, labels: [old], variants: [{ color: blue, sku: {} }] },
+          variants: [{ color: blue, qty: 10 }, { color: red, sku: { code: A1 }, qty: 1 }] },
+        attributes: { size: L, specs: { finishes: [satin] }, labels: [old], variants: [{ color: blue, sku: {}, qty: 9 }] },
         tags: [electronics, sale],
-        items: [{ sku: { code: A1 } }, { sku: {} }], parts: [{ sku: { code: A1 } }, { sku: {} }],
+        items: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }], parts: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }],
         keywords: [new, sale], aliases: [old] }
     - { id: 2, name: Gadget, price: 19.5,
         metadata: { brand: Globex, specs: { color: blue, finishes: [gloss] }, labels: [old],
-          variants: [{ color: blue, sku: { code: null } }] },
-        attributes: { size: M, specs: { finishes: [matte] }, labels: [new], variants: [{ color: red, sku: { code: B2 } }] },
+          variants: [{ color: blue, sku: { code: null }, qty: 9 }] },
+        attributes: { size: M, specs: { finishes: [matte] }, labels: [new], variants: [{ color: red, sku: { code: B2 }, qty: 2 }] },
         tags: [toys],
-        items: [{ sku: { code: null } }], parts: [{ sku: { code: null } }], keywords: [old], aliases: [new] }
+        items: [{ sku: { code: null }, qty: 4 }], parts: [{ sku: { code: null }, qty: 4 }], keywords: [old], aliases: [new] }
     - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: {}, tags: [], items: [], parts: [], keywords: [], aliases: [] }
     # The key is present and its value is JSON null. The labels contain "new"
     # as text, but not as an element.
-    - { id: 4, name: Blank, price: 5.0, metadata: { brand: null, labels: [newer], variants: [{ color: reddish }] },
-        attributes: { size: null, labels: [newer], variants: [{ color: null }] }, tags: [electronics],
+    - { id: 4, name: Blank, price: 5.0, metadata: { brand: null, labels: [newer], variants: [{ color: reddish, qty: 4 }] },
+        attributes: { size: null, labels: [newer], variants: [{ color: null, qty: 10 }] }, tags: [electronics],
         items: [{ other: 1 }], parts: [{ other: 1 }], keywords: [newer], aliases: [newer] }
     # A nested key whose value is JSON null: specs.color is present.
     - { id: 5, name: Shell, price: 2.0, metadata: { specs: { color: null, finishes: [] }, labels: [], variants: [] },
-        attributes: { specs: { finishes: [] }, labels: [], variants: [{ color: Red, sku: { code: null } }] }, tags: [],
-        items: [{ sku: {} }], parts: [{ sku: {} }], keywords: [], aliases: [] }
+        attributes: { specs: { finishes: [] }, labels: [], variants: [{ color: Red, sku: { code: null }, qty: 3 }] }, tags: [],
+        items: [{ sku: {}, qty: 9 }], parts: [{ sku: {}, qty: 9 }], keywords: [], aliases: [] }

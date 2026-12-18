@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+### Changed
+- **Conformance suite updated to v0.8.0**: 204 cases, adding JSON numbers read from the elements of a JSON list inside a comprehension, compared (`product.items.exists(i, i.qty > 5)`) or used in arithmetic (`i.qty * 1.5 > 14.5`), over JSON array-of-object columns (`jsonb` and `json`) and `dyn` lists held in JSON columns. All 8 pass on every dialect without changes to the library; `gaps.yaml` still lists only `split()` on BigQuery.
 
 ## [4.5.0] - 2026-12-18
 ### Fixed
