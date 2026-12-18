@@ -24,14 +24,16 @@ func init() {
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
 
-// PostgreSQL implements the optional typed bytes interfaces, and needs a
+// PostgreSQL implements the optional typed bytes interfaces, needs a
 // subscripted list literal or function call, and a JSON access on the right
-// of || or ~, in parentheses.
+// of || or ~, in parentheses, and has JSON functions that differ between json
+// and jsonb.
 var (
 	_ dialect.TypedBytesLiteralWriter             = (*Dialect)(nil)
 	_ dialect.TypedBytesParamWriter               = (*Dialect)(nil)
 	_ dialect.ListIndexOperandParenthesizer       = (*Dialect)(nil)
 	_ dialect.JSONAccessRightOperandParenthesizer = (*Dialect)(nil)
+	_ dialect.JSONTypeWriter                      = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -317,7 +319,18 @@ func (d *Dialect) WriteJSONArrayElements(w *strings.Builder, isJSONB bool, asTex
 
 // WriteJSONArrayLength writes COALESCE(jsonb_array_length(expr), 0) for PostgreSQL.
 func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() error) error {
-	w.WriteString("COALESCE(jsonb_array_length(")
+	return d.WriteJSONArrayLengthTyped(w, true, writeExpr)
+}
+
+// WriteJSONArrayLengthTyped writes COALESCE(jsonb_array_length(expr), 0) for
+// a jsonb value and COALESCE(json_array_length(expr), 0) for a json one; each
+// function takes only its own type.
+func (d *Dialect) WriteJSONArrayLengthTyped(w *strings.Builder, isJSONB bool, writeExpr func() error) error {
+	if isJSONB {
+		w.WriteString("COALESCE(jsonb_array_length(")
+	} else {
+		w.WriteString("COALESCE(json_array_length(")
+	}
 	if err := writeExpr(); err != nil {
 		return err
 	}
@@ -330,6 +343,28 @@ func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() erro
 // null, which is not SQL NULL, so the key counts as present, as CEL's has()
 // requires; jsonb_extract_path_text would give SQL NULL for it.
 func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string, writeRoot func() error) error {
+	return d.WriteJSONExtractPathTyped(w, true, pathSegments, writeRoot)
+}
+
+// WriteJSONExtractPathTyped writes jsonb_extract_path(root, 'a', 'b') IS NOT
+// NULL for a jsonb value, as WriteJSONExtractPath does, and root->'a'->'b' IS
+// NOT NULL for a json one, on which jsonb_extract_path does not exist. ->
+// also gives a key whose value is JSON null as the JSON value null, so the key
+// counts as present; a missing key, or a step into a value that is not an
+// object, gives SQL NULL.
+func (d *Dialect) WriteJSONExtractPathTyped(w *strings.Builder, isJSONB bool, pathSegments []string, writeRoot func() error) error {
+	if !isJSONB {
+		if err := writeRoot(); err != nil {
+			return err
+		}
+		for _, segment := range pathSegments {
+			w.WriteString("->'")
+			w.WriteString(escapeJSONFieldName(segment))
+			w.WriteString("'")
+		}
+		w.WriteString(" IS NOT NULL")
+		return nil
+	}
 	w.WriteString("jsonb_extract_path(")
 	if err := writeRoot(); err != nil {
 		return err
@@ -360,10 +395,22 @@ func (d *Dialect) WriteJSONArrayMembership(w *strings.Builder, jsonFunc string, 
 
 // WriteNestedJSONArrayMembership writes elem = ANY(ARRAY(SELECT jsonb_array_elements_text(arr))) for PostgreSQL.
 func (d *Dialect) WriteNestedJSONArrayMembership(w *strings.Builder, writeElem func() error, writeArray func() error) error {
+	return d.WriteNestedJSONArrayMembershipTyped(w, true, writeElem, writeArray)
+}
+
+// WriteNestedJSONArrayMembershipTyped writes
+// elem = ANY(ARRAY(SELECT jsonb_array_elements_text(arr))) for a jsonb array
+// and the same with json_array_elements_text for a json one; each function
+// takes only its own type.
+func (d *Dialect) WriteNestedJSONArrayMembershipTyped(w *strings.Builder, isJSONB bool, writeElem func() error, writeArray func() error) error {
 	if err := writeElem(); err != nil {
 		return err
 	}
-	w.WriteString(" = ANY(ARRAY(SELECT jsonb_array_elements_text(")
+	if isJSONB {
+		w.WriteString(" = ANY(ARRAY(SELECT jsonb_array_elements_text(")
+	} else {
+		w.WriteString(" = ANY(ARRAY(SELECT json_array_elements_text(")
+	}
 	if err := writeArray(); err != nil {
 		return err
 	}

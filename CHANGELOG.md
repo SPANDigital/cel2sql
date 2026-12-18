@@ -1,6 +1,14 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+- **PostgreSQL `json` columns (not `jsonb`) no longer get `jsonb`-only functions or the `?` operator**, which do not exist for `json`. Confirmed on PostgreSQL 16 and 17 with a key holding a value, a key holding JSON null, a missing key and a missing parent:
+  - `has()` on a nested path (`has(t.j.a.b)`) is `t.j->'a'->'b' IS NOT NULL`. It was `jsonb_extract_path(t.j, 'a', 'b') IS NOT NULL` ("function jsonb_extract_path(json, unknown, unknown) does not exist"). `->` gives a key whose value is JSON null as the JSON value null, so the key counts as present, as for `jsonb`.
+  - `size()` of a `json` array column is `COALESCE(json_array_length(t.jtags), 0)`. It was `jsonb_array_length` ("function jsonb_array_length(json) does not exist").
+  - `has()` on the iteration variable of a comprehension over a `json` array column (`t.jitems.exists(i, has(i.k))`) is `i->'k' IS NOT NULL`. It was `i ? 'k'` ("operator does not exist: json ? unknown").
+  - Membership in a list held in a JSON value uses `json_array_elements_text` for `json`, as size does `json_array_length`.
+
+  A column counts as `json` when its schema field says JSON and nothing about it says `jsonb` (`IsJSONB`, or `jsonb` as its type or element type); otherwise, and for variables named to `WithJSONVariables`, the `jsonb` forms are written as before. `jsonb` columns are unchanged. The choice goes through a new optional interface, `dialect.JSONTypeWriter`, which PostgreSQL implements; `dialect.Dialect` does not change.
 
 ## [4.3.0] - 2026-12-18
 ### Fixed

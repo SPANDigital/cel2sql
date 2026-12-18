@@ -504,6 +504,10 @@ type converter struct {
 	// values rather than rows or scalars, so field access on them extracts
 	// from the document instead of naming a composite field.
 	jsonIterVars map[string]bool
+	// plainJSONIterVars marks those of jsonIterVars whose values are
+	// PostgreSQL json rather than jsonb, such as the elements of a json
+	// column, on which the jsonb functions and the ? operator do not exist.
+	plainJSONIterVars map[string]bool
 	// nextIsWhole is set just before visiting an expression that is the
 	// whole of a condition or of a parenthesized group, so that nothing in
 	// the same SQL expression stands to its left or right. visit moves it to
@@ -867,7 +871,7 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		if isFieldAccessExpression(rhs) && con.isJSONArrayField(rhs) {
 			writeElem := func() error { return con.visitMaybeNested(lhs, lhsParen) }
 			if con.isNestedJSONAccess(rhs) {
-				return con.dialect.WriteNestedJSONArrayMembership(&con.str, writeElem,
+				return con.writeNestedJSONArrayMembership(rhs, writeElem,
 					func() error { return con.visitNestedJSONForArray(rhs) })
 			}
 			jsonFunc := con.getJSONArrayFunction(rhs)
@@ -879,7 +883,7 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		// is a JSON array, so it is read as JSON (doc->'labels'), not as
 		// text, and its elements are expanded as for a JSON array column.
 		if isListType(rhsType) && con.isJSONFieldAccess(rhs) {
-			return con.dialect.WriteNestedJSONArrayMembership(&con.str,
+			return con.writeNestedJSONArrayMembership(rhs,
 				func() error { return con.visitMaybeNested(lhs, lhsParen) },
 				func() error { return con.visitNestedJSONForArray(rhs) })
 		}
@@ -2142,14 +2146,14 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 				// Check if this is a JSON array field
 				if con.isJSONArrayField(argExpr) {
 					// For JSON arrays, use dialect-specific JSON array length
-					return con.dialect.WriteJSONArrayLength(&con.str, func() error {
+					return con.writeJSONArrayLength(argExpr, func() error {
 						return con.visit(argExpr)
 					})
 				}
 				// A list held in a JSON value (doc.labels for a
 				// map<string, list<string>>) is a JSON array, read as JSON.
 				if con.isJSONFieldAccess(argExpr) {
-					return con.dialect.WriteJSONArrayLength(&con.str, func() error {
+					return con.writeJSONArrayLength(argExpr, func() error {
 						return con.visitNestedJSONForArray(argExpr)
 					})
 				}
@@ -2355,7 +2359,7 @@ func (con *converter) visitAllComprehension(expr *exprpb.Expr, info *Comprehensi
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
-	defer con.bindIterVar(info.IterVar, con.iterRangeYieldsJSON(comprehension.GetIterRange()))()
+	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
 
 	iterRange := comprehension.GetIterRange()
 
@@ -2388,7 +2392,7 @@ func (con *converter) visitExistsComprehension(expr *exprpb.Expr, info *Comprehe
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
-	defer con.bindIterVar(info.IterVar, con.iterRangeYieldsJSON(comprehension.GetIterRange()))()
+	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
 
 	iterRange := comprehension.GetIterRange()
 
@@ -2423,7 +2427,7 @@ func (con *converter) visitExistsOneComprehension(expr *exprpb.Expr, info *Compr
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
-	defer con.bindIterVar(info.IterVar, con.iterRangeYieldsJSON(comprehension.GetIterRange()))()
+	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
 
 	iterRange := comprehension.GetIterRange()
 
@@ -2459,7 +2463,7 @@ func (con *converter) visitMapComprehension(expr *exprpb.Expr, info *Comprehensi
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
-	defer con.bindIterVar(info.IterVar, con.iterRangeYieldsJSON(comprehension.GetIterRange()))()
+	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
 
 	iterRange := comprehension.GetIterRange()
 
@@ -2504,7 +2508,7 @@ func (con *converter) visitFilterComprehension(expr *exprpb.Expr, info *Comprehe
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
-	defer con.bindIterVar(info.IterVar, con.iterRangeYieldsJSON(comprehension.GetIterRange()))()
+	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
 
 	iterRange := comprehension.GetIterRange()
 
@@ -2803,9 +2807,11 @@ func (con *converter) visitNestedJSONHas(expr *exprpb.Expr) error {
 	// Get the root JSON column and remaining path segments
 	rootColumn, pathSegments := con.getJSONRootAndPath(expr)
 
-	return con.dialect.WriteJSONExtractPath(&con.str, pathSegments, func() error {
-		return con.visitJSONColumnReference(rootColumn)
-	})
+	writeRoot := func() error { return con.visitJSONColumnReference(rootColumn) }
+	if tw, ok := con.dialect.(dialect.JSONTypeWriter); ok {
+		return tw.WriteJSONExtractPathTyped(&con.str, !con.jsonRootIsPlainJSON(expr), pathSegments, writeRoot)
+	}
+	return con.dialect.WriteJSONExtractPath(&con.str, pathSegments, writeRoot)
 }
 
 // visitJSONColumnReference visits a JSON column reference without adding JSON access operators
@@ -3017,7 +3023,7 @@ func (con *converter) writeListSubquerySource(lw dialect.ListSubquerySourceWrite
 		return false, fmt.Errorf("%w: depth %d exceeds limit of %d",
 			ErrMaxComprehensionDepthExceeded, con.comprehensionDepth, maxComprehensionDepth)
 	}
-	defer con.bindIterVar(info.IterVar, con.iterRangeYieldsJSON(comprehension.GetIterRange()))()
+	defer con.bindIterVar(info.IterVar, comprehension.GetIterRange())()
 
 	condition := info.Filter
 	if info.Type == ComprehensionFilter {
@@ -3042,28 +3048,42 @@ func (con *converter) writeListSubquerySource(lw dialect.ListSubquerySourceWrite
 		})
 }
 
-// bindIterVar records how a comprehension's iteration variable was bound, for
-// as long as its predicate is being written.
+// bindIterVar records how a comprehension's iteration variable was bound by
+// unnesting iterRange, for as long as its predicate is being written.
 //
 // Scoped rather than accumulated: comprehensions nest, and an inner one may
 // reuse a name the outer one bound differently. The returned function restores
 // whatever the name meant before.
-func (con *converter) bindIterVar(name string, yieldsJSON bool) func() {
+func (con *converter) bindIterVar(name string, iterRange *exprpb.Expr) func() {
+	// Both are worked out before the name is bound: the range is read in the
+	// scope outside the comprehension.
+	yieldsJSON := con.iterRangeYieldsJSON(iterRange)
+	plainJSON := yieldsJSON && con.jsonRootIsPlainJSON(iterRange)
 	if con.iterVars == nil {
 		con.iterVars = map[string]bool{}
 	}
 	if con.jsonIterVars == nil {
 		con.jsonIterVars = map[string]bool{}
 	}
+	if con.plainJSONIterVars == nil {
+		con.plainJSONIterVars = map[string]bool{}
+	}
 	had := con.iterVars[name]
 	prevJSON, hadJSON := con.jsonIterVars[name]
+	prevPlain, hadPlain := con.plainJSONIterVars[name]
 	con.iterVars[name] = true
 	con.jsonIterVars[name] = yieldsJSON
+	con.plainJSONIterVars[name] = plainJSON
 	return func() {
 		if hadJSON {
 			con.jsonIterVars[name] = prevJSON
 		} else {
 			delete(con.jsonIterVars, name)
+		}
+		if hadPlain {
+			con.plainJSONIterVars[name] = prevPlain
+		} else {
+			delete(con.plainJSONIterVars, name)
 		}
 		if had {
 			return
