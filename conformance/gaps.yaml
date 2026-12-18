@@ -34,3 +34,253 @@
     Observed ARRAY_LENGTH(SPLIT('a,b,c', ',')) = 3, expected the COALESCE
     form (not executed); the literal is never NULL, so the same rows:
     text-only.
+
+# Found by the sync to suite v0.6.0 (Go main at 7e86b9b; PostgreSQL 17,
+# MySQL 8.4, SQLite, DuckDB 2.0.1 through the Go driver; the text-only DuckDB
+# claims were checked by hand on the 1.4.5 and 1.5.6 CLIs too).
+
+# lastIndexOf(sub, offset) ignores the offset: the SQL is that of
+# lastIndexOf(sub).
+
+- id: strings/last_index_of_offset_at_match
+  dialects: [postgresql, mysql, duckdb]
+  reason: >-
+    Observed CASE WHEN POSITION(REVERSE('o') IN REVERSE(name)) > 0 THEN
+    LENGTH(name) - ... ELSE -1 END = 3: the offset is ignored. In the
+    fixture the last o of the names selected is at 3 anyway, so the same
+    rows ([3, 26]): text-only here, but see
+    strings/last_index_of_offset_skips_later_match.
+
+- id: strings/last_index_of_offset_at_match
+  dialects: [bigquery, spark, opensearch]
+  reason: >-
+    Not executed. The offset is ignored, as on the engines, where the same
+    SQL selects wrong rows for strings/last_index_of_offset_skips_later_match:
+    real defect.
+
+- id: strings/last_index_of_offset_match_spans_offset
+  dialects: [postgresql, mysql, duckdb]
+  reason: >-
+    Observed the SQL of lastIndexOf('ol'), offset ignored; the same rows ([3])
+    in this fixture: text-only here.
+
+- id: strings/last_index_of_offset_match_spans_offset
+  dialects: [bigquery, spark, opensearch]
+  reason: >-
+    Not executed. The offset is ignored (see
+    strings/last_index_of_offset_skips_later_match): real defect.
+
+- id: strings/last_index_of_offset_skips_later_match
+  dialects: [postgresql, mysql, duckdb]
+  reason: >-
+    Observed the SQL of lastIndexOf('o'), offset ignored; it selects [] where
+    [3, 7, 17, 26] is expected: real defect.
+
+- id: strings/last_index_of_offset_skips_later_match
+  dialects: [bigquery, spark, opensearch]
+  reason: >-
+    Not executed. The offset is ignored, as on the engines, where the same
+    SQL selects [] for [3, 7, 17, 26]: real defect.
+
+- id: strings/last_index_of_offset_no_match
+  dialects: [postgresql, mysql, duckdb]
+  reason: >-
+    Observed the SQL of lastIndexOf('z'), offset ignored; the same rows
+    ([1, 3]): text-only here.
+
+- id: strings/last_index_of_offset_no_match
+  dialects: [bigquery, spark, opensearch]
+  reason: >-
+    Not executed. The offset is ignored (see
+    strings/last_index_of_offset_skips_later_match): real defect.
+
+- id: strings/last_index_of_offset_beyond_length
+  dialects: [postgresql, mysql, duckdb]
+  reason: >-
+    Observed the SQL of lastIndexOf('o'), offset ignored, with no test of the
+    length; it selects [] where [2, 3, 14, 17, 22, 26] is expected: real
+    defect.
+
+- id: strings/last_index_of_offset_beyond_length
+  dialects: [bigquery, spark, opensearch]
+  reason: >-
+    Not executed. The offset is ignored, as on the engines, where the same
+    SQL selects wrong rows: real defect.
+
+- id: strings/last_index_of_negative_offset
+  dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  reason: >-
+    Convert and ConvertParameterized succeed (the SQL of lastIndexOf('o'))
+    where invalid-arguments is expected: real defect.
+
+# SUBSTRING bounds that are not literals are not cast on PostgreSQL.
+
+- id: strings/substring_expression_start
+  dialects: [postgresql]
+  reason: >-
+    Observed SUBSTRING(name, LENGTH(name) - 2 + 1, LENGTH(name) -
+    (LENGTH(name) - 2)), expected the bounds as CAST(... AS INTEGER). The
+    same rows ([2]) on PostgreSQL 17: text-only.
+
+- id: strings/substring_expression_end
+  dialects: [postgresql]
+  reason: >-
+    Observed SUBSTRING(name, 2, LENGTH(name) - 1), expected
+    CAST(LENGTH(name) AS INTEGER) - 1. The same rows ([2]): text-only.
+
+# has() on a nested path under the iteration variable of a JSON array of
+# objects reads the first step as text.
+
+- id: json/json_array_objects_has_nested
+  dialects: [postgresql]
+  reason: >-
+    Observed ... WHERE i->>'sku'->'code' IS NOT NULL, which fails on
+    PostgreSQL 17 ("operator does not exist: text -> unknown"): real defect.
+
+- id: json/json_array_objects_has_nested
+  dialects: [mysql]
+  reason: >-
+    Observed JSON_TABLE(... COLUMNS(value TEXT PATH '$')) ... WHERE
+    JSON_CONTAINS_PATH(i.value->>'$.sku', 'one', '$.code'); the TEXT column
+    is NULL for an object element, so [] is selected for [1, 2]: real defect.
+
+- id: json/json_array_objects_has_nested
+  dialects: [sqlite, duckdb]
+  reason: >-
+    Observed the path split in two (SQLite json_type(json_extract(i.value,
+    '$.sku'), '$.code'), DuckDB json_exists(i->>'sku', '$.code')) where one
+    path is expected; the same rows ([1, 2]) on SQLite and on DuckDB 1.4.5,
+    1.5.6, 2.0.0 and 2.0.1: text-only.
+
+- id: json/json_array_objects_has_nested_json_column
+  dialects: [postgresql]
+  reason: >-
+    Observed ... WHERE p->>'sku'->'code' IS NOT NULL, which fails on
+    PostgreSQL 17 ("operator does not exist: text -> unknown"): real defect.
+
+- id: json/json_array_objects_has_nested_json_column
+  dialects: [mysql]
+  reason: >-
+    Observed a TEXT JSON_TABLE column and the path split in two; [] is
+    selected for [1, 2]: real defect.
+
+- id: json/json_array_objects_has_nested_json_column
+  dialects: [sqlite, duckdb]
+  reason: >-
+    Observed the path split in two, as in json/json_array_objects_has_nested;
+    the same rows ([1, 2]) on SQLite and on DuckDB 1.4.5, 1.5.6, 2.0.0 and
+    2.0.1: text-only.
+
+# Membership in, and exists() over, a list held in a JSON column whose CEL
+# type is dyn: the list is read as text, and membership is written as for a
+# native array.
+
+- id: json/json_dyn_list_membership
+  dialects: [postgresql, mysql, sqlite, duckdb]
+  reason: >-
+    Observed 'new' = ANY(<the list read as text>), which fails on every engine
+    (PostgreSQL 17 "op ANY/ALL (array) requires array on right side", MySQL
+    8.4 syntax error, SQLite "no such function: ANY", DuckDB "UNNEST() can
+    only be applied to lists"): real defect.
+
+- id: json/json_dyn_list_membership
+  dialects: [bigquery, spark]
+  reason: >-
+    Not executed. Observed 'new' = ANY(JSON_VALUE(...)) and 'new' =
+    ANY(get_json_object(...)), which neither engine accepts: real defect.
+
+- id: json/json_dyn_list_membership
+  dialects: [opensearch]
+  reason: >-
+    Conversion succeeds ('new' = ANY(product.metadata.labels)) where the
+    suite expects an error: real defect.
+
+- id: json/json_dyn_nested_list_membership
+  dialects: [postgresql, mysql, sqlite, duckdb]
+  reason: >-
+    Observed 'matte' = ANY(<the list read as text>), which fails on every
+    engine, as for json/json_dyn_list_membership: real defect.
+
+- id: json/json_dyn_nested_list_membership
+  dialects: [bigquery, spark]
+  reason: >-
+    Not executed. Observed = ANY(JSON_VALUE(...)) / = ANY(get_json_object(...)),
+    which neither engine accepts: real defect.
+
+- id: json/json_dyn_nested_list_membership
+  dialects: [opensearch]
+  reason: >-
+    Conversion succeeds where the suite expects an error: real defect.
+
+- id: json/json_dyn_nested_list_membership_json_column
+  dialects: [postgresql, mysql, sqlite, duckdb]
+  reason: >-
+    Observed 'matte' = ANY(<the list read as text>), which fails on every
+    engine, as for json/json_dyn_list_membership: real defect.
+
+- id: json/json_dyn_nested_list_membership_json_column
+  dialects: [bigquery, spark]
+  reason: >-
+    Not executed. Observed = ANY(JSON_VALUE(...)) / = ANY(get_json_object(...)),
+    which neither engine accepts: real defect.
+
+- id: json/json_dyn_nested_list_membership_json_column
+  dialects: [opensearch]
+  reason: >-
+    Conversion succeeds where the suite expects an error: real defect.
+
+- id: json/json_dyn_list_exists
+  dialects: [postgresql, duckdb]
+  reason: >-
+    Observed UNNEST(product.metadata->>'labels'), which fails on PostgreSQL 17
+    ("function unnest(text) does not exist") and DuckDB ("UNNEST requires a
+    single list or array as input"): real defect.
+
+- id: json/json_dyn_list_exists
+  dialects: [bigquery, spark]
+  reason: >-
+    Not executed. Observed UNNEST(JSON_VALUE(...)) (JSON_VALUE of an array is
+    NULL, so no row) and EXPLODE(get_json_object(...)) (a string, not an
+    array): real defect.
+
+- id: json/json_dyn_list_exists_json_column
+  dialects: [postgresql, duckdb]
+  reason: >-
+    Observed UNNEST(product.attributes->>'labels'), which fails on PostgreSQL
+    17 and DuckDB, as for json/json_dyn_list_exists: real defect.
+
+- id: json/json_dyn_list_exists_json_column
+  dialects: [bigquery, spark]
+  reason: >-
+    Not executed. Observed UNNEST(JSON_VALUE(...)) and
+    EXPLODE(get_json_object(...)), as for json/json_dyn_list_exists: real
+    defect.
+
+# A JSON array column with no element type is compared as JSON with a string.
+
+- id: json/json_array_untyped_membership
+  dialects: [postgresql]
+  reason: >-
+    Observed 'new' = ANY(ARRAY(SELECT jsonb_array_elements(product.keywords))),
+    which fails on PostgreSQL 17 ("invalid input syntax for type json"):
+    real defect.
+
+- id: json/json_array_untyped_membership_json_column
+  dialects: [postgresql]
+  reason: >-
+    Observed 'new' = ANY(ARRAY(SELECT json_array_elements(product.aliases))),
+    which fails on PostgreSQL 17 ("operator does not exist: unknown = json"):
+    real defect.
+
+- id: json/json_array_untyped_exists
+  dialects: [postgresql, duckdb]
+  reason: >-
+    Observed jsonb_array_elements (PostgreSQL) and CAST(... AS JSON[])
+    (DuckDB) compared with 'new', which fails on PostgreSQL 17 ("invalid input
+    syntax for type json") and DuckDB ("Malformed JSON"): real defect.
+
+- id: json/json_array_untyped_exists
+  dialects: [bigquery]
+  reason: >-
+    Not executed. Observed UNNEST(JSON_QUERY_ARRAY(product.keywords)), whose
+    elements keep their quotes and never equal 'new': real defect.

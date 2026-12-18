@@ -35,9 +35,9 @@ INSERT INTO people (id, name, age, adult, height, salary, active, null_var, crea
 INSERT INTO people (id, name, age, adult, height, salary, active, null_var, created_at, data, string_list, tags, scores, page, string_int_map, birthday, fixed_time, scheduled_at, pattern, doc) VALUES (26, 'Hugo', 20, TRUE, 1.6, 1, TRUE, NULL, '2024-06-01 12:00:00.2504+00', NULL, CAST([] AS VARCHAR[]), CAST([] AS VARCHAR[]), CAST([] AS BIGINT[]), '{}', '{}', NULL, NULL, NULL, NULL, NULL);
 
 DROP TABLE IF EXISTS product;
-CREATE TABLE product (id BIGINT PRIMARY KEY, name VARCHAR, price DOUBLE, metadata JSON, attributes JSON, tags JSON);
-INSERT INTO product (id, name, price, metadata, attributes, tags) VALUES (1, 'Widget', 9.99, '{"brand":"Acme","specs":{"color":"red"}}', '{"size":"L"}', '["electronics","sale"]');
-INSERT INTO product (id, name, price, metadata, attributes, tags) VALUES (2, 'Gadget', 19.5, '{"brand":"Globex","specs":{"color":"blue"}}', '{"size":"M"}', '["toys"]');
-INSERT INTO product (id, name, price, metadata, attributes, tags) VALUES (3, 'Thing', 1, '{}', '{}', '[]');
-INSERT INTO product (id, name, price, metadata, attributes, tags) VALUES (4, 'Blank', 5, '{"brand":null}', '{"size":null}', '["electronics"]');
-INSERT INTO product (id, name, price, metadata, attributes, tags) VALUES (5, 'Shell', 2, '{"specs":{"color":null}}', '{}', '[]');
+CREATE TABLE product (id BIGINT PRIMARY KEY, name VARCHAR, price DOUBLE, metadata JSON, attributes JSON, tags JSON, items JSON, parts JSON, keywords JSON, aliases JSON);
+INSERT INTO product (id, name, price, metadata, attributes, tags, items, parts, keywords, aliases) VALUES (1, 'Widget', 9.99, '{"brand":"Acme","labels":["new","featured"],"specs":{"color":"red","finishes":["matte","gloss"]}}', '{"labels":["old"],"size":"L","specs":{"finishes":["satin"]}}', '["electronics","sale"]', '[{"sku":{"code":"A1"}},{"sku":{}}]', '[{"sku":{"code":"A1"}},{"sku":{}}]', '["new","sale"]', '["old"]');
+INSERT INTO product (id, name, price, metadata, attributes, tags, items, parts, keywords, aliases) VALUES (2, 'Gadget', 19.5, '{"brand":"Globex","labels":["old"],"specs":{"color":"blue","finishes":["gloss"]}}', '{"labels":["new"],"size":"M","specs":{"finishes":["matte"]}}', '["toys"]', '[{"sku":{"code":null}}]', '[{"sku":{"code":null}}]', '["old"]', '["new"]');
+INSERT INTO product (id, name, price, metadata, attributes, tags, items, parts, keywords, aliases) VALUES (3, 'Thing', 1, '{}', '{}', '[]', '[]', '[]', '[]', '[]');
+INSERT INTO product (id, name, price, metadata, attributes, tags, items, parts, keywords, aliases) VALUES (4, 'Blank', 5, '{"brand":null,"labels":["newer"]}', '{"labels":["newer"],"size":null}', '["electronics"]', '[{"other":1}]', '[{"other":1}]', '["newer"]', '["newer"]');
+INSERT INTO product (id, name, price, metadata, attributes, tags, items, parts, keywords, aliases) VALUES (5, 'Shell', 2, '{"labels":[],"specs":{"color":null,"finishes":[]}}', '{"labels":[],"specs":{"finishes":[]}}', '[]', '[{"sku":{}}]', '[{"sku":{}}]', '[]', '[]');
