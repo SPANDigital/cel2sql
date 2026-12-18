@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.2.0] - 2026-12-18
 ### Fixed
 The real defects that conformance suite v0.4.0 found, each confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite and DuckDB 1.4.5, 1.5.6 and 2.0.x (BigQuery and Spark are text-only in the suite). This closes 12 of the 14 cases in `conformance/gaps.yaml` (23 of 25 case and dialect pairs); `split()` on BigQuery, which selects the same rows and differs only in text, stays listed.
 - **A JSON access that is an operand on DuckDB is now parenthesized**: `age > 30 AND (page->>'title') = 'test'`, `(page->>'title') = 'test' OR (page->>'title') = 'about'`, `'test' = (page->>'title')`. Before DuckDB 2.0, `->` and `->>` bind more loosely than whatever stands to their left, so `age > 30 AND page->>'title' = 'test'` failed ("Failed to cast value to numerical") and `'test' = page->>'title'` was read as `('test' = page)->>'title'` ("Malformed JSON"). The access stays bare where nothing can precede it, as the left operand of a comparison that is the whole condition (also a `CASE WHEN` condition or a comprehension's `WHERE`) or the whole of a parenthesized group: `page->>'title' = 'test'`, `NOT (page->>'title' = 'test')`. The rule covers every operator the converter writes around an access, including `IN`, `LIKE` (`startsWith`, `endsWith`), arithmetic and concatenation, and `page["title"]` as well as `page.title`. Other dialects are unchanged.
