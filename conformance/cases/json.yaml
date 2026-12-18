@@ -891,6 +891,104 @@
     dataset: product
     ids: [2]
 
+- id: json/json_dyn_list_objects_exists
+  note: |-
+    A comprehension over a list of objects one key into a JSONB column whose CEL type is dyn, reading a field of each element. The elements are JSON values, as in json/json_array_objects_has_nested, where the list is a column with an element type; here nothing but the field access says what the elements are. On PostgreSQL jsonb_array_elements gives jsonb, and jsonb_array_elements_text gives text, from which v->>'color' fails ("operator does not exist: text ->> unknown"). On MySQL the JSON_TABLE column is JSON: a TEXT column is NULL for an object, and selects nothing. On DuckDB the array is cast to JSON[], as in json/json_array_objects_has_nested. The list itself is read as in json/json_dyn_list_exists. Row 1's red variant is its second; row 4's color is reddish; row 3 has no variants, so CEL fails there.
+  cel: |-
+    product.metadata.variants.exists(v, v.color == "red")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(product.metadata->'variants') AS v WHERE v->>'color' = 'red')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE v.value->>'$.color' = 'red') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.variants')) AS v WHERE json_extract(v.value, '$.color') = 'red')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'variants' AS JSON[])) AS _t(v) WHERE v->>'color' = 'red')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE JSON_VALUE(v, '$.color') = 'red')
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE get_json_object(v, '$.color') = 'red')
+    opensearch: |-
+      EXISTS (SELECT * FROM product.metadata.variants AS v WHERE v.color = 'red')
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: json/json_dyn_list_objects_exists_json_column
+  note: |-
+    As json/json_dyn_list_objects_exists, in a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements, whose json values have ->> as jsonb ones do. Only row 2 has a red variant; row 5's is Red, and row 4's color is null.
+  cel: |-
+    product.attributes.variants.exists(v, v.color == "red")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM json_array_elements(product.attributes->'variants') AS v WHERE v->>'color' = 'red')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.attributes->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE v.value->>'$.color' = 'red') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.attributes, '$.variants')) AS v WHERE json_extract(v.value, '$.color') = 'red')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.attributes->'variants' AS JSON[])) AS _t(v) WHERE v->>'color' = 'red')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE JSON_VALUE(v, '$.color') = 'red')
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v WHERE get_json_object(v, '$.color') = 'red')
+    opensearch: |-
+      EXISTS (SELECT * FROM product.attributes.variants AS v WHERE v.color = 'red')
+  rows:
+    dataset: product
+    ids: [2]
+
+- id: json/json_dyn_list_objects_has_nested
+  note: |-
+    has() on a path of two keys under the iteration variable of a comprehension over a list of objects one key into a JSONB column. It is written as in json/json_array_objects_has_nested, with the list read as in json/json_dyn_list_exists. Row 2's code is JSON null, which is present. Row 1's first variant has no sku, so has() fails on it in CEL, but its second has a code and exists() is true. Row 4's only variant has no sku, so CEL fails there and the row is not selected; row 5 has no variants.
+  cel: product.metadata.variants.exists(v, has(v.sku.code))
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(product.metadata->'variants') AS v WHERE jsonb_extract_path(v, 'sku', 'code') IS NOT NULL)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE JSON_CONTAINS_PATH(v.value, 'one', '$.sku.code')) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.variants')) AS v WHERE json_type(v.value, '$.sku.code') IS NOT NULL)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'variants' AS JSON[])) AS _t(v) WHERE json_exists(v, '$.sku.code'))
+    opensearch: EXISTS (SELECT * FROM product.metadata.variants AS v WHERE v.sku.code IS NOT NULL)
+  unsupported:
+    bigquery: JSON_VALUE(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
+    spark: get_json_object(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
+  rows:
+    dataset: product
+    ids: [1, 2]
+
+- id: json/json_dyn_list_objects_has_nested_json_column
+  note: |-
+    As json/json_dyn_list_objects_has_nested, in a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path, so the path is a chain of -> (json/json_array_objects_has_nested_json_column). Row 2's code is B2 and row 5's is JSON null; row 1's sku is empty, and row 4's variant has no sku.
+  cel: product.attributes.variants.exists(v, has(v.sku.code))
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM json_array_elements(product.attributes->'variants') AS v WHERE v->'sku'->'code' IS NOT NULL)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.attributes->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE JSON_CONTAINS_PATH(v.value, 'one', '$.sku.code')) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.attributes, '$.variants')) AS v WHERE json_type(v.value, '$.sku.code') IS NOT NULL)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.attributes->'variants' AS JSON[])) AS _t(v) WHERE json_exists(v, '$.sku.code'))
+    opensearch: EXISTS (SELECT * FROM product.attributes.variants AS v WHERE v.sku.code IS NOT NULL)
+  unsupported:
+    bigquery: JSON_VALUE(...) IS NOT NULL misses row 5, whose code is JSON null; see json/json_has_nested_field.
+    spark: get_json_object(...) IS NOT NULL misses row 5, whose code is JSON null; see json/json_has_nested_field.
+  rows:
+    dataset: product
+    ids: [2, 5]
+
 - id: json/json_array_untyped_membership
   note: |-
     Membership in a JSONB array column whose schema gives no element type. The value sought is a string, so the elements are taken as text, as when the element type is text (json/json_array_membership). jsonb_array_elements gives jsonb, and comparing it with 'new' reads 'new' as JSON and fails on PostgreSQL ("invalid input syntax for type json"). Row 4's keyword is newer.

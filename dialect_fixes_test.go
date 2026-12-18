@@ -445,6 +445,36 @@ func TestComprehensionOverJSONListOfObjects(t *testing.T) {
 			postgres.New(): {sql: "EXISTS (SELECT 1 FROM jsonb_array_elements(items->'list') AS i WHERE i->>'name' = 'a')"},
 			duckdb.New():   {sql: "EXISTS (SELECT 1 FROM UNNEST(CAST(items->'list' AS JSON[])) AS _t(i) WHERE i->>'name' = 'a')"},
 			bigquery.New(): {sql: "EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(items, '$.list'))) AS i WHERE JSON_VALUE(i, '$.name') = 'a')"},
+			mysql.New():    {sql: "(SELECT COUNT(*) FROM JSON_TABLE(items->>'$.list', '$[*]' COLUMNS(value JSON PATH '$')) AS i WHERE i.value->>'$.name' = 'a') > 0"},
+			sqlite.New():   {sql: "EXISTS (SELECT 1 FROM json_each(json_extract(items, '$.list')) AS i WHERE json_extract(i.value, '$.name') = 'a')"},
+		},
+	})
+}
+
+// On MySQL, a comprehension over a list held in JSON whose elements are read
+// as JSON, such as objects whose fields it reads, takes them through a JSON
+// column of JSON_TABLE; a list of strings or of dyn elements used as scalars
+// keeps a TEXT column. A TEXT column is NULL for an object, so before, a
+// comprehension over a dyn list of objects selected nothing (conformance
+// suite v0.7.0, json/json_dyn_list_objects_*). The same holds for the list
+// that a map or filter reads.
+func TestMySQLJSONListOfObjectsUsesAJSONColumn(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`doc.variants.exists(v, v.color == "red")`: {
+			mysql.New(): {
+				sql:    "(SELECT COUNT(*) FROM JSON_TABLE(doc->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE v.value->>'$.color' = 'red') > 0",
+				params: "(SELECT COUNT(*) FROM JSON_TABLE(doc->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE v.value->>'$.color' = ?) > 0",
+			},
+		},
+		`doc.variants.filter(v, has(v.sku.code)).size() > 0`: {
+			mysql.New(): {sql: "COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(v.value) FROM JSON_TABLE(doc->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v " +
+				"WHERE JSON_CONTAINS_PATH(v.value, 'one', '$.sku.code'))), 0) > 0"},
+		},
+		`doc.labels.exists(l, l == "x")`: {
+			mysql.New(): {sql: "(SELECT COUNT(*) FROM JSON_TABLE(doc->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE l.value = 'x') > 0"},
+		},
+		`lists.labels.exists(l, l == "x")`: {
+			mysql.New(): {sql: "(SELECT COUNT(*) FROM JSON_TABLE(lists->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE l.value = 'x') > 0"},
 		},
 	})
 }

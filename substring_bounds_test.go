@@ -132,6 +132,26 @@ func TestLastIndexOfNegativeOffsetFails(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// indexOf, as lastIndexOf: a literal negative offset fails conversion with
+// ErrInvalidArguments on every dialect, in both APIs (conformance suite
+// v0.7.0, strings/index_of_negative_offset). Before, it converted to
+// SUBSTRING(name, 0) and selected rows. A zero offset is valid, and a literal
+// offset is folded into the SUBSTRING position, which is never bound.
+func TestIndexOfNegativeOffsetFails(t *testing.T) {
+	env := stringBoundsEnv(t)
+	ast, issues := env.Compile(`name.indexOf("o", -1) == -1`)
+	require.NoError(t, issues.Err())
+	for _, d := range []dialect.Dialect{postgres.New(), mysql.New(), sqlite.New()} {
+		_, err := cel2sql.Convert(ast, cel2sql.WithDialect(d))
+		require.ErrorIs(t, err, cel2sql.ErrInvalidArguments, string(d.Name()))
+		_, err = cel2sql.ConvertParameterized(ast, cel2sql.WithDialect(d))
+		require.ErrorIs(t, err, cel2sql.ErrInvalidArguments, string(d.Name()))
+	}
+	inline, param := convertWith(t, env, postgres.New(), `name.indexOf("o", 0) == 1`)
+	assert.Equal(t, `CASE WHEN POSITION('o' IN SUBSTRING(name, 1)) > 0 THEN POSITION('o' IN SUBSTRING(name, 1)) + 0 - 1 ELSE -1 END = 1`, inline)
+	assert.Equal(t, `CASE WHEN POSITION($1 IN SUBSTRING(name, 1)) > 0 THEN POSITION($2 IN SUBSTRING(name, 1)) + $3 - 1 ELSE -1 END = $4`, param.SQL)
+}
+
 // has() on a path of two or more keys below a variable declared through
 // WithJSONVariables tests the whole path in the document, as on a JSON column.
 // Before, the first key was read as text: doc->>'a'->'b' on PostgreSQL, which

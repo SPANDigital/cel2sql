@@ -325,6 +325,95 @@
     dataset: people
     ids: [2, 14, 20, 22]
 
+- id: strings/index_of_offset_at_match
+  note: |-
+    indexOf(sub, offset) finds the first match that starts at or after offset, so a match that starts exactly at offset counts: "Carol".indexOf("o", 3) is 3, as is Hugo's. The string searched is SUBSTRING(name, offset + 1), the offset folded into one number when it is a literal, and the offset is added back to the position found. SUBSTRING(name, offset), without the + 1, begins one character early and gives 4 for Carol. bob@example.com has an o at 1 and its next at 13, and 50%_off its only o at 4, so neither is selected. See SPEC.md, "indexOf with an offset".
+  cel: |-
+    name.indexOf("o", 3) == 3
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CASE WHEN POSITION('o' IN SUBSTRING(name, 4)) > 0 THEN POSITION('o' IN SUBSTRING(name, 4)) + 3 - 1 ELSE -1 END = 3
+    mysql: |-
+      CASE WHEN POSITION('o' IN SUBSTRING(name, 4)) > 0 THEN POSITION('o' IN SUBSTRING(name, 4)) + 3 - 1 ELSE -1 END = 3
+    sqlite: |-
+      CASE WHEN INSTR(SUBSTRING(name, 4), 'o') > 0 THEN INSTR(SUBSTRING(name, 4), 'o') + 3 - 1 ELSE -1 END = 3
+    duckdb: |-
+      CASE WHEN POSITION('o' IN SUBSTRING(name, 4)) > 0 THEN POSITION('o' IN SUBSTRING(name, 4)) + 3 - 1 ELSE -1 END = 3
+    bigquery: |-
+      CASE WHEN STRPOS(SUBSTRING(name, 4), 'o') > 0 THEN STRPOS(SUBSTRING(name, 4), 'o') + 3 - 1 ELSE -1 END = 3
+    spark: |-
+      CASE WHEN POSITION('o' IN SUBSTRING(name, 4)) > 0 THEN POSITION('o' IN SUBSTRING(name, 4)) + 3 - 1 ELSE -1 END = 3
+    opensearch: |-
+      CASE WHEN POSITION('o' IN SUBSTRING(name, 4)) > 0 THEN POSITION('o' IN SUBSTRING(name, 4)) + 3 - 1 ELSE -1 END = 3
+  rows:
+    dataset: people
+    ids: [3, 26]
+
+- id: strings/index_of_offset_beyond_length
+  note: |-
+    A match that starts before offset is not found, and an offset at or beyond the end of the string gives -1, not an error ("hello mellow".indexOf("ello", 20) is -1; cel-go, ext/README.md, IndexOf). Bob, John, zoë and Hugo are shorter than five characters and Carol is exactly five; 50%_off has its only o at 4. SUBSTRING from past the end is the empty string on every engine, so the SQL needs no test of the length. SQL that ignores the offset finds the o in all six and selects none of them. "run test now" and bob@example.com have an o after index 5 and are not selected.
+  cel: |-
+    name.contains("o") && name.indexOf("o", 5) == -1
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      POSITION('o' IN name) > 0 AND CASE WHEN POSITION('o' IN SUBSTRING(name, 6)) > 0 THEN POSITION('o' IN SUBSTRING(name, 6)) + 5 - 1 ELSE -1 END = -1
+    mysql: |-
+      LOCATE('o', name) > 0 AND CASE WHEN POSITION('o' IN SUBSTRING(name, 6)) > 0 THEN POSITION('o' IN SUBSTRING(name, 6)) + 5 - 1 ELSE -1 END = -1
+    sqlite: |-
+      INSTR(name, 'o') > 0 AND CASE WHEN INSTR(SUBSTRING(name, 6), 'o') > 0 THEN INSTR(SUBSTRING(name, 6), 'o') + 5 - 1 ELSE -1 END = -1
+    duckdb: |-
+      CONTAINS(name, 'o') AND CASE WHEN POSITION('o' IN SUBSTRING(name, 6)) > 0 THEN POSITION('o' IN SUBSTRING(name, 6)) + 5 - 1 ELSE -1 END = -1
+    bigquery: |-
+      STRPOS(name, 'o') > 0 AND CASE WHEN STRPOS(SUBSTRING(name, 6), 'o') > 0 THEN STRPOS(SUBSTRING(name, 6), 'o') + 5 - 1 ELSE -1 END = -1
+    spark: |-
+      LOCATE('o', name) > 0 AND CASE WHEN POSITION('o' IN SUBSTRING(name, 6)) > 0 THEN POSITION('o' IN SUBSTRING(name, 6)) + 5 - 1 ELSE -1 END = -1
+    opensearch: |-
+      LOCATE('o', name) > 0 AND CASE WHEN POSITION('o' IN SUBSTRING(name, 6)) > 0 THEN POSITION('o' IN SUBSTRING(name, 6)) + 5 - 1 ELSE -1 END = -1
+  rows:
+    dataset: people
+    ids: [2, 3, 7, 14, 22, 26]
+
+- id: strings/index_of_offset_expression
+  note: |-
+    indexOf with an offset that is not a literal, here age - 30. On PostgreSQL the offset is a SUBSTRING position and is cast to integer, as in strings/substring_expression_start: age is BIGINT, and SUBSTRING(name, age - 30 + 1) fails there ("function substring(text, bigint) does not exist"). The offset added back to the position is not a SUBSTRING argument and is written as it stands; it is a term of a sum, so it needs no parentheses. The test age >= 30 keeps the offset from being negative, which CEL rejects and SQL cannot. "run test now" (offset 3) has an e at 5, bob@example.com (offset 6) at 10 and "a pattern here" (offset 7) at 11. Alice's e is at 4, and testing has its only e at 1, before its offset of 4. SQL that ignores the offset finds the e at 4 in bob@example.com and misses it, and SQL that does not add the offset back selects nothing.
+  cel: |-
+    age >= 30 && name.indexOf("e", age - 30) > 4
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      age >= 30 AND CASE WHEN POSITION('e' IN SUBSTRING(name, CAST(age - 30 AS INTEGER) + 1)) > 0 THEN POSITION('e' IN SUBSTRING(name, CAST(age - 30 AS INTEGER) + 1)) + age - 30 - 1 ELSE -1 END > 4
+    mysql: |-
+      age >= 30 AND CASE WHEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) > 0 THEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) + age - 30 - 1 ELSE -1 END > 4
+    sqlite: |-
+      age >= 30 AND CASE WHEN INSTR(SUBSTRING(name, age - 30 + 1), 'e') > 0 THEN INSTR(SUBSTRING(name, age - 30 + 1), 'e') + age - 30 - 1 ELSE -1 END > 4
+    duckdb: |-
+      age >= 30 AND CASE WHEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) > 0 THEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) + age - 30 - 1 ELSE -1 END > 4
+    bigquery: |-
+      age >= 30 AND CASE WHEN STRPOS(SUBSTRING(name, age - 30 + 1), 'e') > 0 THEN STRPOS(SUBSTRING(name, age - 30 + 1), 'e') + age - 30 - 1 ELSE -1 END > 4
+    spark: |-
+      age >= 30 AND CASE WHEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) > 0 THEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) + age - 30 - 1 ELSE -1 END > 4
+    opensearch: |-
+      age >= 30 AND CASE WHEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) > 0 THEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) + age - 30 - 1 ELSE -1 END > 4
+  rows:
+    dataset: people
+    ids: [17, 20, 21]
+
+- id: strings/index_of_negative_offset
+  note: |-
+    A negative offset is an error in CEL on every string ("hello mellow".indexOf("ello", -1); cel-go, ext/README.md, IndexOf), so no row could be selected. Conversion of a literal negative offset must fail rather than emit SQL. SQL that folds the offset as usual is SUBSTRING(name, 0), which is the whole name on PostgreSQL, SQLite and DuckDB and the empty string on MySQL, and it runs: compared with -1 it selects every name without an o, and on MySQL every row. See strings/last_index_of_negative_offset.
+  cel: |-
+    name.indexOf("o", -1) == -1
+  env: default
+  requires: [strings-ext]
+  error:
+    kind: invalid-arguments
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
 - id: strings/reverse
   note: |-
     reverse() from the strings extension. SQLite has no REVERSE function ("no such function: REVERSE"), so conversion fails there.
