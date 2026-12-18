@@ -289,6 +289,12 @@ func TestBigQueryOperatorsIntegration(t *testing.T) {
 			expectedRows: 2, // "test", "testing"
 			description:  "Regex simple pattern",
 		},
+		{
+			name:         "Regex case-insensitive flag",
+			celExpr:      `text_val.matches(r"(?i)^HELLO")`,
+			expectedRows: 2, // "hello", "hello world"
+			description:  "(?i) stays in the RE2 pattern REGEXP_CONTAINS reads",
+		},
 
 		// Complex combined operators
 		{

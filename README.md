@@ -176,8 +176,11 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 | Feature | PostgreSQL | MySQL | SQLite | DuckDB | BigQuery | Spark | OpenSearch |
 |---------|-----------|-------|--------|--------|----------|-------|------------|
 | String concat | `\|\|` | `CONCAT()` | `\|\|` | `\|\|` | `\|\|` | `concat()` | `CONCAT()` |
-| Regex | `~ / ~*` | `REGEXP` | unsupported | `regexp_matches()` | `REGEXP_CONTAINS()` | `RLIKE` | `(x REGEXP) = 1` |
-| JSON access | `->>'f'` | `->>'$.f'`, nested `->>'$.a.f'` | `json_extract()` | `->>'f'`, nested `(x->'a'->>'f')` | `JSON_VALUE()` | `get_json_object()` | dot path `a.b.f` |
+| Regex | `~ / ~*` | `REGEXP`; `(?i)` is `REGEXP_LIKE(x, p, 'i')` | unsupported | `regexp_matches()` | `REGEXP_CONTAINS()`, `(?i)` kept in the pattern | `RLIKE` | `(x REGEXP) = 1` |
+| Regex, pattern from a column | `x ~ col` | `x REGEXP col` | unsupported | `regexp_matches(x, col)` | `REGEXP_CONTAINS(x, col)` | `x RLIKE col` | `(x REGEXP col) = 1` |
+| JSON access | `->>'f'` | `->>'$.f'`, nested `->>'$.a.f'` | `json_extract()` | `->>'f'`, nested `(x->'a'->>'f')`; parenthesized as an operand&nbsp;[^dj] | `JSON_VALUE()` | `get_json_object()` | dot path `a.b.f` |
+| List concatenation | `\|\|` | `JSON_MERGE_PRESERVE()` | `\|\|` (JSON text; not a list) | `\|\|` | `\|\|` | `\|\|` | n/a (no list values) |
+| `split()` | `STRING_TO_ARRAY()` | unsupported | unsupported | `STRING_SPLIT()` | `SPLIT()` | `split()` | unsupported |
 | List membership | `= ANY(...)` | `JSON_OVERLAPS(JSON_ARRAY(x), ...)` | `IN (SELECT value FROM json_each(...))` | `= ANY(...)` | `IN UNNEST(...)` | `array_contains()` | `IN (...)` |
 | Arrays | `ARRAY[...]` | JSON arrays | JSON arrays | `[...]` | `[...]` | `array(...)` | `IN (...)` lists only |
 | Array index | 1-indexed; a literal is parenthesized, `(ARRAY[...])[1]` | n/a | n/a | 1-indexed | 0-indexed (`OFFSET`) | 0-indexed | n/a |
@@ -199,6 +202,13 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 `size()`; on PostgreSQL and DuckDB an untyped `'\x…'` is text. In a comparison with a bytes column it
 is written untyped, as `data = '\x6162'`. With `ConvertParameterized` it is a bound `[]byte`, cast as
 `$1::bytea` inside `size()` on PostgreSQL.
+
+[^dj]: Before DuckDB 2.0, `->` and `->>` bind more loosely than an operator to their left:
+`age > 30 AND page->>'title' = 'test'` fails and `'test' = page->>'title'` is read as
+`('test' = page)->>'title'`. So on DuckDB a JSON access that is an operand is written
+`(page->>'title')`, except as the left operand of a comparison that is the whole condition or the
+whole of a parenthesized group (`page->>'title' = 'test'`, `NOT (page->>'title' = 'test')`), where
+nothing can precede it.
 
 [^ph]: The default. `WithPlaceholderStyle(PlaceholderQuestion)` emits `?` for any
 dialect — see [Placeholder Style](#placeholder-style).
@@ -535,7 +545,8 @@ cel2sql automatically converts CEL's RE2 regex patterns to PostgreSQL POSIX rege
 
 **Supported:**
 - ✅ Basic patterns: `.*`, `[a-z]+`, `\d{3}`
-- ✅ Case-insensitive flag: `(?i)pattern` → Uses `~*` operator
+- ✅ Case-insensitive flag: `(?i)pattern` → Uses `~*` operator (`REGEXP_LIKE(x, 'p', 'i')` on MySQL; kept in the pattern on BigQuery and Spark)
+- ✅ A pattern held in a column, `name.matches(pattern)`: passed to the engine unchanged, with the dialect's match operator or function; it cannot be converted or checked
 - ✅ Character classes: `\d`, `\w`, `\s` (converted to POSIX)
 - ✅ Non-capturing groups: `(?:...)` (converted to regular groups)
 

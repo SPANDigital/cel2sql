@@ -24,12 +24,15 @@ func init() {
 var _ dialect.Dialect = (*Dialect)(nil)
 
 // DuckDB implements the optional bytes interfaces, and writes its own UNNEST
-// alias and nested JSON access.
+// alias, nested JSON access, JSON access operands and regex match against a
+// pattern expression.
 var (
-	_ dialect.BytesLengthWriter       = (*Dialect)(nil)
-	_ dialect.TypedBytesLiteralWriter = (*Dialect)(nil)
-	_ dialect.UnnestAliasWriter       = (*Dialect)(nil)
-	_ dialect.JSONPathAccessWriter    = (*Dialect)(nil)
+	_ dialect.BytesLengthWriter              = (*Dialect)(nil)
+	_ dialect.TypedBytesLiteralWriter        = (*Dialect)(nil)
+	_ dialect.UnnestAliasWriter              = (*Dialect)(nil)
+	_ dialect.JSONPathAccessWriter           = (*Dialect)(nil)
+	_ dialect.JSONAccessOperandParenthesizer = (*Dialect)(nil)
+	_ dialect.RegexMatchExprWriter           = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -112,6 +115,23 @@ func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, 
 	w.WriteString("'")
 	if caseInsensitive {
 		w.WriteString(", 'i'")
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteRegexMatchExpr writes regexp_matches(target, pattern) for a pattern
+// that is not a literal. It implements dialect.RegexMatchExprWriter. The ~
+// operator would match the whole string before DuckDB 2.0 and any part of it
+// from 2.0; regexp_matches matches any part on every version, as CEL does.
+func (d *Dialect) WriteRegexMatchExpr(w *strings.Builder, writeTarget, writePattern func() error) error {
+	w.WriteString("regexp_matches(")
+	if err := writeTarget(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	if err := writePattern(); err != nil {
+		return err
 	}
 	w.WriteString(")")
 	return nil
@@ -316,6 +336,18 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 		w.WriteString(")")
 	}
 	return nil
+}
+
+// ParenthesizeJSONAccessOperand implements
+// dialect.JSONAccessOperandParenthesizer. Before 2.0, DuckDB parses -> and
+// ->> with lower precedence than whatever stands to their left in the same
+// expression: age > 30 AND page->>'title' = 'test' fails ("Failed to cast
+// value to numerical"), and 'test' = page->>'title' is read as
+// ('test' = page)->>'title'. (page->>'title') is right on every version. A
+// text access of more than one field is already written in parentheses by
+// WriteJSONPathAccess, so it needs none of its own.
+func (d *Dialect) ParenthesizeJSONAccessOperand(path []string, isFinal bool) bool {
+	return !isFinal || len(path) <= 1
 }
 
 // WriteJSONExistence writes a DuckDB JSON key existence check using json_exists.

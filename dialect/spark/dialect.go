@@ -23,6 +23,9 @@ func init() {
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
 
+// Spark writes its own regex match against a pattern expression.
+var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
+
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.Spark }
 
@@ -95,6 +98,17 @@ func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, 
 	w.WriteString(" RLIKE ")
 	d.WriteStringLiteral(w, pattern)
 	return nil
+}
+
+// WriteRegexMatchExpr writes target RLIKE pattern for a pattern that is not
+// a literal. It implements dialect.RegexMatchExprWriter; ~ is not a regex
+// operator in Spark SQL.
+func (d *Dialect) WriteRegexMatchExpr(w *strings.Builder, writeTarget, writePattern func() error) error {
+	if err := writeTarget(); err != nil {
+		return err
+	}
+	w.WriteString(" RLIKE ")
+	return writePattern()
 }
 
 // WriteLikeEscape writes the Spark SQL LIKE escape clause.

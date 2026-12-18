@@ -23,6 +23,9 @@ func init() {
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
 
+// BigQuery writes its own regex match against a pattern expression.
+var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
+
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.BigQuery }
 
@@ -78,13 +81,36 @@ func (d *Dialect) WriteStringConcat(w *strings.Builder, writeLHS, writeRHS func(
 }
 
 // WriteRegexMatch writes a BigQuery regex match using REGEXP_CONTAINS.
-func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, pattern string, _ bool) error {
+// REGEXP_CONTAINS uses RE2, which reads an inline (?i) itself. ConvertRegex
+// keeps the flag in the pattern; a caller that passes caseInsensitive gets it
+// put back in front of the pattern, since REGEXP_CONTAINS has no separate
+// option for it.
+func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, pattern string, caseInsensitive bool) error {
 	w.WriteString("REGEXP_CONTAINS(")
 	if err := writeTarget(); err != nil {
 		return err
 	}
 	w.WriteString(", ")
+	if caseInsensitive && !strings.HasPrefix(pattern, "(?i)") {
+		pattern = "(?i)" + pattern
+	}
 	d.WriteStringLiteral(w, pattern)
+	w.WriteString(")")
+	return nil
+}
+
+// WriteRegexMatchExpr writes REGEXP_CONTAINS(target, pattern) for a pattern
+// that is not a literal. It implements dialect.RegexMatchExprWriter; ~ is not
+// a regex operator in GoogleSQL.
+func (d *Dialect) WriteRegexMatchExpr(w *strings.Builder, writeTarget, writePattern func() error) error {
+	w.WriteString("REGEXP_CONTAINS(")
+	if err := writeTarget(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	if err := writePattern(); err != nil {
+		return err
+	}
 	w.WriteString(")")
 	return nil
 }
