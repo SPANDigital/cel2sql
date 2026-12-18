@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-18
 ### Fixed
 The remaining defects recorded in `conformance/gaps.yaml`, each confirmed by running the generated SQL on the engine versions the conformance suite tests (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6 and 2.0.x). This closed all 21 case and dialect pairs then in `gaps.yaml`, against suite v0.3.0. Each fix changes the SQL text only on the dialect named.
 - **List membership on MySQL** (`name in ["a", "b"]`, `"a" in tags`) is now `JSON_OVERLAPS(JSON_ARRAY(elem), list)`. It was `JSON_CONTAINS(list, CAST(elem AS JSON))`, and `CAST(... AS JSON)` parses a string as JSON text, so any string element failed with error 3141 "Invalid JSON text in argument 1 to function cast_as_json". `JSON_OVERLAPS` needs MySQL 8.0.17 or later.
