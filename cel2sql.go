@@ -2738,8 +2738,7 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 			con.writeParamPlaceholder()
 			con.parameters = append(con.parameters, c.GetDoubleValue())
 		} else {
-			d := strconv.FormatFloat(c.GetDoubleValue(), 'g', -1, 64)
-			con.str.WriteString(d)
+			con.str.WriteString(formatDoubleLiteral(c.GetDoubleValue()))
 		}
 	case *exprpb.Constant_StringValue:
 		str := c.GetStringValue()
@@ -2760,6 +2759,22 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 		return newConversionErrorf(errMsgUnsupportedExpression, "constant type: %T", c.ConstantKind)
 	}
 	return nil
+}
+
+// formatDoubleLiteral writes a CEL double as an SQL numeric literal that every
+// dialect reads as a fraction, not as an integer: the shortest form that reads
+// back as the same double, with ".0" added to a whole number (2.0, -1.0, never
+// 2 or -1). Written as an integer, 7.0 / 4.0 would be integer division on
+// PostgreSQL and SQLite, and 100000.0 * 100000.0 would overflow a 32-bit
+// integer on PostgreSQL and DuckDB. A value of large or small magnitude keeps
+// the exponent form 'g' gives it (1e+06, 1e-05), which is a fraction already.
+// A CEL double literal is never NaN or infinite.
+func formatDoubleLiteral(v float64) string {
+	s := strconv.FormatFloat(v, 'g', -1, 64)
+	if strings.ContainsAny(s, ".eEnN") {
+		return s
+	}
+	return s + ".0"
 }
 
 // writeBytesConstant writes a bytes constant: a bound parameter in
