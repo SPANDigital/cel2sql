@@ -1066,3 +1066,193 @@
   rows:
     dataset: product
     ids: [1]
+
+- id: json/json_array_objects_number_comparison
+  note: |-
+    A field of the iteration variable of a comprehension over a JSONB array of objects, compared with a number. The element is a JSON value (json/json_array_objects_has_nested), and the field is a JSON number, converted as every JSON number compared or used in arithmetic is (SPEC.md, "JSON numbers"), with the iteration variable in place of the column. Its CEL type is dyn; it is a number because it is compared with one, and CEL compares a JSON number, a double, with the int 5. Uncast, i->>'qty' > 5 fails on PostgreSQL ("operator does not exist: text > integer") and DuckDB ("Cannot compare values of type VARCHAR and type INTEGER_LITERAL"); MySQL and SQLite compare it as a number. Compared as text, "10" is less than "5": row 1's first item has qty 10, and only row 5's 9 would be selected. Row 2's 4 is not more than 5. Row 4's item has no qty, so CEL fails there; row 3 has no items.
+  cel: product.items.exists(i, i.qty > 5)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(product.items) AS i WHERE (i->>'qty')::numeric > 5)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i WHERE (i.value->>'$.qty') + 0 > 5) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(product.items) AS i WHERE (json_extract(i.value, '$.qty')) + 0 > 5)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i) WHERE (i->>'qty')::DOUBLE > 5)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE (get_json_object(i, '$.qty')) + 0 > 5)
+    opensearch: EXISTS (SELECT * FROM product.items AS i WHERE (i.qty) > 5)
+  rows:
+    dataset: product
+    ids: [1, 5]
+
+- id: json/json_array_objects_number_comparison_json_column
+  note: As json/json_array_objects_number_comparison, over a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements; ->> on json gives text as on jsonb, and is converted the same way. The other dialects do not tell json from jsonb.
+  cel: product.parts.exists(p, p.qty > 5)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM json_array_elements(product.parts) AS p WHERE (p->>'qty')::numeric > 5)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.parts, '$[*]' COLUMNS(value JSON PATH '$')) AS p WHERE (p.value->>'$.qty') + 0 > 5) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(product.parts) AS p WHERE (json_extract(p.value, '$.qty')) + 0 > 5)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.parts AS JSON[])) AS _t(p) WHERE (p->>'qty')::DOUBLE > 5)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.parts)) AS p WHERE CAST(JSON_VALUE(p, '$.qty') AS FLOAT64) > 5)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.parts, 'ARRAY<STRING>')) AS p WHERE (get_json_object(p, '$.qty')) + 0 > 5)
+    opensearch: EXISTS (SELECT * FROM product.parts AS p WHERE (p.qty) > 5)
+  rows:
+    dataset: product
+    ids: [1, 5]
+
+- id: json/json_array_objects_number_arithmetic
+  note: |-
+    A JSON number read from the iteration variable of a comprehension over a JSONB array of objects, as an operand of *. It is written in the numeric form of json/json_array_objects_number_comparison, in parentheses because it is an operand of * (SPEC.md, "JSON numbers"): (i.value->>'$.qty') + 0 * 1.5 on MySQL is the qty plus 0, and selects nothing. Uncast, i->>'qty' * 1.5 is i->>('qty' * 1.5) on PostgreSQL ("invalid input syntax for type numeric"), and DuckDB has no * for VARCHAR and DECIMAL. The field's type is dyn, and a JSON number is a CEL double, so the literals are doubles: i.qty * 2 has no overload in CEL for a double and an int, and fails on every row. Only row 1 has an item with qty 10, which gives 15; row 5's 9 gives 13.5.
+  cel: product.items.exists(i, i.qty * 1.5 > 14.5)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(product.items) AS i WHERE ((i->>'qty')::numeric) * 1.5 > 14.5)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i WHERE ((i.value->>'$.qty') + 0) * 1.5 > 14.5) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(product.items) AS i WHERE ((json_extract(i.value, '$.qty')) + 0) * 1.5 > 14.5)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i) WHERE ((i->>'qty')::DOUBLE) * 1.5 > 14.5)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE (CAST(JSON_VALUE(i, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE ((get_json_object(i, '$.qty')) + 0) * 1.5 > 14.5)
+    opensearch: EXISTS (SELECT * FROM product.items AS i WHERE ((i.qty)) * 1.5 > 14.5)
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: json/json_array_objects_number_arithmetic_json_column
+  note: As json/json_array_objects_number_arithmetic, over a column that is json, not jsonb, on PostgreSQL, with json_array_elements.
+  cel: product.parts.exists(p, p.qty * 1.5 > 14.5)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM json_array_elements(product.parts) AS p WHERE ((p->>'qty')::numeric) * 1.5 > 14.5)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.parts, '$[*]' COLUMNS(value JSON PATH '$')) AS p WHERE ((p.value->>'$.qty') + 0) * 1.5 > 14.5) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(product.parts) AS p WHERE ((json_extract(p.value, '$.qty')) + 0) * 1.5 > 14.5)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.parts AS JSON[])) AS _t(p) WHERE ((p->>'qty')::DOUBLE) * 1.5 > 14.5)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.parts)) AS p WHERE (CAST(JSON_VALUE(p, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.parts, 'ARRAY<STRING>')) AS p WHERE ((get_json_object(p, '$.qty')) + 0) * 1.5 > 14.5)
+    opensearch: EXISTS (SELECT * FROM product.parts AS p WHERE ((p.qty)) * 1.5 > 14.5)
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: json/json_dyn_list_objects_number_comparison
+  note: |-
+    A field of the iteration variable of a comprehension over a list of objects one key into a JSONB column whose CEL type is dyn, compared with a number. The list and its elements are read as in json/json_dyn_list_objects_exists, and the field is converted to a number as in json/json_array_objects_number_comparison. Uncast, v->>'qty' > 5 fails on PostgreSQL and DuckDB, as there. Row 1's first variant has qty 10, which compared as text is less than "5"; row 2's is 9. Row 4's 4 is not more than 5; row 3 has no variants, so CEL fails there, and row 5's are empty.
+  cel: product.metadata.variants.exists(v, v.qty > 5)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(product.metadata->'variants') AS v WHERE (v->>'qty')::numeric > 5)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE (v.value->>'$.qty') + 0 > 5) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.variants')) AS v WHERE (json_extract(v.value, '$.qty')) + 0 > 5)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'variants' AS JSON[])) AS _t(v) WHERE (v->>'qty')::DOUBLE > 5)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE CAST(JSON_VALUE(v, '$.qty') AS FLOAT64) > 5)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE (get_json_object(v, '$.qty')) + 0 > 5)
+    opensearch: EXISTS (SELECT * FROM product.metadata.variants AS v WHERE (v.qty) > 5)
+  rows:
+    dataset: product
+    ids: [1, 2]
+
+- id: json/json_dyn_list_objects_number_comparison_json_column
+  note: |-
+    As json/json_dyn_list_objects_number_comparison, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements. Row 4's variant has qty 10, which compared as text is less than "5", and row 1's 9; rows 2 and 5 have 2 and 3.
+  cel: product.attributes.variants.exists(v, v.qty > 5)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM json_array_elements(product.attributes->'variants') AS v WHERE (v->>'qty')::numeric > 5)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.attributes->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE (v.value->>'$.qty') + 0 > 5) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.attributes, '$.variants')) AS v WHERE (json_extract(v.value, '$.qty')) + 0 > 5)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.attributes->'variants' AS JSON[])) AS _t(v) WHERE (v->>'qty')::DOUBLE > 5)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE CAST(JSON_VALUE(v, '$.qty') AS FLOAT64) > 5)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v WHERE (get_json_object(v, '$.qty')) + 0 > 5)
+    opensearch: EXISTS (SELECT * FROM product.attributes.variants AS v WHERE (v.qty) > 5)
+  rows:
+    dataset: product
+    ids: [1, 4]
+
+- id: json/json_dyn_list_objects_number_arithmetic
+  note: |-
+    As json/json_array_objects_number_arithmetic, over a list of objects one key into a JSONB column whose CEL type is dyn, read as in json/json_dyn_list_objects_exists. Row 1's first variant has qty 10, which gives 15; row 2's 9 gives 13.5.
+  cel: product.metadata.variants.exists(v, v.qty * 1.5 > 14.5)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(product.metadata->'variants') AS v WHERE ((v->>'qty')::numeric) * 1.5 > 14.5)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE ((v.value->>'$.qty') + 0) * 1.5 > 14.5) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.variants')) AS v WHERE ((json_extract(v.value, '$.qty')) + 0) * 1.5 > 14.5)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'variants' AS JSON[])) AS _t(v) WHERE ((v->>'qty')::DOUBLE) * 1.5 > 14.5)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE (CAST(JSON_VALUE(v, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE ((get_json_object(v, '$.qty')) + 0) * 1.5 > 14.5)
+    opensearch: EXISTS (SELECT * FROM product.metadata.variants AS v WHERE ((v.qty)) * 1.5 > 14.5)
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: json/json_dyn_list_objects_number_arithmetic_json_column
+  note: |-
+    As json/json_dyn_list_objects_number_arithmetic, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements. Only row 4's variant has qty 10, which gives 15; row 1's 9 gives 13.5.
+  cel: product.attributes.variants.exists(v, v.qty * 1.5 > 14.5)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM json_array_elements(product.attributes->'variants') AS v WHERE ((v->>'qty')::numeric) * 1.5 > 14.5)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.attributes->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE ((v.value->>'$.qty') + 0) * 1.5 > 14.5) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.attributes, '$.variants')) AS v WHERE ((json_extract(v.value, '$.qty')) + 0) * 1.5 > 14.5)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.attributes->'variants' AS JSON[])) AS _t(v) WHERE ((v->>'qty')::DOUBLE) * 1.5 > 14.5)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE (CAST(JSON_VALUE(v, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v WHERE ((get_json_object(v, '$.qty')) + 0) * 1.5 > 14.5)
+    opensearch: EXISTS (SELECT * FROM product.attributes.variants AS v WHERE ((v.qty)) * 1.5 > 14.5)
+  rows:
+    dataset: product
+    ids: [4]
