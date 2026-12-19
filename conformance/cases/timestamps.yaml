@@ -622,7 +622,8 @@
     ids: [23]
 
 - id: timestamps/timestamp_getMonth_negated
-  note: Unary minus on an accessor of two terms. Row 23 is in March, month 2. Without parentheses the SQL is -EXTRACT(MONTH ...) - 1, which is -2 in January and selects rows 1 and 2 instead.
+  note: |-
+    Unary minus on an accessor of two terms. Row 23 is in March, month 2. Without parentheses the SQL is -EXTRACT(MONTH ...) - 1, which is -2 in January and selects rows 1 and 2 instead. On OpenSearch unary minus of anything but a number literal does not parse, so it is 0 - x (SPEC.md, "OpenSearch").
   cel: -created_at.getMonth() == -2
   env: default
   sql:
@@ -633,7 +634,7 @@
     duckdb: -(EXTRACT(MONTH FROM created_at) - 1) = -2
     bigquery: -(EXTRACT(MONTH FROM created_at) - 1) = -2
     spark: -(EXTRACT(MONTH FROM created_at) - 1) = -2
-    opensearch: -(EXTRACT(MONTH FROM created_at) - 1) = -2
+    opensearch: 0 - (EXTRACT(MONTH FROM created_at) - 1) = -2
   rows:
     dataset: people
     ids: [23]
@@ -715,6 +716,8 @@
   unexecuted: 'Not a condition: the expression is an interval, so it cannot be a WHERE clause. timestamps/date_plus_interval runs it in arithmetic, on the engines where that is settled.'
 
 - id: timestamps/date_plus_interval
+  note: |-
+    On OpenSearch there is no + or - between a DATE and an INTERVAL; it is DATE_ADD or DATE_SUB, as for a timestamp and a duration (SPEC.md, "OpenSearch").
   cel: |-
     birthday + interval(1, MONTH) > date("2000-01-01")
   env: sql-datetime
@@ -731,7 +734,7 @@
     spark: |-
       birthday + INTERVAL 1 MONTH > DATE('2000-01-01')
     opensearch: |-
-      birthday + INTERVAL 1 MONTH > DATE('2000-01-01')
+      DATE_ADD(birthday, INTERVAL 1 MONTH) > DATE('2000-01-01')
   unsupported:
     sqlite: |-
       The Go library emits birthday + '+'||1||' months', which SQLite evaluates as a number and compares as less than any text, so no row is selected. The right form, with date(), is not settled.

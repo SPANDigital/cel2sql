@@ -1,0 +1,149 @@
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "aliases": {
+        "type": "keyword"
+      },
+      "attributes": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "keyword"
+          },
+          "size": {
+            "type": "keyword"
+          },
+          "specs": {
+            "type": "object",
+            "properties": {
+              "finishes": {
+                "type": "keyword"
+              }
+            }
+          },
+          "variants": {
+            "type": "nested",
+            "properties": {
+              "color": {
+                "type": "keyword"
+              },
+              "qty": {
+                "type": "double"
+              },
+              "sku": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "keyword"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "id": {
+        "type": "long"
+      },
+      "items": {
+        "type": "nested",
+        "properties": {
+          "other": {
+            "type": "double"
+          },
+          "qty": {
+            "type": "double"
+          },
+          "sku": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "keyword"
+              }
+            }
+          }
+        }
+      },
+      "keywords": {
+        "type": "keyword"
+      },
+      "metadata": {
+        "type": "object",
+        "properties": {
+          "brand": {
+            "type": "keyword"
+          },
+          "delta": {
+            "type": "double"
+          },
+          "labels": {
+            "type": "keyword"
+          },
+          "specs": {
+            "type": "object",
+            "properties": {
+              "color": {
+                "type": "keyword"
+              },
+              "finishes": {
+                "type": "keyword"
+              }
+            }
+          },
+          "variants": {
+            "type": "nested",
+            "properties": {
+              "color": {
+                "type": "keyword"
+              },
+              "qty": {
+                "type": "double"
+              },
+              "sku": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "keyword"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "name": {
+        "type": "keyword"
+      },
+      "parts": {
+        "type": "nested",
+        "properties": {
+          "other": {
+            "type": "double"
+          },
+          "qty": {
+            "type": "double"
+          },
+          "sku": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "keyword"
+              }
+            }
+          }
+        }
+      },
+      "price": {
+        "type": "double"
+      },
+      "tags": {
+        "type": "keyword"
+      }
+    }
+  },
+  "settings": {
+    "number_of_replicas": 0,
+    "number_of_shards": 1
+  }
+}

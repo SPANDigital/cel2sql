@@ -1,0 +1,52 @@
+{"index":{"_id":"1","_index":"people"}}
+{"active":true,"adult":true,"age":30,"birthday":"1994-05-17","created_at":"2024-01-01T10:00:00Z","data":"AP8=","doc":{"labels":["x","y"]},"fixed_time":"08:30:00","height":1.65,"id":1,"name":"Alice","page":{"title":"home"},"pattern":"^A","salary":75000.5,"scheduled_at":"2024-01-15T09:30:00","scores":[90,85],"string_int_map":{"one":1},"string_list":["a","b"],"tags":["admin","dev"]}
+{"index":{"_id":"2","_index":"people"}}
+{"active":false,"adult":false,"age":17,"birthday":"2007-03-02","created_at":"2024-01-01T00:30:00Z","data":"","doc":{"labels":[]},"fixed_time":"17:45:10","height":1.8,"id":2,"name":"Bob","null_var":"present","page":{},"pattern":"^b","salary":0,"scheduled_at":"2024-03-01T18:00:00","scores":[55],"string_int_map":{},"string_list":[],"tags":["dev"]}
+{"index":{"_id":"3","_index":"people"}}
+{"active":true,"adult":true,"age":45,"birthday":"1979-11-30","created_at":"2023-12-31T23:30:00Z","data":"dGVzdA==","doc":{"labels":["xx","x y"]},"fixed_time":"12:00:00","height":1.7,"id":3,"name":"Carol","page":{"title":"about"},"pattern":"ro","salary":120000,"scheduled_at":"2023-12-31T23:59:59","scores":[],"string_int_map":{"one":1,"two":2},"string_list":["unique"],"tags":[]}
+{"index":{"_id":"4","_index":"people"}}
+{"active":true,"adult":true,"age":20,"created_at":"2024-06-01T12:00:00Z","doc":{"other":["x"]},"height":1.6,"id":4,"name":"x\\' OR 1=1 -- ","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"5","_index":"people"}}
+{"active":true,"adult":true,"age":21,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":5,"name":"123","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"6","_index":"people"}}
+{"active":true,"adult":true,"age":22,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":6,"name":"ddd","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"7","_index":"people"}}
+{"active":true,"adult":true,"age":23,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":7,"name":"50%_off","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"8","_index":"people"}}
+{"active":true,"adult":true,"age":24,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":8,"name":"it's","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"9","_index":"people"}}
+{"active":true,"adult":true,"age":25,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":9,"name":"x' OR 1=1 -- tail","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"10","_index":"people"}}
+{"active":true,"adult":true,"age":26,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":10,"name":"a\nb","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"11","_index":"people"}}
+{"active":true,"adult":true,"age":40,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":11,"name":"a","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"12","_index":"people"}}
+{"active":true,"adult":false,"age":15,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":12,"name":"a","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"13","_index":"people"}}
+{"active":true,"adult":false,"age":9,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":13,"name":"b","page":{},"pattern":"^[0-9]+$","salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"14","_index":"people"}}
+{"active":true,"adult":true,"age":18,"created_at":"2021-09-01T19:00:00Z","height":1.6,"id":14,"name":"John","page":{},"salary":50000.5,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"15","_index":"people"}}
+{"active":true,"adult":true,"age":31,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":15,"name":"abcz","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":["good","bad"],"tags":[]}
+{"index":{"_id":"16","_index":"people"}}
+{"active":true,"adult":true,"age":32,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":16,"name":"fizz","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":["unique","unique"],"tags":[]}
+{"index":{"_id":"17","_index":"people"}}
+{"active":true,"adult":true,"age":33,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":17,"name":"run test now","page":{"title":"test"},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"18","_index":"people"}}
+{"active":true,"adult":true,"age":34,"created_at":"2024-06-01T12:00:45Z","height":1.6,"id":18,"name":"testing","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"19","_index":"people"}}
+{"active":true,"adult":true,"age":35,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":19,"name":"555-1234","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"20","_index":"people"}}
+{"active":true,"adult":true,"age":36,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":20,"name":"bob@example.com","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"21","_index":"people"}}
+{"active":true,"adult":true,"age":37,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":21,"name":"a pattern here","page":{},"pattern":"^here","salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"22","_index":"people"}}
+{"active":true,"adult":true,"age":38,"created_at":"2024-06-01T12:00:00Z","data":"em/Dqw==","height":1.6,"id":22,"name":"zoë","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"23","_index":"people"}}
+{"active":true,"adult":true,"age":20,"created_at":"2024-03-08T15:25:07.123Z","height":1.6,"id":23,"name":"Erin","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"24","_index":"people"}}
+{"active":true,"age":20,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":24,"name":"Finn","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"25","_index":"people"}}
+{"active":true,"adult":true,"age":20,"created_at":"2022-12-31T20:00:00Z","height":1.6,"id":25,"name":"Gwen","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"26","_index":"people"}}
+{"active":true,"adult":true,"age":20,"created_at":"2024-06-01T12:00:00.2504Z","height":1.6,"id":26,"name":"Hugo","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}

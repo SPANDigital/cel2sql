@@ -1,5 +1,6 @@
 - id: strings/starts_with
-  note: 'startsWith is case-sensitive: Alice does not start with a.'
+  note: |-
+    startsWith is case-sensitive: Alice does not start with a. On OpenSearch LIKE ignores case, so from v0.11.0 startsWith() is LOCATE(prefix, s) = 1 and endsWith() LOCATE(REVERSE(suffix), REVERSE(s)) = 1, which compare exactly and need no LIKE escaping (SPEC.md, "OpenSearch").
   cel: |-
     name.startsWith("a")
   env: default
@@ -17,7 +18,7 @@
     spark: |-
       name LIKE 'a%' ESCAPE '\\'
     opensearch: |-
-      name LIKE 'a%'
+      LOCATE('a', name) = 1
   rows:
     dataset: people
     ids: [10, 11, 12, 15, 21]
@@ -25,6 +26,8 @@
       sqlite: LIKE ignores the case of ASCII letters on SQLite unless PRAGMA case_sensitive_like is on, so row 1, Alice, is selected too. No implementation emits a case-sensitive form yet.
 
 - id: strings/ends_with
+  note: |-
+    On OpenSearch LIKE ignores case, so from v0.11.0 startsWith() is LOCATE(prefix, s) = 1 and endsWith() LOCATE(REVERSE(suffix), REVERSE(s)) = 1, which compare exactly and need no LIKE escaping (SPEC.md, "OpenSearch").
   cel: |-
     name.endsWith("z")
   env: default
@@ -42,7 +45,7 @@
     spark: |-
       name LIKE '%z' ESCAPE '\\'
     opensearch: |-
-      name LIKE '%z'
+      LOCATE(REVERSE('z'), REVERSE(name)) = 1
   rows:
     dataset: people
     ids: [15, 16]
@@ -71,7 +74,8 @@
     ids: [15]
 
 - id: strings/size_string
-  note: size() counts characters. On MySQL LENGTH counts bytes, so it is CHAR_LENGTH there.
+  note: |-
+    size() counts characters. On MySQL LENGTH counts bytes, so it is CHAR_LENGTH there. From v0.11.0 conversion must fail on OpenSearch: LENGTH counts UTF-8 bytes in the SQL plugin, and it has no CHAR_LENGTH or other function that counts characters, so size() of a string has no form there (SPEC.md, "OpenSearch").
   cel: |-
     size("test")
   env: default
@@ -88,12 +92,14 @@
       LENGTH('test')
     spark: |-
       LENGTH('test')
-    opensearch: |-
-      LENGTH('test')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   unexecuted: 'Not a condition: the expression is an int, so it cannot be a WHERE clause. strings/size_string_comparison runs the same SQL inside a comparison.'
 
 - id: strings/size_string_comparison
-  note: Row 22, zoë, is three characters and four bytes.
+  note: |-
+    Row 22, zoë, is three characters and four bytes. From v0.11.0 conversion must fail on OpenSearch: LENGTH counts UTF-8 bytes in the SQL plugin, and it has no CHAR_LENGTH or other function that counts characters, so size() of a string has no form there (SPEC.md, "OpenSearch").
   cel: size(name) == 3
   env: default
   sql:
@@ -103,7 +109,9 @@
     duckdb: LENGTH(name) = 3
     bigquery: LENGTH(name) = 3
     spark: LENGTH(name) = 3
-    opensearch: LENGTH(name) = 3
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: people
     ids: [2, 5, 6, 10, 22]
@@ -152,6 +160,8 @@
     ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
 
 - id: strings/starts_with_and_ends_with
+  note: |-
+    On OpenSearch LIKE ignores case, so from v0.11.0 startsWith() is LOCATE(prefix, s) = 1 and endsWith() LOCATE(REVERSE(suffix), REVERSE(s)) = 1, which compare exactly and need no LIKE escaping (SPEC.md, "OpenSearch").
   cel: |-
     name.startsWith("a") && name.endsWith("z")
   env: default
@@ -169,7 +179,7 @@
     spark: |-
       name LIKE 'a%' ESCAPE '\\' AND name LIKE '%z' ESCAPE '\\'
     opensearch: |-
-      name LIKE 'a%' AND name LIKE '%z'
+      LOCATE('a', name) = 1 AND LOCATE(REVERSE('z'), REVERSE(name)) = 1
   rows:
     dataset: people
     ids: [15]
@@ -379,7 +389,7 @@
 
 - id: strings/index_of_offset_expression
   note: |-
-    indexOf with an offset that is not a literal, here age - 30. On PostgreSQL the offset is a SUBSTRING position and is cast to integer, as in strings/substring_expression_start: age is BIGINT, and SUBSTRING(name, age - 30 + 1) fails there ("function substring(text, bigint) does not exist"). The offset added back to the position is not a SUBSTRING argument and is written as it stands; it is a term of a sum, so it needs no parentheses. The test age >= 30 keeps the offset from being negative, which CEL rejects and SQL cannot. "run test now" (offset 3) has an e at 5, bob@example.com (offset 6) at 10 and "a pattern here" (offset 7) at 11. Alice's e is at 4, and testing has its only e at 1, before its offset of 4. SQL that ignores the offset finds the e at 4 in bob@example.com and misses it, and SQL that does not add the offset back selects nothing.
+    indexOf with an offset that is not a literal, here age - 30. On PostgreSQL the offset is a SUBSTRING position and is cast to integer, as in strings/substring_expression_start: age is BIGINT, and SUBSTRING(name, age - 30 + 1) fails there ("function substring(text, bigint) does not exist"). The offset added back to the position is not a SUBSTRING argument and is written as it stands; it is a term of a sum, so it needs no parentheses. The test age >= 30 keeps the offset from being negative, which CEL rejects and SQL cannot. "run test now" (offset 3) has an e at 5, bob@example.com (offset 6) at 10 and "a pattern here" (offset 7) at 11. Alice's e is at 4, and testing has its only e at 1, before its offset of 4. SQL that ignores the offset finds the e at 4 in bob@example.com and misses it, and SQL that does not add the offset back selects nothing. On OpenSearch SUBSTRING takes an INTEGER position, and age is a LONG, so a non-literal offset is CAST(offset AS INT), in the sum as well, where a LONG would make the CASE branches differ in type (SPEC.md, "OpenSearch").
   cel: |-
     age >= 30 && name.indexOf("e", age - 30) > 4
   env: default
@@ -398,7 +408,7 @@
     spark: |-
       age >= 30 AND CASE WHEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) > 0 THEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) + age - 30 - 1 ELSE -1 END > 4
     opensearch: |-
-      age >= 30 AND CASE WHEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) > 0 THEN POSITION('e' IN SUBSTRING(name, age - 30 + 1)) + age - 30 - 1 ELSE -1 END > 4
+      age >= 30 AND CASE WHEN POSITION('e' IN SUBSTRING(name, CAST(age - 30 AS INT) + 1)) > 0 THEN POSITION('e' IN SUBSTRING(name, CAST(age - 30 AS INT) + 1)) + CAST(age - 30 AS INT) - 1 ELSE -1 END > 4
   rows:
     dataset: people
     ids: [17, 20, 21]
@@ -469,7 +479,8 @@
     ids: [1]
 
 - id: strings/last_index_of
-  note: lastIndexOf() counts from 0 and is -1 when the substring is absent. The string and the substring are reversed, and the position of one in the other counted back from the end. Bob, John and zoë have their last o at 1; bob@example.com has one at 1 and its last at 13, so it is not selected. SQLite has no REVERSE function, so conversion fails there, as for strings/reverse.
+  note: |-
+    lastIndexOf() counts from 0 and is -1 when the substring is absent. The string and the substring are reversed, and the position of one in the other counted back from the end. Bob, John and zoë have their last o at 1; bob@example.com has one at 1 and its last at 13, so it is not selected. SQLite has no REVERSE function, so conversion fails there, as for strings/reverse. From v0.11.0 conversion must fail on OpenSearch: LENGTH counts UTF-8 bytes in the SQL plugin, and it has no CHAR_LENGTH or other function that counts characters, and lastIndexOf() needs the length of the string (SPEC.md, "OpenSearch").
   cel: |-
     name.lastIndexOf("o") == 1
   env: default
@@ -485,18 +496,16 @@
       CASE WHEN STRPOS(REVERSE(name), REVERSE('o')) > 0 THEN LENGTH(name) - STRPOS(REVERSE(name), REVERSE('o')) - LENGTH('o') + 1 ELSE -1 END = 1
     spark: |-
       CASE WHEN POSITION(REVERSE('o') IN REVERSE(name)) > 0 THEN LENGTH(name) - POSITION(REVERSE('o') IN REVERSE(name)) - LENGTH('o') + 1 ELSE -1 END = 1
-    opensearch: |-
-      CASE WHEN POSITION(REVERSE('o') IN REVERSE(name)) > 0 THEN LENGTH(name) - POSITION(REVERSE('o') IN REVERSE(name)) - LENGTH('o') + 1 ELSE -1 END = 1
   error:
     kind: unsupported-dialect-feature
-    dialects: [sqlite]
+    dialects: [sqlite, opensearch]
   rows:
     dataset: people
     ids: [2, 14, 22]
 
 - id: strings/last_index_of_offset_at_match
   note: |-
-    lastIndexOf(sub, offset) finds the last match that starts at or before offset, so a match that starts exactly at offset counts: "Carol".lastIndexOf("o", 3) is 3, as is Hugo's. The search is over the prefix that ends where a match starting at offset would end, SUBSTRING(name, 1, offset + LENGTH(sub)); SUBSTRING(name, 1, offset) drops the match at offset and gives -1. See SPEC.md, "lastIndexOf with an offset".
+    lastIndexOf(sub, offset) finds the last match that starts at or before offset, so a match that starts exactly at offset counts: "Carol".lastIndexOf("o", 3) is 3, as is Hugo's. The search is over the prefix that ends where a match starting at offset would end, SUBSTRING(name, 1, offset + LENGTH(sub)); SUBSTRING(name, 1, offset) drops the match at offset and gives -1. See SPEC.md, "lastIndexOf with an offset". From v0.11.0 conversion must fail on OpenSearch: LENGTH counts UTF-8 bytes in the SQL plugin, and it has no CHAR_LENGTH or other function that counts characters, and lastIndexOf() needs the length of the string (SPEC.md, "OpenSearch").
   cel: |-
     name.lastIndexOf("o", 3) == 3
   env: default
@@ -512,18 +521,16 @@
       CASE WHEN LENGTH(name) > 3 AND STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o'))), REVERSE('o')) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('o'))) - STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o'))), REVERSE('o')) - LENGTH('o') + 1 ELSE -1 END = 3
     spark: |-
       CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = 3
-    opensearch: |-
-      CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = 3
   error:
     kind: unsupported-dialect-feature
-    dialects: [sqlite]
+    dialects: [sqlite, opensearch]
   rows:
     dataset: people
     ids: [3, 26]
 
 - id: strings/last_index_of_offset_match_spans_offset
   note: |-
-    A match that starts at offset and ends after it: "Carol".lastIndexOf("ol", 3) is 3. The prefix searched must run on past offset by the length of the substring; SUBSTRING(name, 1, offset + 1) is "Caro", which does not hold "ol".
+    A match that starts at offset and ends after it: "Carol".lastIndexOf("ol", 3) is 3. The prefix searched must run on past offset by the length of the substring; SUBSTRING(name, 1, offset + 1) is "Caro", which does not hold "ol". From v0.11.0 conversion must fail on OpenSearch: LENGTH counts UTF-8 bytes in the SQL plugin, and it has no CHAR_LENGTH or other function that counts characters, and lastIndexOf() needs the length of the string (SPEC.md, "OpenSearch").
   cel: |-
     name.lastIndexOf("ol", 3) == 3
   env: default
@@ -539,18 +546,16 @@
       CASE WHEN LENGTH(name) > 3 AND STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol'))), REVERSE('ol')) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('ol'))) - STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol'))), REVERSE('ol')) - LENGTH('ol') + 1 ELSE -1 END = 3
     spark: |-
       CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('ol'))) - POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) - LENGTH('ol') + 1 ELSE -1 END = 3
-    opensearch: |-
-      CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('ol'))) - POSITION(REVERSE('ol') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('ol')))) - LENGTH('ol') + 1 ELSE -1 END = 3
   error:
     kind: unsupported-dialect-feature
-    dialects: [sqlite]
+    dialects: [sqlite, opensearch]
   rows:
     dataset: people
     ids: [3]
 
 - id: strings/last_index_of_offset_skips_later_match
   note: |-
-    A match that starts after offset is not found: Carol, 50%_off, Hugo and "run test now" have an o, but none at index 2 or before, so lastIndexOf("o", 2) is -1. SQL that ignores the offset finds the later o and selects none of them. Bob, John, zoë and bob@example.com have an o at 1.
+    A match that starts after offset is not found: Carol, 50%_off, Hugo and "run test now" have an o, but none at index 2 or before, so lastIndexOf("o", 2) is -1. SQL that ignores the offset finds the later o and selects none of them. Bob, John, zoë and bob@example.com have an o at 1. From v0.11.0 conversion must fail on OpenSearch: LENGTH counts UTF-8 bytes in the SQL plugin, and it has no CHAR_LENGTH or other function that counts characters, and lastIndexOf() needs the length of the string (SPEC.md, "OpenSearch").
   cel: |-
     name.contains("o") && name.lastIndexOf("o", 2) == -1
   env: default
@@ -566,17 +571,16 @@
       STRPOS(name, 'o') > 0 AND CASE WHEN LENGTH(name) > 2 AND STRPOS(REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o'))), REVERSE('o')) > 0 THEN LENGTH(SUBSTRING(name, 1, 2 + LENGTH('o'))) - STRPOS(REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o'))), REVERSE('o')) - LENGTH('o') + 1 ELSE -1 END = -1
     spark: |-
       LOCATE('o', name) > 0 AND CASE WHEN LENGTH(name) > 2 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 2 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
-    opensearch: |-
-      LOCATE('o', name) > 0 AND CASE WHEN LENGTH(name) > 2 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 2 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 2 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
   error:
     kind: unsupported-dialect-feature
-    dialects: [sqlite]
+    dialects: [sqlite, opensearch]
   rows:
     dataset: people
     ids: [3, 7, 17, 26]
 
 - id: strings/last_index_of_offset_no_match
-  note: No match at all gives -1. Alice and Carol are the names of five characters, and neither holds a z. The size() test keeps the offset inside every name selected.
+  note: |-
+    No match at all gives -1. Alice and Carol are the names of five characters, and neither holds a z. The size() test keeps the offset inside every name selected. From v0.11.0 conversion must fail on OpenSearch: LENGTH counts UTF-8 bytes in the SQL plugin, and it has no CHAR_LENGTH or other function that counts characters, and lastIndexOf() needs the length of the string (SPEC.md, "OpenSearch").
   cel: |-
     size(name) == 5 && name.lastIndexOf("z", 3) == -1
   env: default
@@ -592,18 +596,16 @@
       LENGTH(name) = 5 AND CASE WHEN LENGTH(name) > 3 AND STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z'))), REVERSE('z')) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('z'))) - STRPOS(REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z'))), REVERSE('z')) - LENGTH('z') + 1 ELSE -1 END = -1
     spark: |-
       LENGTH(name) = 5 AND CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('z'))) - POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) - LENGTH('z') + 1 ELSE -1 END = -1
-    opensearch: |-
-      LENGTH(name) = 5 AND CASE WHEN LENGTH(name) > 3 AND POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 3 + LENGTH('z'))) - POSITION(REVERSE('z') IN REVERSE(SUBSTRING(name, 1, 3 + LENGTH('z')))) - LENGTH('z') + 1 ELSE -1 END = -1
   error:
     kind: unsupported-dialect-feature
-    dialects: [sqlite]
+    dialects: [sqlite, opensearch]
   rows:
     dataset: people
     ids: [1, 3]
 
 - id: strings/last_index_of_offset_beyond_length
   note: |-
-    An offset at or beyond the end of the string gives -1, even where the string holds a match: "hello mellow".lastIndexOf("ello", 20) is -1 (cel-go, ext/README.md, LastIndexOf). Bob, Carol, John, zoë and Hugo have an o but no more than five characters; "run test now" has no o at index 5 or before. bob@example.com has an o at 1 and is not selected. SQL that searches the prefix without testing the length finds the o in the short names.
+    An offset at or beyond the end of the string gives -1, even where the string holds a match: "hello mellow".lastIndexOf("ello", 20) is -1 (cel-go, ext/README.md, LastIndexOf). Bob, Carol, John, zoë and Hugo have an o but no more than five characters; "run test now" has no o at index 5 or before. bob@example.com has an o at 1 and is not selected. SQL that searches the prefix without testing the length finds the o in the short names. From v0.11.0 conversion must fail on OpenSearch: LENGTH counts UTF-8 bytes in the SQL plugin, and it has no CHAR_LENGTH or other function that counts characters, and lastIndexOf() needs the length of the string (SPEC.md, "OpenSearch").
   cel: |-
     name.contains("o") && name.lastIndexOf("o", 5) == -1
   env: default
@@ -619,31 +621,30 @@
       STRPOS(name, 'o') > 0 AND CASE WHEN LENGTH(name) > 5 AND STRPOS(REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o'))), REVERSE('o')) > 0 THEN LENGTH(SUBSTRING(name, 1, 5 + LENGTH('o'))) - STRPOS(REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o'))), REVERSE('o')) - LENGTH('o') + 1 ELSE -1 END = -1
     spark: |-
       LOCATE('o', name) > 0 AND CASE WHEN LENGTH(name) > 5 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 5 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
-    opensearch: |-
-      LOCATE('o', name) > 0 AND CASE WHEN LENGTH(name) > 5 AND POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) > 0 THEN LENGTH(SUBSTRING(name, 1, 5 + LENGTH('o'))) - POSITION(REVERSE('o') IN REVERSE(SUBSTRING(name, 1, 5 + LENGTH('o')))) - LENGTH('o') + 1 ELSE -1 END = -1
   error:
     kind: unsupported-dialect-feature
-    dialects: [sqlite]
+    dialects: [sqlite, opensearch]
   rows:
     dataset: people
     ids: [2, 3, 14, 17, 22, 26]
 
 - id: strings/last_index_of_negative_offset
   note: |-
-    A negative offset is an error in CEL on every string ("hello mellow".lastIndexOf("ello", -1), cel-go, ext/README.md, LastIndexOf), so no row could be selected. Conversion of a literal negative offset must fail rather than emit SQL that selects rows.
+    A negative offset is an error in CEL on every string ("hello mellow".lastIndexOf("ello", -1), cel-go, ext/README.md, LastIndexOf), so no row could be selected. Conversion of a literal negative offset must fail rather than emit SQL that selects rows. OpenSearch was moved from error to unsupported in v0.11.0.
   cel: |-
     name.lastIndexOf("o", -1) == -1
   env: default
   requires: [strings-ext]
   error:
     kind: invalid-arguments
-    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+    dialects: [postgresql, mysql, duckdb, bigquery, spark]
   unsupported:
     sqlite: Conversion of lastIndexOf fails on SQLite with unsupported-dialect-feature whatever the offset, for want of REVERSE (strings/last_index_of). Which of the two failures a port reports first is not specified.
+    opensearch: Conversion of lastIndexOf fails on OpenSearch with unsupported-dialect-feature whatever the offset, since LENGTH counts bytes there (strings/last_index_of). Which of the two failures a port reports first is not specified.
 
 - id: strings/substring_expression_start
   note: |-
-    substring(start, end) whose start is an expression of more than one term: the last two characters. The length is end - start, and the start is written in parentheses there: LENGTH(name) - (LENGTH(name) - 2), which is 2. Unparenthesized, LENGTH(name) - LENGTH(name) - 2 is -2, which PostgreSQL rejects ("negative substring length not allowed") and MySQL reads as an empty string. On PostgreSQL a start or end that is not a literal is cast to integer, which also keeps it in one piece (see SPEC.md, "SUBSTRING arguments"). Only Bob ends in ob. Names of one character fail in CEL, whose start is then -1, and are not selected; SQL gives at most one character, which is not ob.
+    substring(start, end) whose start is an expression of more than one term: the last two characters. The length is end - start, and the start is written in parentheses there: LENGTH(name) - (LENGTH(name) - 2), which is 2. Unparenthesized, LENGTH(name) - LENGTH(name) - 2 is -2, which PostgreSQL rejects ("negative substring length not allowed") and MySQL reads as an empty string. On PostgreSQL a start or end that is not a literal is cast to integer, which also keeps it in one piece (see SPEC.md, "SUBSTRING arguments"). Only Bob ends in ob. Names of one character fail in CEL, whose start is then -1, and are not selected; SQL gives at most one character, which is not ob. From v0.11.0 conversion must fail on OpenSearch: LENGTH counts UTF-8 bytes in the SQL plugin, and it has no CHAR_LENGTH or other function that counts characters, so size() of a string has no form there (SPEC.md, "OpenSearch").
   cel: |-
     name.substring(size(name) - 2, size(name)) == "ob"
   env: default
@@ -661,15 +662,16 @@
       SUBSTRING(name, LENGTH(name) - 2 + 1, LENGTH(name) - (LENGTH(name) - 2)) = 'ob'
     spark: |-
       SUBSTRING(name, LENGTH(name) - 2 + 1, LENGTH(name) - (LENGTH(name) - 2)) = 'ob'
-    opensearch: |-
-      SUBSTRING(name, LENGTH(name) - 2 + 1, LENGTH(name) - (LENGTH(name) - 2)) = 'ob'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: people
     ids: [2]
 
 - id: strings/substring_expression_end
   note: |-
-    substring(start, end) whose end is not a literal. The length is end - start, with the literal start folded in: LENGTH(name) - 1. On PostgreSQL the end is cast to integer, as any start or end that is not a literal is (see SPEC.md, "SUBSTRING arguments"). Only Bob gives ob; bob@example.com gives ob@example.com.
+    substring(start, end) whose end is not a literal. The length is end - start, with the literal start folded in: LENGTH(name) - 1. On PostgreSQL the end is cast to integer, as any start or end that is not a literal is (see SPEC.md, "SUBSTRING arguments"). Only Bob gives ob; bob@example.com gives ob@example.com. From v0.11.0 conversion must fail on OpenSearch: LENGTH counts UTF-8 bytes in the SQL plugin, and it has no CHAR_LENGTH or other function that counts characters, so size() of a string has no form there (SPEC.md, "OpenSearch").
   cel: |-
     name.substring(1, size(name)) == "ob"
   env: default
@@ -687,8 +689,20 @@
       SUBSTRING(name, 2, LENGTH(name) - 1) = 'ob'
     spark: |-
       SUBSTRING(name, 2, LENGTH(name) - 1) = 'ob'
-    opensearch: |-
-      SUBSTRING(name, 2, LENGTH(name) - 1) = 'ob'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: people
     ids: [2]
+
+- id: strings/format
+  note: |-
+    format() has no OpenSearch form: the SQL plugin has no FORMAT or printf-like function, and CONCAT cannot apply %d or %f formatting. Only OpenSearch is asserted; the forms on the other dialects are not yet in the suite (SPEC.md, "OpenSearch").
+  cel: |-
+    "%s!".format([name]) == "a!"
+  env: default
+  requires: [format]
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]

@@ -74,7 +74,8 @@
     ids: [1, 4]
 
 - id: json/json_has_field
-  note: 'A key whose value is JSON null is present: row 4 is selected.'
+  note: |-
+    A key whose value is JSON null is present: row 4 is selected. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch").
   cel: has(product.metadata.brand)
   env: product
   requires: [object-types, json]
@@ -91,7 +92,9 @@
       JSON_VALUE(product.metadata, '$.brand') IS NOT NULL
     spark: |-
       get_json_object(product.metadata, '$.brand') IS NOT NULL
-    opensearch: product.metadata.brand IS NOT NULL
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: product
     ids: [1, 2, 4]
@@ -150,7 +153,7 @@
 
 - id: json/json_access_negated
   note: |-
-    NOT page->>'title' = 'test' fails on DuckDB 1.4.5 and 1.5.6 ("Failed to cast value to numerical"). With the comparison in parentheses the access begins a group, and needs none of its own. Rows without a title are not selected: CEL fails on a missing key, and NOT NULL is NULL.
+    NOT page->>'title' = 'test' fails on DuckDB 1.4.5 and 1.5.6 ("Failed to cast value to numerical"). With the comparison in parentheses the access begins a group, and needs none of its own. Rows without a title are not selected: CEL fails on a missing key, and NOT NULL is NULL. On OpenSearch NOT (page.title = 'test') selected every row with no title until v0.11.0, because NOT is a must_not query; the negation is pushed into the comparison, whose != does not select a missing field (SPEC.md, "OpenSearch").
   cel: |-
     !(page.title == "test")
   env: default
@@ -169,7 +172,7 @@
     spark: |-
       NOT (get_json_object(page, '$.title') = 'test')
     opensearch: |-
-      NOT (page.title = 'test')
+      page.title != 'test'
   rows:
     dataset: people
     ids: [1, 3]
@@ -330,7 +333,8 @@
     ids: [1]
 
 - id: json/json_has_nested_field
-  note: has() on a path of two keys. Row 5 holds JSON null under specs.color, and a key whose value is null is present (json/json_has_field), so row 5 is selected. On PostgreSQL jsonb_extract_path_text(...) IS NOT NULL is NULL for a JSON null and misses row 5; jsonb_extract_path gives the JSON value null, which is not SQL NULL.
+  note: |-
+    has() on a path of two keys. Row 5 holds JSON null under specs.color, and a key whose value is null is present (json/json_has_field), so row 5 is selected. On PostgreSQL jsonb_extract_path_text(...) IS NOT NULL is NULL for a JSON null and misses row 5; jsonb_extract_path gives the JSON value null, which is not SQL NULL. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch").
   cel: has(product.metadata.specs.color)
   env: product
   requires: [object-types, json]
@@ -343,7 +347,9 @@
       json_type(product.metadata, '$.specs.color') IS NOT NULL
     duckdb: |-
       json_exists(product.metadata, '$.specs.color')
-    opensearch: product.metadata.specs.color IS NOT NULL
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   unsupported:
     bigquery: |-
       JSON_VALUE(product.metadata, '$.specs.color') IS NOT NULL, which the Go library emits, is NULL for a JSON null, as JSON_VALUE returns SQL NULL for any value that is not a JSON string, number or boolean, so it misses row 5. The right form cannot be run here and is not settled.
@@ -353,7 +359,8 @@
     ids: [1, 2, 5]
 
 - id: json/json_has_field_json_column
-  note: has() on a column that is json, not jsonb, on PostgreSQL. The ? operator exists only for jsonb; on json, -> gives the JSON value null for a key whose value is null (row 4), which IS NOT NULL keeps.
+  note: |-
+    has() on a column that is json, not jsonb, on PostgreSQL. The ? operator exists only for jsonb; on json, -> gives the JSON value null for a key whose value is null (row 4), which IS NOT NULL keeps. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch").
   cel: has(product.attributes.size)
   env: product
   requires: [object-types, json]
@@ -366,7 +373,9 @@
       json_type(product.attributes, '$.size') IS NOT NULL
     duckdb: |-
       json_exists(product.attributes, '$.size')
-    opensearch: product.attributes.size IS NOT NULL
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   unsupported:
     bigquery: JSON_VALUE(...) IS NOT NULL misses row 4, whose size is JSON null; see json/json_has_nested_field.
     spark: get_json_object(...) IS NOT NULL misses row 4, whose size is JSON null; see json/json_has_nested_field.
@@ -375,7 +384,8 @@
     ids: [1, 2, 4]
 
 - id: json/json_has_field_negated
-  note: Rows 3 and 5 have no brand. Row 4 has brand with the value null, which is present, so it is not selected. NOT binds more loosely than ? on PostgreSQL and than IS NOT NULL everywhere, so no parentheses are needed.
+  note: |-
+    Rows 3 and 5 have no brand. Row 4 has brand with the value null, which is present, so it is not selected. NOT binds more loosely than ? on PostgreSQL and than IS NOT NULL everywhere, so no parentheses are needed. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch").
   cel: '!has(product.metadata.brand)'
   env: product
   requires: [object-types, json]
@@ -388,7 +398,9 @@
       NOT json_type(product.metadata, '$.brand') IS NOT NULL
     duckdb: |-
       NOT json_exists(product.metadata, '$.brand')
-    opensearch: NOT product.metadata.brand IS NOT NULL
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   unsupported:
     bigquery: NOT JSON_VALUE(...) IS NOT NULL selects row 4, whose brand is JSON null; see json/json_has_nested_field.
     spark: NOT get_json_object(...) IS NOT NULL selects row 4, whose brand is JSON null; see json/json_has_nested_field.
@@ -566,7 +578,7 @@
 
 - id: json/json_string_function
   note: |-
-    A string function applied to a JSON value. Only row 3's title, about, starts with ab.
+    A string function applied to a JSON value. Only row 3's title, about, starts with ab. On OpenSearch LIKE ignores case, so from v0.11.0 startsWith() is LOCATE(prefix, s) = 1 and endsWith() LOCATE(REVERSE(suffix), REVERSE(s)) = 1, which compare exactly and need no LIKE escaping (SPEC.md, "OpenSearch").
   cel: |-
     page.title.startsWith("ab")
   env: default
@@ -585,13 +597,14 @@
     spark: |-
       get_json_object(page, '$.title') LIKE 'ab%' ESCAPE '\\'
     opensearch: |-
-      page.title LIKE 'ab%'
+      LOCATE('ab', page.title) = 1
   rows:
     dataset: people
     ids: [3]
 
 - id: json/json_string_size
-  note: size() of a JSON string counts its characters. home and test have four, about five.
+  note: |-
+    size() of a JSON string counts its characters. home and test have four, about five. From v0.11.0 conversion must fail on OpenSearch: LENGTH counts UTF-8 bytes in the SQL plugin, and it has no CHAR_LENGTH or other function that counts characters, so size() of a string has no form there (SPEC.md, "OpenSearch").
   cel: size(page.title) == 4
   env: default
   requires: [json]
@@ -608,14 +621,16 @@
       LENGTH(JSON_VALUE(page, '$.title')) = 4
     spark: |-
       LENGTH(get_json_object(page, '$.title')) = 4
-    opensearch: LENGTH(page.title) = 4
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: people
     ids: [1, 17]
 
 - id: json/json_list_exists
   note: |-
-    A comprehension over a list held in JSON. The list must be read as JSON and its elements as text: UNNEST(doc->>'labels') fails on PostgreSQL ("function unnest(text) does not exist") and on DuckDB ("UNNEST requires a single list as input"). PostgreSQL takes the elements with jsonb_array_elements_text; DuckDB casts the JSON array to VARCHAR[], which gives each element unquoted, on 1.4.5, 1.5.6 and 2.0.0. BigQuery and Spark read the array as in json/json_list_membership: JSON_VALUE of an array is NULL on BigQuery, and get_json_object is a string on Spark, which EXPLODE does not take. Row 3's labels contain x as text but not as an element; row 4 has no labels key.
+    A comprehension over a list held in JSON. The list must be read as JSON and its elements as text: UNNEST(doc->>'labels') fails on PostgreSQL ("function unnest(text) does not exist") and on DuckDB ("UNNEST requires a single list as input"). PostgreSQL takes the elements with jsonb_array_elements_text; DuckDB casts the JSON array to VARCHAR[], which gives each element unquoted, on 1.4.5, 1.5.6 and 2.0.0. BigQuery and Spark read the array as in json/json_list_membership: JSON_VALUE of an array is NULL on BigQuery, and get_json_object is a string on Spark, which EXPLODE does not take. Row 3's labels contain x as text but not as an element; row 4 has no labels key. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch").
   cel: |-
     doc.labels.exists(l, l == "x")
   env: default
@@ -634,7 +649,7 @@
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>')) AS l WHERE l = 'x')
     opensearch: |-
-      EXISTS (SELECT * FROM doc.labels AS l WHERE l = 'x')
+      doc.labels = 'x'
   rows:
     dataset: people
     ids: [1]
@@ -666,7 +681,7 @@
 
 - id: json/json_array_exists
   note: |-
-    exists() over a JSON array column. On DuckDB, json_each(product.tags) AS t names the row, a struct, and t LIKE ... fails ("No function matches ... like_escape(STRUCT(...))"); the array is cast to VARCHAR[] as in json/json_list_exists. On BigQuery JSON_QUERY_ARRAY gives each element as JSON text with its quotes, which LIKE 'elec%' never matches; JSON_VALUE_ARRAY gives the strings.
+    exists() over a JSON array column. On DuckDB, json_each(product.tags) AS t names the row, a struct, and t LIKE ... fails ("No function matches ... like_escape(STRUCT(...))"); the array is cast to VARCHAR[] as in json/json_list_exists. On BigQuery JSON_QUERY_ARRAY gives each element as JSON text with its quotes, which LIKE 'elec%' never matches; JSON_VALUE_ARRAY gives the strings. From v0.11.0 conversion must fail on OpenSearch: startsWith() of an element of a multi-valued field has no form there: LIKE ignores case, and LOCATE runs as a script, which sees one value of the list (SPEC.md, "OpenSearch").
   cel: |-
     product.tags.exists(t, t.startsWith("elec"))
   env: product
@@ -684,8 +699,9 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE t LIKE 'elec%')
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(product.tags, 'ARRAY<STRING>')) AS t WHERE t LIKE 'elec%' ESCAPE '\\')
-    opensearch: |-
-      EXISTS (SELECT * FROM product.tags AS t WHERE t LIKE 'elec%')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: product
     ids: [1, 4]
@@ -719,7 +735,7 @@
 
 - id: json/json_array_objects_has_nested
   note: |-
-    has() on a path of two keys under the iteration variable of a comprehension over a JSONB array of objects. The element is a JSON value, and the path is tested as on a column (json/json_has_nested_field): a key whose value is null is present, so row 2 is selected. Reading the first step as text, i->>'sku'->'code', fails on PostgreSQL ("operator does not exist: text -> unknown"). On MySQL the JSON_TABLE column is JSON, not TEXT: a TEXT column is NULL for an element that is an object. Row 4's element has no sku, so CEL fails there and the row is not selected; row 5's sku has no code.
+    has() on a path of two keys under the iteration variable of a comprehension over a JSONB array of objects. The element is a JSON value, and the path is tested as on a column (json/json_has_nested_field): a key whose value is null is present, so row 2 is selected. Reading the first step as text, i->>'sku'->'code', fails on PostgreSQL ("operator does not exist: text -> unknown"). On MySQL the JSON_TABLE column is JSON, not TEXT: a TEXT column is NULL for an element that is an object. Row 4's element has no sku, so CEL fails there and the row is not selected; row 5's sku has no code. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch").
   cel: product.items.exists(i, has(i.sku.code))
   env: product
   requires: [object-types, json]
@@ -732,7 +748,9 @@
       EXISTS (SELECT 1 FROM json_each(product.items) AS i WHERE json_type(i.value, '$.sku.code') IS NOT NULL)
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i) WHERE json_exists(i, '$.sku.code'))
-    opensearch: EXISTS (SELECT * FROM product.items AS i WHERE i.sku.code IS NOT NULL)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   unsupported:
     bigquery: JSON_VALUE(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
     spark: get_json_object(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
@@ -741,7 +759,8 @@
     ids: [1, 2]
 
 - id: json/json_array_objects_has_nested_json_column
-  note: As json/json_array_objects_has_nested, over a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path and no ? operator; -> gives the JSON value null for a key whose value is null, which IS NOT NULL keeps (json/json_has_field_json_column). The other dialects do not tell json from jsonb.
+  note: |-
+    As json/json_array_objects_has_nested, over a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path and no ? operator; -> gives the JSON value null for a key whose value is null, which IS NOT NULL keeps (json/json_has_field_json_column). The other dialects do not tell json from jsonb. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch").
   cel: product.parts.exists(p, has(p.sku.code))
   env: product
   requires: [object-types, json]
@@ -754,7 +773,9 @@
       EXISTS (SELECT 1 FROM json_each(product.parts) AS p WHERE json_type(p.value, '$.sku.code') IS NOT NULL)
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.parts AS JSON[])) AS _t(p) WHERE json_exists(p, '$.sku.code'))
-    opensearch: EXISTS (SELECT * FROM product.parts AS p WHERE p.sku.code IS NOT NULL)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   unsupported:
     bigquery: JSON_VALUE(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
     spark: get_json_object(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
@@ -842,7 +863,7 @@
 
 - id: json/json_dyn_list_exists
   note: |-
-    A comprehension over a list one key into a JSONB column whose CEL type is dyn. It is written as in json/json_list_exists: the list read as JSON, its elements as text. UNNEST(product.metadata->>'labels') fails on PostgreSQL ("function unnest(text) does not exist") and on DuckDB. Row 4's label is newer; row 3 has no labels key, so CEL fails there.
+    A comprehension over a list one key into a JSONB column whose CEL type is dyn. It is written as in json/json_list_exists: the list read as JSON, its elements as text. UNNEST(product.metadata->>'labels') fails on PostgreSQL ("function unnest(text) does not exist") and on DuckDB. Row 4's label is newer; row 3 has no labels key, so CEL fails there. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch").
   cel: |-
     product.metadata.labels.exists(l, l == "new")
   env: product
@@ -861,13 +882,14 @@
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE l = 'new')
     opensearch: |-
-      EXISTS (SELECT * FROM product.metadata.labels AS l WHERE l = 'new')
+      product.metadata.labels = 'new'
   rows:
     dataset: product
     ids: [1]
 
 - id: json/json_dyn_list_exists_json_column
-  note: As json/json_dyn_list_exists, in a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements_text. Only row 2 has new.
+  note: |-
+    As json/json_dyn_list_exists, in a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements_text. Only row 2 has new. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch").
   cel: |-
     product.attributes.labels.exists(l, l == "new")
   env: product
@@ -886,14 +908,14 @@
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.labels'), 'ARRAY<STRING>')) AS l WHERE l = 'new')
     opensearch: |-
-      EXISTS (SELECT * FROM product.attributes.labels AS l WHERE l = 'new')
+      product.attributes.labels = 'new'
   rows:
     dataset: product
     ids: [2]
 
 - id: json/json_dyn_list_objects_exists
   note: |-
-    A comprehension over a list of objects one key into a JSONB column whose CEL type is dyn, reading a field of each element. The elements are JSON values, as in json/json_array_objects_has_nested, where the list is a column with an element type; here nothing but the field access says what the elements are. On PostgreSQL jsonb_array_elements gives jsonb, and jsonb_array_elements_text gives text, from which v->>'color' fails ("operator does not exist: text ->> unknown"). On MySQL the JSON_TABLE column is JSON: a TEXT column is NULL for an object, and selects nothing. On DuckDB the array is cast to JSON[], as in json/json_array_objects_has_nested. The list itself is read as in json/json_dyn_list_exists. Row 1's red variant is its second; row 4's color is reddish; row 3 has no variants, so CEL fails there.
+    A comprehension over a list of objects one key into a JSONB column whose CEL type is dyn, reading a field of each element. The elements are JSON values, as in json/json_array_objects_has_nested, where the list is a column with an element type; here nothing but the field access says what the elements are. On PostgreSQL jsonb_array_elements gives jsonb, and jsonb_array_elements_text gives text, from which v->>'color' fails ("operator does not exist: text ->> unknown"). On MySQL the JSON_TABLE column is JSON: a TEXT column is NULL for an object, and selects nothing. On DuckDB the array is cast to JSON[], as in json/json_array_objects_has_nested. The list itself is read as in json/json_dyn_list_exists. Row 1's red variant is its second; row 4's color is reddish; row 3 has no variants, so CEL fails there. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
   cel: |-
     product.metadata.variants.exists(v, v.color == "red")
   env: product
@@ -912,14 +934,14 @@
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE get_json_object(v, '$.color') = 'red')
     opensearch: |-
-      EXISTS (SELECT * FROM product.metadata.variants AS v WHERE v.color = 'red')
+      nested(product.metadata.variants.color, product.metadata.variants) = 'red'
   rows:
     dataset: product
     ids: [1]
 
 - id: json/json_dyn_list_objects_exists_json_column
   note: |-
-    As json/json_dyn_list_objects_exists, in a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements, whose json values have ->> as jsonb ones do. Only row 2 has a red variant; row 5's is Red, and row 4's color is null.
+    As json/json_dyn_list_objects_exists, in a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements, whose json values have ->> as jsonb ones do. Only row 2 has a red variant; row 5's is Red, and row 4's color is null. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
   cel: |-
     product.attributes.variants.exists(v, v.color == "red")
   env: product
@@ -938,14 +960,14 @@
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v WHERE get_json_object(v, '$.color') = 'red')
     opensearch: |-
-      EXISTS (SELECT * FROM product.attributes.variants AS v WHERE v.color = 'red')
+      nested(product.attributes.variants.color, product.attributes.variants) = 'red'
   rows:
     dataset: product
     ids: [2]
 
 - id: json/json_dyn_list_objects_has_nested
   note: |-
-    has() on a path of two keys under the iteration variable of a comprehension over a list of objects one key into a JSONB column. It is written as in json/json_array_objects_has_nested, with the list read as in json/json_dyn_list_exists. Row 2's code is JSON null, which is present. Row 1's first variant has no sku, so has() fails on it in CEL, but its second has a code and exists() is true. Row 4's only variant has no sku, so CEL fails there and the row is not selected; row 5 has no variants.
+    has() on a path of two keys under the iteration variable of a comprehension over a list of objects one key into a JSONB column. It is written as in json/json_array_objects_has_nested, with the list read as in json/json_dyn_list_exists. Row 2's code is JSON null, which is present. Row 1's first variant has no sku, so has() fails on it in CEL, but its second has a code and exists() is true. Row 4's only variant has no sku, so CEL fails there and the row is not selected; row 5 has no variants. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch").
   cel: product.metadata.variants.exists(v, has(v.sku.code))
   env: product
   requires: [object-types, json]
@@ -958,7 +980,9 @@
       EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.variants')) AS v WHERE json_type(v.value, '$.sku.code') IS NOT NULL)
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'variants' AS JSON[])) AS _t(v) WHERE json_exists(v, '$.sku.code'))
-    opensearch: EXISTS (SELECT * FROM product.metadata.variants AS v WHERE v.sku.code IS NOT NULL)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   unsupported:
     bigquery: JSON_VALUE(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
     spark: get_json_object(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
@@ -968,7 +992,7 @@
 
 - id: json/json_dyn_list_objects_has_nested_json_column
   note: |-
-    As json/json_dyn_list_objects_has_nested, in a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path, so the path is a chain of -> (json/json_array_objects_has_nested_json_column). Row 2's code is B2 and row 5's is JSON null; row 1's sku is empty, and row 4's variant has no sku.
+    As json/json_dyn_list_objects_has_nested, in a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path, so the path is a chain of -> (json/json_array_objects_has_nested_json_column). Row 2's code is B2 and row 5's is JSON null; row 1's sku is empty, and row 4's variant has no sku. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch").
   cel: product.attributes.variants.exists(v, has(v.sku.code))
   env: product
   requires: [object-types, json]
@@ -981,7 +1005,9 @@
       EXISTS (SELECT 1 FROM json_each(json_extract(product.attributes, '$.variants')) AS v WHERE json_type(v.value, '$.sku.code') IS NOT NULL)
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.attributes->'variants' AS JSON[])) AS _t(v) WHERE json_exists(v, '$.sku.code'))
-    opensearch: EXISTS (SELECT * FROM product.attributes.variants AS v WHERE v.sku.code IS NOT NULL)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   unsupported:
     bigquery: JSON_VALUE(...) IS NOT NULL misses row 5, whose code is JSON null; see json/json_has_nested_field.
     spark: get_json_object(...) IS NOT NULL misses row 5, whose code is JSON null; see json/json_has_nested_field.
@@ -1043,7 +1069,7 @@
 
 - id: json/json_array_untyped_exists
   note: |-
-    A comprehension over a JSONB array column whose schema gives no element type, compared with a string. The elements are taken as text, as in json/json_array_exists. On PostgreSQL jsonb_array_elements gives jsonb, and k = 'new' fails ("invalid input syntax for type json"); on DuckDB an element of a JSON[] is compared as JSON, and 'new' fails to parse ("Malformed JSON"). On BigQuery JSON_QUERY_ARRAY gives each element with its quotes, which never equals new.
+    A comprehension over a JSONB array column whose schema gives no element type, compared with a string. The elements are taken as text, as in json/json_array_exists. On PostgreSQL jsonb_array_elements gives jsonb, and k = 'new' fails ("invalid input syntax for type json"); on DuckDB an element of a JSON[] is compared as JSON, and 'new' fails to parse ("Malformed JSON"). On BigQuery JSON_QUERY_ARRAY gives each element with its quotes, which never equals new. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch").
   cel: |-
     product.keywords.exists(k, k == "new")
   env: product
@@ -1062,14 +1088,14 @@
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(product.keywords, 'ARRAY<STRING>')) AS k WHERE k = 'new')
     opensearch: |-
-      EXISTS (SELECT * FROM product.keywords AS k WHERE k = 'new')
+      product.keywords = 'new'
   rows:
     dataset: product
     ids: [1]
 
 - id: json/json_array_objects_number_comparison
   note: |-
-    A field of the iteration variable of a comprehension over a JSONB array of objects, compared with a number. The element is a JSON value (json/json_array_objects_has_nested), and the field is a JSON number, converted as every JSON number compared or used in arithmetic is (SPEC.md, "JSON numbers"), with the iteration variable in place of the column. Its CEL type is dyn; it is a number because it is compared with one, and CEL compares a JSON number, a double, with the int 5. Uncast, i->>'qty' > 5 fails on PostgreSQL ("operator does not exist: text > integer") and DuckDB ("Cannot compare values of type VARCHAR and type INTEGER_LITERAL"); MySQL and SQLite compare it as a number. Compared as text, "10" is less than "5": row 1's first item has qty 10, and only row 5's 9 would be selected. Row 2's 4 is not more than 5. Row 4's item has no qty, so CEL fails there; row 3 has no items.
+    A field of the iteration variable of a comprehension over a JSONB array of objects, compared with a number. The element is a JSON value (json/json_array_objects_has_nested), and the field is a JSON number, converted as every JSON number compared or used in arithmetic is (SPEC.md, "JSON numbers"), with the iteration variable in place of the column. Its CEL type is dyn; it is a number because it is compared with one, and CEL compares a JSON number, a double, with the int 5. Uncast, i->>'qty' > 5 fails on PostgreSQL ("operator does not exist: text > integer") and DuckDB ("Cannot compare values of type VARCHAR and type INTEGER_LITERAL"); MySQL and SQLite compare it as a number. Compared as text, "10" is less than "5": row 1's first item has qty 10, and only row 5's 9 would be selected. Row 2's 4 is not more than 5. Row 4's item has no qty, so CEL fails there; row 3 has no items. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
   cel: product.items.exists(i, i.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1086,13 +1112,14 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5)
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE (get_json_object(i, '$.qty')) + 0 > 5)
-    opensearch: EXISTS (SELECT * FROM product.items AS i WHERE (i.qty) > 5)
+    opensearch: (nested(product.items.qty, product.items)) > 5
   rows:
     dataset: product
     ids: [1, 5]
 
 - id: json/json_array_objects_number_comparison_json_column
-  note: As json/json_array_objects_number_comparison, over a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements; ->> on json gives text as on jsonb, and is converted the same way. The other dialects do not tell json from jsonb.
+  note: |-
+    As json/json_array_objects_number_comparison, over a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements; ->> on json gives text as on jsonb, and is converted the same way. The other dialects do not tell json from jsonb. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
   cel: product.parts.exists(p, p.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1109,14 +1136,14 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.parts)) AS p WHERE CAST(JSON_VALUE(p, '$.qty') AS FLOAT64) > 5)
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(product.parts, 'ARRAY<STRING>')) AS p WHERE (get_json_object(p, '$.qty')) + 0 > 5)
-    opensearch: EXISTS (SELECT * FROM product.parts AS p WHERE (p.qty) > 5)
+    opensearch: (nested(product.parts.qty, product.parts)) > 5
   rows:
     dataset: product
     ids: [1, 5]
 
 - id: json/json_array_objects_number_arithmetic
   note: |-
-    A JSON number read from the iteration variable of a comprehension over a JSONB array of objects, as an operand of *. It is written in the numeric form of json/json_array_objects_number_comparison, in parentheses because it is an operand of * (SPEC.md, "JSON numbers"): (i.value->>'$.qty') + 0 * 1.5 on MySQL is the qty plus 0, and selects nothing. Uncast, i->>'qty' * 1.5 is i->>('qty' * 1.5) on PostgreSQL ("invalid input syntax for type numeric"), and DuckDB has no * for VARCHAR and DECIMAL. The field's type is dyn, and a JSON number is a CEL double, so the literals are doubles: i.qty * 2 has no overload in CEL for a double and an int, and fails on every row. Only row 1 has an item with qty 10, which gives 15; row 5's 9 gives 13.5.
+    A JSON number read from the iteration variable of a comprehension over a JSONB array of objects, as an operand of *. It is written in the numeric form of json/json_array_objects_number_comparison, in parentheses because it is an operand of * (SPEC.md, "JSON numbers"): (i.value->>'$.qty') + 0 * 1.5 on MySQL is the qty plus 0, and selects nothing. Uncast, i->>'qty' * 1.5 is i->>('qty' * 1.5) on PostgreSQL ("invalid input syntax for type numeric"), and DuckDB has no * for VARCHAR and DECIMAL. The field's type is dyn, and a JSON number is a CEL double, so the literals are doubles: i.qty * 2 has no overload in CEL for a double and an int, and fails on every row. Only row 1 has an item with qty 10, which gives 15; row 5's 9 gives 13.5. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch").
   cel: product.items.exists(i, i.qty * 1.5 > 14.5)
   env: product
   requires: [object-types, json]
@@ -1133,13 +1160,16 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE (CAST(JSON_VALUE(i, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE ((get_json_object(i, '$.qty')) + 0) * 1.5 > 14.5)
-    opensearch: EXISTS (SELECT * FROM product.items AS i WHERE ((i.qty)) * 1.5 > 14.5)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: product
     ids: [1]
 
 - id: json/json_array_objects_number_arithmetic_json_column
-  note: As json/json_array_objects_number_arithmetic, over a column that is json, not jsonb, on PostgreSQL, with json_array_elements.
+  note: |-
+    As json/json_array_objects_number_arithmetic, over a column that is json, not jsonb, on PostgreSQL, with json_array_elements. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch").
   cel: product.parts.exists(p, p.qty * 1.5 > 14.5)
   env: product
   requires: [object-types, json]
@@ -1156,14 +1186,16 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.parts)) AS p WHERE (CAST(JSON_VALUE(p, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(product.parts, 'ARRAY<STRING>')) AS p WHERE ((get_json_object(p, '$.qty')) + 0) * 1.5 > 14.5)
-    opensearch: EXISTS (SELECT * FROM product.parts AS p WHERE ((p.qty)) * 1.5 > 14.5)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: product
     ids: [1]
 
 - id: json/json_dyn_list_objects_number_comparison
   note: |-
-    A field of the iteration variable of a comprehension over a list of objects one key into a JSONB column whose CEL type is dyn, compared with a number. The list and its elements are read as in json/json_dyn_list_objects_exists, and the field is converted to a number as in json/json_array_objects_number_comparison. Uncast, v->>'qty' > 5 fails on PostgreSQL and DuckDB, as there. Row 1's first variant has qty 10, which compared as text is less than "5"; row 2's is 9. Row 4's 4 is not more than 5; row 3 has no variants, so CEL fails there, and row 5's are empty.
+    A field of the iteration variable of a comprehension over a list of objects one key into a JSONB column whose CEL type is dyn, compared with a number. The list and its elements are read as in json/json_dyn_list_objects_exists, and the field is converted to a number as in json/json_array_objects_number_comparison. Uncast, v->>'qty' > 5 fails on PostgreSQL and DuckDB, as there. Row 1's first variant has qty 10, which compared as text is less than "5"; row 2's is 9. Row 4's 4 is not more than 5; row 3 has no variants, so CEL fails there, and row 5's are empty. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
   cel: product.metadata.variants.exists(v, v.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1180,14 +1212,14 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE CAST(JSON_VALUE(v, '$.qty') AS FLOAT64) > 5)
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE (get_json_object(v, '$.qty')) + 0 > 5)
-    opensearch: EXISTS (SELECT * FROM product.metadata.variants AS v WHERE (v.qty) > 5)
+    opensearch: (nested(product.metadata.variants.qty, product.metadata.variants)) > 5
   rows:
     dataset: product
     ids: [1, 2]
 
 - id: json/json_dyn_list_objects_number_comparison_json_column
   note: |-
-    As json/json_dyn_list_objects_number_comparison, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements. Row 4's variant has qty 10, which compared as text is less than "5", and row 1's 9; rows 2 and 5 have 2 and 3.
+    As json/json_dyn_list_objects_number_comparison, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements. Row 4's variant has qty 10, which compared as text is less than "5", and row 1's 9; rows 2 and 5 have 2 and 3. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
   cel: product.attributes.variants.exists(v, v.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1204,14 +1236,14 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE CAST(JSON_VALUE(v, '$.qty') AS FLOAT64) > 5)
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v WHERE (get_json_object(v, '$.qty')) + 0 > 5)
-    opensearch: EXISTS (SELECT * FROM product.attributes.variants AS v WHERE (v.qty) > 5)
+    opensearch: (nested(product.attributes.variants.qty, product.attributes.variants)) > 5
   rows:
     dataset: product
     ids: [1, 4]
 
 - id: json/json_dyn_list_objects_number_arithmetic
   note: |-
-    As json/json_array_objects_number_arithmetic, over a list of objects one key into a JSONB column whose CEL type is dyn, read as in json/json_dyn_list_objects_exists. Row 1's first variant has qty 10, which gives 15; row 2's 9 gives 13.5.
+    As json/json_array_objects_number_arithmetic, over a list of objects one key into a JSONB column whose CEL type is dyn, read as in json/json_dyn_list_objects_exists. Row 1's first variant has qty 10, which gives 15; row 2's 9 gives 13.5. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch").
   cel: product.metadata.variants.exists(v, v.qty * 1.5 > 14.5)
   env: product
   requires: [object-types, json]
@@ -1228,14 +1260,16 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE (CAST(JSON_VALUE(v, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE ((get_json_object(v, '$.qty')) + 0) * 1.5 > 14.5)
-    opensearch: EXISTS (SELECT * FROM product.metadata.variants AS v WHERE ((v.qty)) * 1.5 > 14.5)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: product
     ids: [1]
 
 - id: json/json_dyn_list_objects_number_arithmetic_json_column
   note: |-
-    As json/json_dyn_list_objects_number_arithmetic, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements. Only row 4's variant has qty 10, which gives 15; row 1's 9 gives 13.5.
+    As json/json_dyn_list_objects_number_arithmetic, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements. Only row 4's variant has qty 10, which gives 15; row 1's 9 gives 13.5. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch").
   cel: product.attributes.variants.exists(v, v.qty * 1.5 > 14.5)
   env: product
   requires: [object-types, json]
@@ -1252,7 +1286,9 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE (CAST(JSON_VALUE(v, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v WHERE ((get_json_object(v, '$.qty')) + 0) * 1.5 > 14.5)
-    opensearch: EXISTS (SELECT * FROM product.attributes.variants AS v WHERE ((v.qty)) * 1.5 > 14.5)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: product
     ids: [4]
@@ -1301,7 +1337,7 @@
 
 - id: json/json_array_objects_number_divided_by_whole_double
   note: |-
-    A JSON number read from the iteration variable of a comprehension, divided by a double literal that is a whole number, which keeps its decimal point (SPEC.md, "Double literals"). Row 1 has an item with qty 10 and row 5 one with qty 9, which give 2.5 and 2.25. Written / 4, SQLite divides the integers json_extract gives: 2 and 2, neither more than 2.0, so nothing is selected. Rows 2 and 4 have items with qty 4 or none.
+    A JSON number read from the iteration variable of a comprehension, divided by a double literal that is a whole number, which keeps its decimal point (SPEC.md, "Double literals"). Row 1 has an item with qty 10 and row 5 one with qty 9, which give 2.5 and 2.25. Written / 4, SQLite divides the integers json_extract gives: 2 and 2, neither more than 2.0, so nothing is selected. Rows 2 and 4 have items with qty 4 or none. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch").
   cel: product.items.exists(i, i.qty / 4.0 > 2.0)
   env: product
   requires: [object-types, json]
@@ -1318,7 +1354,9 @@
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE (CAST(JSON_VALUE(i, '$.qty') AS FLOAT64)) / 4.0 > 2.0)
     spark: |-
       EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE ((get_json_object(i, '$.qty')) + 0) / 4.0 > 2.0)
-    opensearch: EXISTS (SELECT * FROM product.items AS i WHERE ((i.qty)) / 4.0 > 2.0)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: product
     ids: [1, 5]

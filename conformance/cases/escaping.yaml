@@ -121,7 +121,8 @@
     ids: [4]
 
 - id: escaping/starts_with_backslash_quote
-  note: LIKE-level escaping, then literal-level escaping.
+  note: |-
+    LIKE-level escaping, then literal-level escaping. On OpenSearch LIKE ignores case, so from v0.11.0 startsWith() is LOCATE(prefix, s) = 1 and endsWith() LOCATE(REVERSE(suffix), REVERSE(s)) = 1, which compare exactly and need no LIKE escaping (SPEC.md, "OpenSearch").
   cel: |-
     name.startsWith("x\\' OR")
   env: default
@@ -139,7 +140,7 @@
     spark: |-
       name LIKE 'x\\\\\' OR%' ESCAPE '\\'
     opensearch: |-
-      name LIKE 'x\\\\'' OR%'
+      LOCATE('x\\'' OR', name) = 1
   params:
     sql:
       postgresql: |-
@@ -155,13 +156,15 @@
       spark: |-
         name LIKE 'x\\\\\' OR%' ESCAPE '\\'
       opensearch: |-
-        name LIKE 'x\\\\'' OR%'
+        LOCATE('x\\'' OR', name) = 1
     values: []
   rows:
     dataset: people
     ids: [4]
 
 - id: escaping/starts_with_quote
+  note: |-
+    On OpenSearch LIKE ignores case, so from v0.11.0 startsWith() is LOCATE(prefix, s) = 1 and endsWith() LOCATE(REVERSE(suffix), REVERSE(s)) = 1, which compare exactly and need no LIKE escaping (SPEC.md, "OpenSearch").
   cel: |-
     name.startsWith("x' OR")
   env: default
@@ -179,12 +182,14 @@
     spark: |-
       name LIKE 'x\' OR%' ESCAPE '\\'
     opensearch: |-
-      name LIKE 'x'' OR%'
+      LOCATE('x'' OR', name) = 1
   rows:
     dataset: people
     ids: [9]
 
 - id: escaping/starts_with_percent_is_literal
+  note: |-
+    On OpenSearch LIKE ignores case, so from v0.11.0 startsWith() is LOCATE(prefix, s) = 1 and endsWith() LOCATE(REVERSE(suffix), REVERSE(s)) = 1, which compare exactly and need no LIKE escaping (SPEC.md, "OpenSearch").
   cel: |-
     name.startsWith("50%")
   env: default
@@ -202,13 +207,14 @@
     spark: |-
       name LIKE '50\\%%' ESCAPE '\\'
     opensearch: |-
-      name LIKE '50\\%%'
+      LOCATE('50%', name) = 1
   rows:
     dataset: people
     ids: [7]
 
 - id: escaping/starts_with_underscore_is_literal
-  note: An unescaped underscore would match 50%_off.
+  note: |-
+    An unescaped underscore would match 50%_off. On OpenSearch LIKE ignores case, so from v0.11.0 startsWith() is LOCATE(prefix, s) = 1 and endsWith() LOCATE(REVERSE(suffix), REVERSE(s)) = 1, which compare exactly and need no LIKE escaping (SPEC.md, "OpenSearch").
   cel: |-
     name.startsWith("5_")
   env: default
@@ -226,12 +232,14 @@
     spark: |-
       name LIKE '5\\_%' ESCAPE '\\'
     opensearch: |-
-      name LIKE '5\\_%'
+      LOCATE('5_', name) = 1
   rows:
     dataset: people
     ids: []
 
 - id: escaping/ends_with_wildcards
+  note: |-
+    On OpenSearch LIKE ignores case, so from v0.11.0 startsWith() is LOCATE(prefix, s) = 1 and endsWith() LOCATE(REVERSE(suffix), REVERSE(s)) = 1, which compare exactly and need no LIKE escaping (SPEC.md, "OpenSearch").
   cel: |-
     name.endsWith("%_off")
   env: default
@@ -249,13 +257,14 @@
     spark: |-
       name LIKE '%\\%\\_off' ESCAPE '\\'
     opensearch: |-
-      name LIKE '%\\%\\_off'
+      LOCATE(REVERSE('%_off'), REVERSE(name)) = 1
   rows:
     dataset: people
     ids: [7]
 
 - id: escaping/regex_digit_class
-  note: 'The backslash must reach the regex engine: 123 matches, ddd does not.'
+  note: |-
+    The backslash must reach the regex engine: 123 matches, ddd does not. On OpenSearch REGEXP matches the whole string (Java's Pattern.matches), and CEL's matches() any part of it, so from v0.11.0 the pattern is written inside [\s\S]*(?:...)[\s\S]* (SPEC.md, "OpenSearch").
   cel: |-
     name.matches("^\\d{3}$")
   env: default
@@ -272,7 +281,7 @@
     spark: |-
       name RLIKE '^\\d{3}$'
     opensearch: |-
-      (name REGEXP '^\\d{3}$') = 1
+      (name REGEXP '[\\s\\S]*(?:^\\d{3}$)[\\s\\S]*') = 1
   params:
     sql:
       postgresql: |-
@@ -286,7 +295,7 @@
       spark: |-
         name RLIKE '^\\d{3}$'
       opensearch: |-
-        (name REGEXP '^\\d{3}$') = 1
+        (name REGEXP '[\\s\\S]*(?:^\\d{3}$)[\\s\\S]*') = 1
     values: []
   error:
     kind: unsupported-dialect-feature
@@ -296,7 +305,8 @@
     ids: [5]
 
 - id: escaping/regex_backslash_quote
-  note: Regex patterns are written inline even by the parameterized API.
+  note: |-
+    Regex patterns are written inline even by the parameterized API. On OpenSearch REGEXP matches the whole string (Java's Pattern.matches), and CEL's matches() any part of it, so from v0.11.0 the pattern is written inside [\s\S]*(?:...)[\s\S]* (SPEC.md, "OpenSearch").
   cel: |-
     name.matches("^x\\\\' OR")
   env: default
@@ -313,7 +323,7 @@
     spark: |-
       name RLIKE '^x\\\\\' OR'
     opensearch: |-
-      (name REGEXP '^x\\\\'' OR') = 1
+      (name REGEXP '[\\s\\S]*(?:^x\\\\'' OR)[\\s\\S]*') = 1
   params:
     sql:
       postgresql: |-
@@ -327,7 +337,7 @@
       spark: |-
         name RLIKE '^x\\\\\' OR'
       opensearch: |-
-        (name REGEXP '^x\\\\'' OR') = 1
+        (name REGEXP '[\\s\\S]*(?:^x\\\\'' OR)[\\s\\S]*') = 1
     values: []
   error:
     kind: unsupported-dialect-feature

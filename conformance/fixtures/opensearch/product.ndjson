@@ -1,0 +1,10 @@
+{"index":{"_id":"1","_index":"product"}}
+{"aliases":["old"],"attributes":{"labels":["old"],"size":"L","specs":{"finishes":["satin"]},"variants":[{"color":"blue","qty":9,"sku":{}}]},"id":1,"items":[{"qty":10,"sku":{"code":"A1"}},{"qty":2,"sku":{}}],"keywords":["new","sale"],"metadata":{"brand":"Acme","delta":-3,"labels":["new","featured"],"specs":{"color":"red","finishes":["matte","gloss"]},"variants":[{"color":"blue","qty":10},{"color":"red","qty":1,"sku":{"code":"A1"}}]},"name":"Widget","parts":[{"qty":10,"sku":{"code":"A1"}},{"qty":2,"sku":{}}],"price":9.99,"tags":["electronics","sale"]}
+{"index":{"_id":"2","_index":"product"}}
+{"aliases":["new"],"attributes":{"labels":["new"],"size":"M","specs":{"finishes":["matte"]},"variants":[{"color":"red","qty":2,"sku":{"code":"B2"}}]},"id":2,"items":[{"qty":4,"sku":{"code":null}}],"keywords":["old"],"metadata":{"brand":"Globex","delta":3,"labels":["old"],"specs":{"color":"blue","finishes":["gloss"]},"variants":[{"color":"blue","qty":9,"sku":{"code":null}}]},"name":"Gadget","parts":[{"qty":4,"sku":{"code":null}}],"price":19.5,"tags":["toys"]}
+{"index":{"_id":"3","_index":"product"}}
+{"aliases":[],"attributes":{},"id":3,"items":[],"keywords":[],"metadata":{},"name":"Thing","parts":[],"price":1,"tags":[]}
+{"index":{"_id":"4","_index":"product"}}
+{"aliases":["newer"],"attributes":{"labels":["newer"],"size":null,"variants":[{"color":null,"qty":10}]},"id":4,"items":[{"other":1}],"keywords":["newer"],"metadata":{"brand":null,"delta":5,"labels":["newer"],"variants":[{"color":"reddish","qty":4}]},"name":"Blank","parts":[{"other":1}],"price":5,"tags":["electronics"]}
+{"index":{"_id":"5","_index":"product"}}
+{"aliases":[],"attributes":{"labels":[],"specs":{"finishes":[]},"variants":[{"color":"Red","qty":3,"sku":{"code":null}}]},"id":5,"items":[{"qty":9,"sku":{}}],"keywords":[],"metadata":{"delta":-1,"labels":[],"specs":{"color":null,"finishes":[]},"variants":[]},"name":"Shell","parts":[{"qty":9,"sku":{}}],"price":2,"tags":[]}
