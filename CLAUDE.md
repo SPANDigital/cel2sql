@@ -68,6 +68,11 @@ go test -v -run TestFunctionName ./...
    - Converts CEL timestamp operations to PostgreSQL TIMESTAMP operations
    - Handles INTERVAL conversions
 
+5a. **`search_query.go`** - Rules for a dialect that implements `dialect.SearchQueryDialect` (OpenSearch, whose SQL plugin runs WHERE as a search query; conformance SPEC.md "OpenSearch")
+   - `!` is pushed down to the leaves (`NOT` is a must_not query): De Morgan, inverse comparison operators, `x != a AND x != b` for a negated `in`, `IS NULL`/`IS NOT NULL` swapped, `b = false`
+   - Boolean literal comparisons are `x = true` / `NOT x = true`, never `IS TRUE`
+   - Only `exists()` is translated, without a subquery: a comparison on a multi-valued field, an OR over a literal list, or `nested(list.field, list) op constant`
+
 6. **`pg/provider.go`** - PostgreSQL type provider for CEL type system
    - Maps PostgreSQL types to CEL types
    - Supports dynamic schema loading from live databases via `LoadTableSchema`
@@ -920,7 +925,8 @@ This project was originally BigQuery-only, migrated to PostgreSQL in v2.0, and e
 - Do NOT ignore context cancellation in database operations
 - Do NOT use `PRAGMA` with user-controlled table names without validation (SQLite)
 - Do NOT assume a specific dialect — use the dialect interface for dialect-specific behavior
-- Do NOT emit a value-position subquery (filter/map/exists_one) without checking `SupportsSubqueryExpressions()` — OpenSearch only allows subqueries inside EXISTS/IN
+- Do NOT emit a value-position subquery (filter/map/exists_one) without checking `SupportsSubqueryExpressions()`
+- Do NOT write `NOT`, `IS TRUE`, `LIKE` or a comprehension subquery for OpenSearch: the dialect implements `dialect.SearchQueryDialect`, and the converter follows `search_query.go` (the plugin's legacy engine is the only one that runs those forms, and `NOT` selects missing fields)
 
 ### When Adding Features
 1. Consider all supported SQL dialects, not just PostgreSQL
@@ -939,6 +945,7 @@ cel2sql/
 ├── json.go                 # JSON/JSONB handling
 ├── operators.go            # Operator conversion
 ├── timestamps.go           # Timestamp/duration handling
+├── search_query.go         # Negation push-down and exists() shapes for search-query dialects (OpenSearch)
 ├── utils.go                # Utility functions
 ├── schema/                 # Dialect-agnostic schema types
 │   └── schema.go           # FieldSchema, Schema with O(1) lookup

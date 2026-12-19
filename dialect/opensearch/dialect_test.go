@@ -107,25 +107,30 @@ func TestWriteDuration(t *testing.T) {
 	assert.Equal(t, "INTERVAL 250000 MICROSECOND", w.String())
 }
 
+// The plugin's current engine has no subquery: the converter translates
+// exists() itself, and the dialect's subquery forms fail.
 func TestComprehensionForms(t *testing.T) {
 	d := opensearch.New()
-
 	var w strings.Builder
-	require.NoError(t, d.WriteComprehensionExists(&w, func() error {
-		if err := d.WriteUnnest(&w, writeTo(&w, "p.variants")); err != nil {
-			return err
-		}
-		w.WriteString(" AS v WHERE v.sku = 'A'")
-		return nil
-	}))
-	assert.Equal(t, "EXISTS (SELECT * FROM p.variants AS v WHERE v.sku = 'A')", w.String())
+	noop := noopWrite()
 
-	w.Reset()
-	require.ErrorIs(t, d.WriteComprehensionNotExists(&w, writeTo(&w, "p.variants AS v WHERE NOT (v.qty > 0)")), dialect.ErrUnsupportedFeature)
+	require.ErrorIs(t, d.WriteComprehensionExists(&w, noop), dialect.ErrUnsupportedFeature)
+	require.ErrorIs(t, d.WriteComprehensionNotExists(&w, noop), dialect.ErrUnsupportedFeature)
+	require.ErrorIs(t, d.WriteUnnest(&w, noop), dialect.ErrUnsupportedFeature)
+	require.ErrorIs(t, d.WriteJSONArrayElements(&w, false, false, noop), dialect.ErrUnsupportedFeature)
 
-	w.Reset()
 	require.NoError(t, d.WriteIterVarRef(&w, "v"))
 	assert.Equal(t, "v", w.String())
+}
+
+func TestSearchQuerySemantics(t *testing.T) {
+	var d dialect.Dialect = opensearch.New()
+	sq, ok := d.(dialect.SearchQueryDialect)
+	require.True(t, ok)
+	assert.True(t, sq.SearchQuerySemantics())
+	ut, ok := d.(dialect.UniformCaseTypesDialect)
+	require.True(t, ok)
+	assert.True(t, ut.UniformCaseTypes())
 }
 
 func TestJSONAccessIsDotPath(t *testing.T) {
@@ -136,16 +141,39 @@ func TestJSONAccessIsDotPath(t *testing.T) {
 	assert.Equal(t, "p.metadata.brand", w.String())
 
 	w.Reset()
-	require.NoError(t, d.WriteJSONExistence(&w, false, "brand", writeTo(&w, "p.metadata")))
-	assert.Equal(t, "p.metadata.brand IS NOT NULL", w.String())
-
-	w.Reset()
-	require.NoError(t, d.WriteJSONExtractPath(&w, []string{"specs", "color"}, writeTo(&w, "p.metadata")))
-	assert.Equal(t, "p.metadata.specs.color IS NOT NULL", w.String())
-
-	w.Reset()
 	err := d.WriteJSONFieldAccess(&w, writeTo(&w, "p.metadata"), "bad'name", true)
 	require.Error(t, err)
+}
+
+// A JSON null is not indexed, so has() on a JSON field or path cannot tell a
+// null from a missing key.
+func TestJSONExistenceUnsupported(t *testing.T) {
+	d := opensearch.New()
+	var w strings.Builder
+
+	require.ErrorIs(t, d.WriteJSONExistence(&w, false, "brand", writeTo(&w, "p.metadata")), dialect.ErrUnsupportedFeature)
+	require.ErrorIs(t, d.WriteJSONExtractPath(&w, []string{"specs", "color"}, writeTo(&w, "p.metadata")), dialect.ErrUnsupportedFeature)
+
+	// An invalid field name is still reported as such.
+	err := d.WriteJSONExistence(&w, false, "bad'name", writeTo(&w, "p.metadata"))
+	require.Error(t, err)
+	require.NotErrorIs(t, err, dialect.ErrUnsupportedFeature)
+}
+
+func TestStringAffixes(t *testing.T) {
+	d := opensearch.New()
+	var w strings.Builder
+
+	require.NoError(t, d.WriteStartsWith(&w, writeTo(&w, "name"), writeTo(&w, "'50%'")))
+	assert.Equal(t, "LOCATE('50%', name) = 1", w.String())
+
+	w.Reset()
+	require.NoError(t, d.WriteEndsWith(&w, writeTo(&w, "name"), writeTo(&w, "'_off'")))
+	assert.Equal(t, "LOCATE(REVERSE('_off'), REVERSE(name)) = 1", w.String())
+
+	w.Reset()
+	require.NoError(t, d.WriteSubstringBound(&w, writeTo(&w, "age - 30")))
+	assert.Equal(t, "CAST(age - 30 AS INT)", w.String())
 }
 
 func TestUnsupportedFeatures(t *testing.T) {
@@ -163,6 +191,8 @@ func TestUnsupportedFeatures(t *testing.T) {
 	assert.ErrorIs(t, d.WriteJoin(&w, noop, noop), dialect.ErrUnsupportedFeature)
 	assert.ErrorIs(t, d.WriteJSONArrayMembership(&w, "", noop, noop), dialect.ErrUnsupportedFeature)
 	assert.ErrorIs(t, d.WriteNestedJSONArrayMembership(&w, noop, noop), dialect.ErrUnsupportedFeature)
+	// LENGTH counts bytes, and there is no CHAR_LENGTH.
+	assert.ErrorIs(t, d.WriteStringLength(&w, noop), dialect.ErrUnsupportedFeature)
 }
 
 func TestCapabilities(t *testing.T) {
@@ -186,9 +216,15 @@ func TestRegexPassThrough(t *testing.T) {
 	_, _, err = d.ConvertRegex(`(a+)+b`)
 	require.Error(t, err)
 
+	// REGEXP matches the whole string, so the pattern is wrapped to match any
+	// part of it, as CEL's matches() does.
 	var w strings.Builder
 	require.NoError(t, d.WriteRegexMatch(&w, writeTo(&w, "name"), `it's`, false))
-	assert.Equal(t, "(name REGEXP 'it''s') = 1", w.String())
+	assert.Equal(t, `(name REGEXP '[\\s\\S]*(?:it''s)[\\s\\S]*') = 1`, w.String())
+
+	w.Reset()
+	require.NoError(t, d.WriteRegexMatchExpr(&w, writeTo(&w, "name"), writeTo(&w, "pattern")))
+	assert.Equal(t, `(name REGEXP CONCAT('[\\s\\S]*(?:', pattern, ')[\\s\\S]*')) = 1`, w.String())
 }
 
 func TestWriteBooleanFieldPredicate(t *testing.T) {

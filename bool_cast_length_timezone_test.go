@@ -65,6 +65,10 @@ func runByDialect(t *testing.T, cases map[string]wantByDialect) {
 	env := peopleEnv(t)
 	for expr, want := range cases {
 		want.each(func(name string, d dialect.Dialect, wantSQL string) {
+			if wantSQL == "" {
+				// Not written on this dialect; the test says so itself.
+				return
+			}
 			t.Run(expr+"/"+name, func(t *testing.T) {
 				got, err := convertIn(t, env, d, expr)
 				require.NoError(t, err)
@@ -119,7 +123,7 @@ func TestStringFromBool(t *testing.T) {
 			mysql:    "CASE WHEN age > 18 OR NOT adult THEN 'true' WHEN NOT (age > 18 OR NOT adult) THEN 'false' END = 'false'",
 			sqlite:   "CASE WHEN age > 18 OR NOT adult THEN 'true' WHEN NOT (age > 18 OR NOT adult) THEN 'false' END = 'false'",
 			duckdb:   "CAST(age > 18 OR NOT adult AS VARCHAR) = 'false'", bigquery: "CAST(age > 18 OR NOT adult AS STRING) = 'false'",
-			spark: "CAST(age > 18 OR NOT adult AS STRING) = 'false'", opensearch: "CAST(age > 18 OR NOT adult = true AS STRING) = 'false'",
+			spark: "CAST(age > 18 OR NOT adult AS STRING) = 'false'", opensearch: "CAST(age > 18 OR adult = false AS STRING) = 'false'",
 		},
 		// A literal cannot be NULL, so it keeps the shorter form.
 		`string(false) == "false"`: {
@@ -145,12 +149,11 @@ func TestStringAndBytesLength(t *testing.T) {
 	runByDialect(t, map[string]wantByDialect{
 		`name.size() == 3`: {
 			postgres: "LENGTH(name) = 3", mysql: "CHAR_LENGTH(name) = 3", sqlite: "LENGTH(name) = 3", duckdb: "LENGTH(name) = 3",
-			bigquery: "LENGTH(name) = 3", spark: "LENGTH(name) = 3", opensearch: "LENGTH(name) = 3",
+			bigquery: "LENGTH(name) = 3", spark: "LENGTH(name) = 3",
 		},
 		`size(name + "x") == 3`: {
 			postgres: "LENGTH((name || 'x')) = 3", mysql: "CHAR_LENGTH((CONCAT(name, 'x'))) = 3", sqlite: "LENGTH((name || 'x')) = 3",
 			duckdb: "LENGTH((name || 'x')) = 3", bigquery: "LENGTH((name || 'x')) = 3", spark: "LENGTH((concat(name, 'x'))) = 3",
-			opensearch: "LENGTH((CONCAT(name, 'x'))) = 3",
 		},
 		`size(data) == 3`: {
 			postgres: "LENGTH(data) = 3", mysql: "LENGTH(data) = 3", sqlite: "LENGTH(data) = 3", duckdb: "octet_length(data) = 3",
@@ -163,6 +166,13 @@ func TestStringAndBytesLength(t *testing.T) {
 	})
 
 	env := peopleEnv(t)
+	// OpenSearch's LENGTH counts bytes and it has no CHAR_LENGTH, so size()
+	// of a string, and lastIndexOf, which needs it, are unsupported there.
+	for _, expr := range []string{`name.size() == 3`, `size(name + "x") == 3`, `name.lastIndexOf("a") == 1`} {
+		_, err := convertIn(t, env, opensearch.New(), expr)
+		require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature, expr)
+	}
+
 	got, err := convertIn(t, env, mysql.New(), `size(b"ab") == 2`)
 	require.NoError(t, err)
 	assert.Equal(t, "LENGTH(X'6162') = 2", got)

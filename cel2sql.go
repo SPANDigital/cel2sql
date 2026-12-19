@@ -810,6 +810,18 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		(isTimestampRelatedType(rhsType) && isDurationRelatedType(lhsType)) {
 		return con.callTimestampOperation(fun, lhs, rhs)
 	}
+	searchQuery := con.searchQuery()
+	if searchQuery {
+		// A search-query dialect has no + or - between a date and an
+		// interval; they are written as a timestamp and a duration are.
+		if (fun == operators.Add || fun == operators.Subtract) &&
+			((isSQLDateTimeType(lhsType) && isSQLIntervalType(rhsType)) ||
+				(isSQLDateTimeType(rhsType) && isSQLIntervalType(lhsType))) {
+			return con.callTimestampOperation(fun, lhs, rhs)
+		}
+		lhsParen = lhsParen || con.searchOperandNeedsParens(fun, lhs)
+		rhsParen = rhsParen || con.searchOperandNeedsParens(fun, rhs)
+	}
 	if !rhsParen && isLeftRecursive(fun) {
 		rhsParen = isSamePrecedence(fun, rhs)
 	}
@@ -904,6 +916,14 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		}
 	}
 
+	// On a search-query dialect IS TRUE and IS FALSE run on the legacy engine
+	// only: x IS TRUE is x = true, and x IS NOT TRUE is NOT x = true, the
+	// must_not query, which like IS NOT TRUE selects a NULL x.
+	searchBool := searchQuery && isBoolLiteral(rhs) && (fun == operators.Equals || fun == operators.NotEquals)
+	if searchBool && fun == operators.NotEquals {
+		con.str.WriteString("NOT ")
+	}
+
 	if lhsNumber {
 		if err := con.writeJSONNumber(fun, lhs); err != nil {
 			return err
@@ -912,7 +932,9 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		return err
 	}
 	var operator string
-	if fun == operators.Add && (lhsType.GetPrimitive() == exprpb.Type_STRING && rhsType.GetPrimitive() == exprpb.Type_STRING) {
+	if searchBool {
+		operator = "="
+	} else if fun == operators.Add && (lhsType.GetPrimitive() == exprpb.Type_STRING && rhsType.GetPrimitive() == exprpb.Type_STRING) {
 		operator = "||"
 	} else if fun == operators.Add && (rhsType.GetPrimitive() == exprpb.Type_BYTES && lhsType.GetPrimitive() == exprpb.Type_BYTES) {
 		operator = "||"
@@ -957,7 +979,9 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 	if fun == operators.In && isFieldAccessExpression(rhs) {
 		con.str.WriteString("ANY(")
 	}
-	if rhsNumber {
+	if searchBool {
+		con.str.WriteString(strconv.FormatBool(rhs.GetConstExpr().GetBoolValue()))
+	} else if rhsNumber {
 		if err := con.writeJSONNumber(fun, rhs); err != nil {
 			return err
 		}
@@ -1040,6 +1064,9 @@ func (con *converter) callStartsWith(target *exprpb.Expr, args []*exprpb.Expr) e
 	if target == nil || len(args) == 0 {
 		return fmt.Errorf("%w: startsWith function requires both string and prefix arguments", ErrInvalidArguments)
 	}
+	if aw, ok := con.dialect.(dialect.StringAffixWriter); ok {
+		return aw.WriteStartsWith(&con.str, con.affixOperand(target), con.affixOperand(args[0]))
+	}
 
 	// Visit the string expression. A JSON access is the left operand of
 	// LIKE, so it is parenthesized as for a comparison
@@ -1074,6 +1101,25 @@ func (con *converter) callStartsWith(target *exprpb.Expr, args []*exprpb.Expr) e
 	}
 
 	return nil
+}
+
+// affixOperand returns the writer of an argument of
+// dialect.StringAffixWriter: a function argument, so it needs no parentheses.
+// A string literal is written as a literal, as the LIKE pattern of the other
+// dialects is, not as a bound parameter.
+func (con *converter) affixOperand(expr *exprpb.Expr) func() error {
+	return func() error {
+		if c := expr.GetConstExpr(); c != nil {
+			if v, ok := c.GetConstantKind().(*exprpb.Constant_StringValue); ok {
+				if strings.Contains(v.StringValue, "\x00") {
+					return fmt.Errorf("%w: string patterns cannot contain null bytes", ErrInvalidArguments)
+				}
+				con.dialect.WriteStringLiteral(&con.str, v.StringValue)
+				return nil
+			}
+		}
+		return con.visit(expr)
+	}
 }
 
 // writeEscapedLikePattern writes the value of expr with the characters that
@@ -1124,6 +1170,9 @@ func (con *converter) callEndsWith(target *exprpb.Expr, args []*exprpb.Expr) err
 
 	if target == nil || len(args) == 0 {
 		return fmt.Errorf("%w: endsWith function requires both string and suffix arguments", ErrInvalidArguments)
+	}
+	if aw, ok := con.dialect.(dialect.StringAffixWriter); ok {
+		return aw.WriteEndsWith(&con.str, con.affixOperand(target), con.affixOperand(args[0]))
 	}
 
 	// Visit the string expression. A JSON access is the left operand of
@@ -1507,7 +1556,13 @@ func (con *converter) callIndexOf(target *exprpb.Expr, args []*exprpb.Expr) erro
 	}
 	if offsetExpr != nil {
 		con.str.WriteString(" + ")
-		if err := con.visit(offsetExpr); err != nil {
+		// Where a CASE has one result type, the offset has the type of the
+		// position it is added to (dialect.UniformCaseTypesDialect).
+		if ut, ok := con.dialect.(dialect.UniformCaseTypesDialect); ok && ut.UniformCaseTypes() {
+			if err := con.writeSubstringBound(offsetExpr, false); err != nil {
+				return err
+			}
+		} else if err := con.visit(offsetExpr); err != nil {
 			return err
 		}
 	}
@@ -2067,6 +2122,12 @@ func (con *converter) callFormat(target *exprpb.Expr, args []*exprpb.Expr) error
 		return fmt.Errorf("%w: format() argument count mismatch - format string has %d placeholders but got %d arguments", ErrInvalidArguments, len(specifiers), len(argElements))
 	}
 
+	// A search-query dialect (OpenSearch) has no FORMAT, nor any function
+	// that applies %d or %f.
+	if con.searchQuery() {
+		return fmt.Errorf("%w: format() has no form on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
+	}
+
 	// Convert CEL format specifiers to PostgreSQL format specifiers
 	pgFormatString := convertFormatString(formatString, specifiers)
 
@@ -2402,11 +2463,22 @@ func (con *converter) visitCallUnary(expr *exprpb.Expr) error {
 	} else {
 		return newConversionErrorf(errMsgInvalidOperator, "unary operator: %s", fun)
 	}
+	nested := isComplexOperator(args[0])
+	if con.searchQuery() {
+		switch {
+		case fun == operators.LogicalNot:
+			// NOT is a must_not query; the negation is pushed down instead.
+			return con.visitSearchNegation(args[0])
+		case fun == operators.Negate && args[0].GetConstExpr() == nil:
+			// Unary minus of anything but a number literal does not parse.
+			operator = "0 - "
+			nested = nested || isNonLiteralNegation(args[0])
+		}
+	}
 	con.str.WriteString(operator)
 	if fun == operators.Negate && con.isJSONNumberOperand(fun, args[0], nil) {
 		return con.writeJSONNumber(fun, args[0])
 	}
-	nested := isComplexOperator(args[0])
 	return con.visitOperand(fun, args[0], nested)
 }
 
@@ -2424,6 +2496,10 @@ func (con *converter) visitComprehension(expr *exprpb.Expr) error {
 	// Check for context cancellation before processing comprehensions (potentially expensive)
 	if err := con.checkContext(); err != nil {
 		return err
+	}
+
+	if con.searchQuery() {
+		return con.visitSearchComprehension(expr)
 	}
 
 	info, err := con.identifyComprehension(expr)

@@ -105,7 +105,7 @@ func TestLikePatternBackslashCannotCloseLiteral(t *testing.T) {
 		"sqlite":     `name LIKE 'x\\'' OR 1=1 -- %' ESCAPE '\'`,
 		"duckdb":     `name LIKE 'x\\'' OR 1=1 -- %' ESCAPE '\'`,
 		"mysql":      `name LIKE 'x\\\\'' OR 1=1 -- %' ESCAPE '\\'`,
-		"opensearch": `name LIKE 'x\\\\'' OR 1=1 -- %'`,
+		"opensearch": `LOCATE('x\\'' OR 1=1 -- ', name) = 1`,
 		"bigquery":   `name LIKE 'x\\\\\' OR 1=1 -- %'`,
 		"spark":      `name LIKE 'x\\\\\' OR 1=1 -- %' ESCAPE '\\'`,
 	}
@@ -126,7 +126,7 @@ func TestLikeWildcardEscapingPerDialect(t *testing.T) {
 		"sqlite":     `name LIKE '%50\%\_' ESCAPE '\'`,
 		"duckdb":     `name LIKE '%50\%\_' ESCAPE '\'`,
 		"mysql":      `name LIKE '%50\\%\\_' ESCAPE '\\'`,
-		"opensearch": `name LIKE '%50\\%\\_'`,
+		"opensearch": `LOCATE(REVERSE('50%_'), REVERSE(name)) = 1`,
 		"bigquery":   `name LIKE '%50\\%\\_'`,
 		"spark":      `name LIKE '%50\\%\\_' ESCAPE '\\'`,
 	}

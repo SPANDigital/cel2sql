@@ -176,25 +176,25 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 | Feature | PostgreSQL | MySQL | SQLite | DuckDB | BigQuery | Spark | OpenSearch |
 |---------|-----------|-------|--------|--------|----------|-------|------------|
 | String concat | `\|\|` | `CONCAT()` | `\|\|` | `\|\|` | `\|\|` | `concat()` | `CONCAT()` |
-| Regex | `~ / ~*` | `REGEXP`; `(?i)` is `REGEXP_LIKE(x, p, 'i')` | unsupported | `regexp_matches()` | `REGEXP_CONTAINS()`, `(?i)` kept in the pattern | `RLIKE` | `(x REGEXP) = 1` |
-| Regex, pattern from a column | `x ~ col` | `x REGEXP col` | unsupported | `regexp_matches(x, col)` | `REGEXP_CONTAINS(x, col)` | `x RLIKE col` | `(x REGEXP col) = 1` |
+| Regex | `~ / ~*` | `REGEXP`; `(?i)` is `REGEXP_LIKE(x, p, 'i')` | unsupported | `regexp_matches()` | `REGEXP_CONTAINS()`, `(?i)` kept in the pattern | `RLIKE` | `(x REGEXP '[\\s\\S]*(?:p)[\\s\\S]*') = 1` (`REGEXP` matches the whole string) |
+| Regex, pattern from a column | `x ~ col` | `x REGEXP col` | unsupported | `regexp_matches(x, col)` | `REGEXP_CONTAINS(x, col)` | `x RLIKE col` | `(x REGEXP CONCAT('[\\s\\S]*(?:', col, ')[\\s\\S]*')) = 1` |
 | JSON access | `->>'f'` | `->>'$.f'`, nested `->>'$.a.f'` | `json_extract()` | `->>'f'`, nested `(x->'a'->>'f')`; parenthesized as an operand&nbsp;[^dj] | `JSON_VALUE()` | `get_json_object()` | dot path `a.b.f` |
 | List concatenation | `\|\|` | `JSON_MERGE_PRESERVE()` | unsupported (no function joins two JSON arrays) | `\|\|` | `\|\|` | `\|\|` | n/a (no list values) |
 | `split()` | `STRING_TO_ARRAY()` | unsupported | unsupported | `STRING_SPLIT()` | `SPLIT()` | `split()` | unsupported |
 | `indexOf()` | `POSITION(x IN s)` | `POSITION(x IN s)` | `INSTR(s, x)` | `POSITION(x IN s)` | `STRPOS(s, x)` | `POSITION(x IN s)` | `POSITION(x IN s)` |
-| `indexOf(x, offset)` | `CASE WHEN POSITION(x IN SUBSTRING(s, offset + 1)) > 0 THEN … + offset - 1 ELSE -1 END`; a literal offset is folded into the position (`SUBSTRING(s, 4)`), one that is not a literal is `CAST(… AS INTEGER)`; an offset at or past the end is -1; a negative literal offset is an error | same, without the cast | same, with `INSTR`, without the cast | same, without the cast | same, with `STRPOS`, without the cast | same, without the cast | same, without the cast |
+| `indexOf(x, offset)` | `CASE WHEN POSITION(x IN SUBSTRING(s, offset + 1)) > 0 THEN … + offset - 1 ELSE -1 END`; a literal offset is folded into the position (`SUBSTRING(s, 4)`), one that is not a literal is `CAST(… AS INTEGER)`; an offset at or past the end is -1; a negative literal offset is an error | same, without the cast | same, with `INSTR`, without the cast | same, without the cast | same, with `STRPOS`, without the cast | same, without the cast | same, with `CAST(… AS INT)`, in the sum as well |
 | `reverse()`, `lastIndexOf()` | `REVERSE()` | `REVERSE()` | unsupported | `REVERSE()` | `REVERSE()` | `REVERSE()` | `REVERSE()` |
-| `lastIndexOf(x, offset)` | `CASE WHEN LENGTH(s) > offset AND …` over the prefix `SUBSTRING(s, 1, offset + LENGTH(x))`; a negative literal offset is an error | same, with `CHAR_LENGTH` | unsupported | same | same, with `STRPOS` | same | same |
-| `substring()`, `charAt()` bound that is not a literal | `CAST(x AS INTEGER)` (`SUBSTRING` takes `integer`, not `bigint`) | `x` | `x` | `x` | `x` | `x` | `x` |
+| `lastIndexOf(x, offset)` | `CASE WHEN LENGTH(s) > offset AND …` over the prefix `SUBSTRING(s, 1, offset + LENGTH(x))`; a negative literal offset is an error | same, with `CHAR_LENGTH` | unsupported | same | same, with `STRPOS` | same | unsupported (`LENGTH` counts bytes) |
+| `substring()`, `charAt()` bound that is not a literal | `CAST(x AS INTEGER)` (`SUBSTRING` takes `integer`, not `bigint`) | `x` | `x` | `x` | `x` | `x` | `CAST(x AS INT)` |
 | JSON number compared or in arithmetic | `(x->>'k')::numeric` | `(x->>'$.k') + 0` | `(json_extract(x, '$.k')) + 0` | `(x->>'k')::DOUBLE` | `CAST(JSON_VALUE(x, '$.k') AS FLOAT64)` | `(get_json_object(x, '$.k')) + 0` | `(x.k)` |
 | List membership | `= ANY(...)` | `JSON_OVERLAPS(JSON_ARRAY(x), ...)` | `IN (SELECT value FROM json_each(...))` | `= ANY(...)` | `IN UNNEST(...)` | `array_contains()` | `IN (...)` |
 | Arrays | `ARRAY[...]` | JSON arrays | JSON arrays | `[...]` | `[...]` | `array(...)` | `IN (...)` lists only |
 | Array index | 1-indexed; a literal is parenthesized, `(ARRAY[...])[1]` | n/a | n/a | 1-indexed | 0-indexed (`OFFSET`) | 0-indexed | n/a |
-| UNNEST | `UNNEST(x)` | `JSON_TABLE(... COLUMNS(value TEXT PATH '$'))`; `JSON PATH` for elements read as JSON, such as objects | `json_each(x)` | `UNNEST(x) AS _t(v)`; a JSON array `UNNEST(CAST(x AS VARCHAR[])) AS _t(v)` | `UNNEST(x)` | `EXPLODE(x)` | nested `EXISTS (SELECT * FROM p.x AS v …)` |
+| UNNEST | `UNNEST(x)` | `JSON_TABLE(... COLUMNS(value TEXT PATH '$'))`; `JSON PATH` for elements read as JSON, such as objects | `json_each(x)` | `UNNEST(x) AS _t(v)`; a JSON array `UNNEST(CAST(x AS VARCHAR[])) AS _t(v)` | `UNNEST(x)` | `EXPLODE(x)` | none: `exists()` only, as a comparison on the field (see the notes below) |
 | Param placeholder&nbsp;[^ph] | `$1, $2` | `?, ?` | `?, ?` | `$1, $2` | `@p1, @p2` | `?, ?` | `?, ?` |
 | Timestamp cast | `TIMESTAMP WITH TIME ZONE` | `DATETIME` | `datetime()` | `TIMESTAMPTZ` | `TIMESTAMP` | `TIMESTAMP` | `TIMESTAMP` |
 | Contains | `POSITION()` | `LOCATE()` | `INSTR()` | `CONTAINS()` | `STRPOS()` | `LOCATE()` | `LOCATE()` |
-| String `size()` | `LENGTH()` | `CHAR_LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` |
+| String `size()` | `LENGTH()` | `CHAR_LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | unsupported (`LENGTH` counts bytes) |
 | Bytes `size()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `octet_length()` | `LENGTH()` | `LENGTH()` | `LENGTH()` |
 | Bytes literal in `size()`&nbsp;[^bl] | `'\x…'::bytea` | `X'…'` | `X'…'` | `'\xHH\xHH…'::BLOB` | `b"\ooo…"` | `X'…'` | unsupported |
 | `string(bool)` | `CAST` | `CASE WHEN x THEN 'true' WHEN NOT x THEN 'false' END` | same `CASE` | `CAST` | `CAST` | `CAST` | `CAST` |
@@ -222,33 +222,59 @@ dialect — see [Placeholder Style](#placeholder-style).
 #### OpenSearch SQL notes
 
 OpenSearch is a search engine, so its SQL plugin has no array values, no JSON
-functions and no array-building subqueries. The dialect maps what the engine
-can express and returns `ErrUnsupportedDialectFeature` for the rest:
+functions and no array-building subqueries, and it translates the `WHERE`
+condition to a search query. The dialect writes the forms that the
+[conformance suite](https://github.com/SPANDigital/cel2sql-conformance) settled
+on OpenSearch 3.5.0 (its SPEC.md, "OpenSearch"): each runs on the plugin's
+current engine, not its legacy one, and selects the documents CEL selects.
+Anything else returns `ErrUnsupportedDialectFeature`:
 
 - `object` fields are plain dot paths: `p.dims.width > 5` → `p.dims.width > 5`;
-  `has(p.dims.height)` → `p.dims.height IS NOT NULL`.
-- `nested` fields are iterated with `exists`, which becomes the plugin's
-  PartiQL form: `p.variants.exists(v, v.sku == "A")` →
-  `EXISTS (SELECT * FROM p.variants AS v WHERE v.sku = 'A')`. The outer index
-  must be aliased to the CEL variable name (`SELECT … FROM products AS p WHERE …`).
-  The plugin's nested-query handler only accepts `=`, `<>`, `<`, `>`, `LIKE`,
-  `IS NULL`, `AND` and `OR` inside that subquery, so `!`, `!=`, `in` and
-  `matches()` on the nested variable fail at query time; `all()` is rejected at
-  conversion time because it always needs `NOT` in the subquery.
+  `has(p.dims.height)` → `p.dims.height IS NOT NULL`. `has()` on a field of a
+  JSON or map value is rejected: OpenSearch does not index a JSON null, so a
+  null value cannot be told from a missing key.
+- `NOT c` is a `must_not` query, which also selects a document whose field is
+  missing, so negation is pushed down to the leaves: `!(a && b)` →
+  `NOT a OR NOT b` (each pushed further), `!(x == 1)` → `x != 1`, `!(x < 1)` →
+  `x >= 1`, `!(x in ["a", "b"])` → `x != 'a' AND x != 'b'`, `!has(f)` →
+  `f IS NULL`, `!s.startsWith("a")` → `LOCATE('a', s) != 1`. Any other operand
+  of `!` is rejected.
+- Booleans: `b` → `b = true`, `!b` → `b = false`, `b == true` → `b = true`,
+  `b != true` → `NOT b = true` (which, like `IS NOT TRUE`, selects a missing
+  `b`). `IS TRUE` and `IS FALSE` run on the legacy engine only.
+- Of the comprehensions only `exists()` is translated, in three shapes:
+  - over a multi-valued field, one comparison of the element with a constant
+    (`==`, `<`, `<=`, `>`, `>=`) is that comparison on the field, written on the
+    left: `p.tags.exists(t, t == "sale")` → `p.tags = 'sale'`;
+    `!p.tags.exists(t, t == "sale")` → `NOT p.tags = 'sale'`;
+  - over a literal list, the OR of the predicate for each element:
+    `["a", "b"].exists(n, p.name == n)` → `(p.name = 'a' OR p.name = 'b')`;
+  - over a `nested` field or a JSON list of objects, one comparison of a field
+    of the element with a constant:
+    `p.variants.exists(v, v.sku == "A")` → `nested(p.variants.sku, p.variants) = 'A'`.
+
+  `all()`, `exists_one()`, `map()`, `filter()`, a comprehension inside another,
+  and any other predicate (`!=`, two comparisons, a column or string function in
+  the predicate) are rejected, as is `!` of an `exists()` over objects.
+- `startsWith`/`endsWith` are `LOCATE(p, s) = 1` and
+  `LOCATE(REVERSE(q), REVERSE(s)) = 1`: `LIKE` ignores case on OpenSearch.
+- `matches()` becomes `(col REGEXP '[\s\S]*(?:p)[\s\S]*') = 1`: the plugin's
+  `REGEXP` returns an integer and matches the whole string (Java's
+  `Pattern.matches`), so the pattern is wrapped to match any part of it. Java
+  regex is a superset of the safe RE2 subset, and an inline `(?i)` is kept.
+- `size()` of a string and `lastIndexOf()` are rejected: `LENGTH` counts bytes
+  and there is no `CHAR_LENGTH`. A `SUBSTRING` bound that is not a literal is
+  `CAST(x AS INT)`. `format()` is rejected.
+- Unary minus of anything but a number literal is `0 - x`. Timestamp and date
+  arithmetic uses `DATE_ADD` / `DATE_SUB`; day-of-week is 0 for Sunday, as CEL
+  defines it; time-zone arguments to `getHours()` and friends are rejected (no
+  `AT TIME ZONE`).
 - A boolean column used as a predicate is written `col = true`: the plugin
-  silently matches every document for a bare `col` and rejects `NOT col`.
-- `matches()` becomes `(col REGEXP 'p') = 1`, because the plugin's `REGEXP`
-  returns an integer.
-- String functions (`contains`, `size`, `startsWith` on a function result) need
-  a `keyword` field or `fielddata=true`; a plain `text` field raises an error.
-- `exists_one`, `filter`, `map`, `all`, list indexing, `size()` of a list,
-  `split`, `join`, bytes literals and `in` against anything but a literal list
-  are rejected at conversion time.
-- Timestamp arithmetic uses `DATE_ADD` / `DATE_SUB`; day-of-week is 0 for
-  Sunday, as CEL defines it and as on the other dialects; time-zone arguments to `getHours()`
-  and friends are rejected (no `AT TIME ZONE`).
-- Regex patterns pass through unchanged (Java regex is a superset of the safe
-  RE2 subset), including an inline `(?i)`.
+  silently matches every document for a bare `col`.
+- String functions need a `keyword` field or `fielddata=true`; a plain `text`
+  field raises an error.
+- List indexing, `size()` of a list, `split`, `join`, bytes literals and `in`
+  against anything but a literal list are rejected at conversion time.
 
 ### Per-Dialect Type Providers
 
