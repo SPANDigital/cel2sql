@@ -359,7 +359,7 @@ func TestRegexPatternFromColumnUsesTheDialectsMatch(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`name.matches(pattern)`: {
 			postgres.New():   {sql: "name ~ pattern", params: "name ~ pattern"},
-			opensearch.New(): {sql: "(name REGEXP pattern) = 1"},
+			opensearch.New(): {sql: `(name REGEXP CONCAT('[\\s\\S]*(?:', pattern, ')[\\s\\S]*')) = 1`},
 		},
 		`name.matches("^" + pattern)`: {
 			postgres.New(): {sql: "name ~ ('^' || pattern)"},

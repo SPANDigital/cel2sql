@@ -4,8 +4,16 @@
 // (POST _plugins/_sql). Its grammar is MySQL-flavoured, but it is a search
 // engine, not a relational database: there are no array values, no JSON
 // functions, no array-building subqueries and no user-managed indexes.
-// Object fields are addressed by dot path (a.b.c) and nested fields are
-// queried PartiQL-style, with EXISTS (SELECT * FROM parent.nested AS n WHERE …).
+// Object fields are addressed by dot path (a.b.c).
+//
+// The plugin translates a WHERE condition to a search query, and the forms it
+// is given decide whether its current engine can run it and which documents
+// it selects. The dialect implements dialect.SearchQueryDialect, so the
+// converter writes the forms the conformance suite settled on OpenSearch
+// 3.5.0 (its SPEC.md, "OpenSearch"): negation pushed down to the leaves,
+// x = true rather than x IS TRUE, exists() written without a subquery (a
+// comparison on a multi-valued field, or on nested(list.field, list) for a
+// list of objects), and LOCATE rather than LIKE, which ignores case.
 package opensearch
 
 import (
@@ -30,6 +38,18 @@ var _ dialect.Dialect = (*Dialect)(nil)
 
 // OpenSearch writes its own regex match against a pattern expression.
 var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
+
+// The plugin runs a WHERE condition as a search query.
+var _ dialect.SearchQueryDialect = (*Dialect)(nil)
+
+// LIKE ignores case on OpenSearch, so startsWith and endsWith use LOCATE.
+var _ dialect.StringAffixWriter = (*Dialect)(nil)
+
+// SUBSTRING takes INTEGER positions, and a CASE has one result type.
+var (
+	_ dialect.SubstringBoundWriter    = (*Dialect)(nil)
+	_ dialect.UniformCaseTypesDialect = (*Dialect)(nil)
+)
 
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.OpenSearch }
@@ -84,35 +104,52 @@ func (d *Dialect) WriteStringConcat(w *strings.Builder, writeLHS, writeRHS func(
 	return nil
 }
 
-// WriteRegexMatch writes (target REGEXP 'pattern') = 1. The plugin's REGEXP
-// returns an integer, not a boolean, so a bare REGEXP in WHERE fails with
-// "wrong result type instead of boolean"; the comparison makes it a predicate.
-// The pattern keeps any inline (?i) flag, which the Java regex engine honours,
-// so caseInsensitive is ignored.
+// regexAnyPrefix and regexAnySuffix surround a pattern so that REGEXP, which
+// is Java's Pattern.matches and matches the whole string, matches any part of
+// it, as CEL's matches() does. [\s\S] is any character, a line break
+// included, which . is not; the group keeps an alternation inside it, and ^
+// and $ keep their meaning because [\s\S]* can match nothing.
+const (
+	regexAnyPrefix = `[\s\S]*(?:`
+	regexAnySuffix = `)[\s\S]*`
+)
+
+// WriteRegexMatch writes (target REGEXP '[\s\S]*(?:pattern)[\s\S]*') = 1.
+// The plugin's REGEXP returns an integer, not a boolean, so a bare REGEXP in
+// WHERE fails with "wrong result type instead of boolean"; the comparison
+// makes it a predicate. REGEXP matches the whole string, so the pattern is
+// wrapped to match any part of it (see regexAnyPrefix). The pattern keeps any
+// inline (?i) flag, which the Java regex engine honours, so caseInsensitive is
+// ignored.
 func (d *Dialect) WriteRegexMatch(w *strings.Builder, writeTarget func() error, pattern string, _ bool) error {
 	w.WriteString("(")
 	if err := writeTarget(); err != nil {
 		return err
 	}
 	w.WriteString(" REGEXP ")
-	d.WriteStringLiteral(w, pattern)
+	d.WriteStringLiteral(w, regexAnyPrefix+pattern+regexAnySuffix)
 	w.WriteString(") = 1")
 	return nil
 }
 
-// WriteRegexMatchExpr writes (target REGEXP pattern) = 1 for a pattern that
-// is not a literal, as WriteRegexMatch does for a literal. It implements
+// WriteRegexMatchExpr writes (target REGEXP CONCAT('[\s\S]*(?:', pattern,
+// ')[\s\S]*')) = 1 for a pattern that is not a literal, wrapped as
+// WriteRegexMatch wraps a literal one. It implements
 // dialect.RegexMatchExprWriter; ~ is not a regex operator in OpenSearch SQL.
 func (d *Dialect) WriteRegexMatchExpr(w *strings.Builder, writeTarget, writePattern func() error) error {
 	w.WriteString("(")
 	if err := writeTarget(); err != nil {
 		return err
 	}
-	w.WriteString(" REGEXP ")
+	w.WriteString(" REGEXP CONCAT(")
+	d.WriteStringLiteral(w, regexAnyPrefix)
+	w.WriteString(", ")
 	if err := writePattern(); err != nil {
 		return err
 	}
-	w.WriteString(") = 1")
+	w.WriteString(", ")
+	d.WriteStringLiteral(w, regexAnySuffix)
+	w.WriteString(")) = 1")
 	return nil
 }
 
@@ -239,14 +276,12 @@ func (d *Dialect) WriteBoolToString(w *strings.Builder, writeExpr, _ func() erro
 	return nil
 }
 
-// WriteStringLength writes LENGTH(expr) for OpenSearch, which counts characters for a string value.
-func (d *Dialect) WriteStringLength(w *strings.Builder, writeExpr func() error) error {
-	w.WriteString("LENGTH(")
-	if err := writeExpr(); err != nil {
-		return err
-	}
-	w.WriteString(")")
-	return nil
+// WriteStringLength returns an error. The plugin's LENGTH counts bytes, not
+// characters (LENGTH('zoë') is 4), and it has no CHAR_LENGTH or
+// CHARACTER_LENGTH ("unsupported method: CHAR_LENGTH"), so size() of a string,
+// and lastIndexOf, which needs the length, cannot be written.
+func (d *Dialect) WriteStringLength(_ *strings.Builder, _ func() error) error {
+	return fmt.Errorf("%w: string length (LENGTH counts bytes)", dialect.ErrUnsupportedFeature)
 }
 
 // WriteEpochExtract writes CAST(UNIX_TIMESTAMP(expr) AS LONG); the plugin's
@@ -321,26 +356,21 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
-// WriteJSONExistence writes base.field IS NOT NULL. OpenSearch does not
-// distinguish a missing field from one explicitly set to null.
-func (d *Dialect) WriteJSONExistence(w *strings.Builder, _ bool, fieldName string, writeBase func() error) error {
+// WriteJSONExistence returns an error. OpenSearch does not index a JSON null,
+// so a key whose value is null cannot be told from a missing key, where CEL's
+// has() is true of it.
+func (d *Dialect) WriteJSONExistence(_ *strings.Builder, _ bool, fieldName string, _ func() error) error {
 	if err := validateFieldName(fieldName); err != nil {
 		return err
 	}
-	if err := writeBase(); err != nil {
-		return err
-	}
-	w.WriteString(".")
-	w.WriteString(fieldName)
-	w.WriteString(" IS NOT NULL")
-	return nil
+	return fmt.Errorf("%w: has() on a JSON field (a JSON null is not indexed)", dialect.ErrUnsupportedFeature)
 }
 
-// WriteJSONArrayElements writes the nested field itself: the comprehension
-// source for a nested field is `parent.field AS alias`, the PartiQL form the
-// plugin rewrites to a nested query.
-func (d *Dialect) WriteJSONArrayElements(_ *strings.Builder, _ bool, _ bool, writeExpr func() error) error {
-	return writeExpr()
+// WriteJSONArrayElements returns an error: the plugin has no FROM over the
+// elements of a JSON array that its current engine runs. The converter
+// translates exists() without one (dialect.SearchQueryDialect).
+func (d *Dialect) WriteJSONArrayElements(_ *strings.Builder, _ bool, _ bool, _ func() error) error {
+	return fmt.Errorf("%w: iterating a JSON array in a subquery", dialect.ErrUnsupportedFeature)
 }
 
 // WriteJSONArrayLength returns an error: OpenSearch SQL has no array length function.
@@ -348,22 +378,15 @@ func (d *Dialect) WriteJSONArrayLength(_ *strings.Builder, _ func() error) error
 	return fmt.Errorf("%w: array length", dialect.ErrUnsupportedFeature)
 }
 
-// WriteJSONExtractPath writes root.seg1.seg2 IS NOT NULL.
-func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string, writeRoot func() error) error {
+// WriteJSONExtractPath returns an error, as WriteJSONExistence does: has() on
+// a path in a JSON value cannot tell a null from a missing key.
+func (d *Dialect) WriteJSONExtractPath(_ *strings.Builder, pathSegments []string, _ func() error) error {
 	for _, segment := range pathSegments {
 		if err := validateFieldName(segment); err != nil {
 			return err
 		}
 	}
-	if err := writeRoot(); err != nil {
-		return err
-	}
-	for _, segment := range pathSegments {
-		w.WriteString(".")
-		w.WriteString(segment)
-	}
-	w.WriteString(" IS NOT NULL")
-	return nil
+	return fmt.Errorf("%w: has() on a JSON path (a JSON null is not indexed)", dialect.ErrUnsupportedFeature)
 }
 
 // WriteJSONArrayMembership returns an error. A multi-valued OpenSearch field
@@ -470,6 +493,57 @@ func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeT
 
 // --- String Functions ---
 
+// WriteStartsWith writes LOCATE(prefix, s) = 1. LIKE ignores case on
+// OpenSearch, on a keyword field too; LOCATE compares exactly and takes its
+// argument as it is, so %, _ and \ need no escaping beyond the string
+// literal's. The empty string is found at 1, as CEL's startsWith("") is true. It
+// implements dialect.StringAffixWriter.
+func (d *Dialect) WriteStartsWith(w *strings.Builder, writeString, writePrefix func() error) error {
+	w.WriteString("LOCATE(")
+	if err := writePrefix(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	if err := writeString(); err != nil {
+		return err
+	}
+	w.WriteString(") = 1")
+	return nil
+}
+
+// WriteEndsWith writes LOCATE(REVERSE(suffix), REVERSE(s)) = 1, for the
+// reason WriteStartsWith gives. It implements dialect.StringAffixWriter.
+func (d *Dialect) WriteEndsWith(w *strings.Builder, writeString, writeSuffix func() error) error {
+	w.WriteString("LOCATE(REVERSE(")
+	if err := writeSuffix(); err != nil {
+		return err
+	}
+	w.WriteString("), REVERSE(")
+	if err := writeString(); err != nil {
+		return err
+	}
+	w.WriteString(")) = 1")
+	return nil
+}
+
+// WriteSubstringBound writes CAST(expr AS INT). The plugin's SUBSTRING takes
+// INTEGER positions, and a CEL int is a LONG ("substring function expected
+// {[STRING,INTEGER],[STRING,INTEGER,INTEGER]}, but got [STRING,LONG]"). It
+// implements dialect.SubstringBoundWriter.
+func (d *Dialect) WriteSubstringBound(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CAST(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(" AS INT)")
+	return nil
+}
+
+// UniformCaseTypes returns true: every branch of a CASE must have one type
+// ("All result types of CASE clause must be the same, but found [LONG,
+// INTEGER]"). It implements dialect.UniformCaseTypesDialect.
+func (d *Dialect) UniformCaseTypes() bool { return true }
+
 // WriteContains writes LOCATE(needle, haystack) > 0.
 func (d *Dialect) WriteContains(w *strings.Builder, writeHaystack, writeNeedle func() error) error {
 	w.WriteString("LOCATE(")
@@ -501,36 +575,38 @@ func (d *Dialect) WriteJoin(_ *strings.Builder, _, _ func() error) error {
 
 // --- Comprehensions ---
 
-// WriteIterVarRef writes the alias unchanged: `FROM parent.nested AS n` binds
-// n to one nested document.
+// SearchQuerySemantics returns true: the plugin translates a WHERE condition
+// to a search query, so the converter pushes negation down, writes x = true
+// for IS TRUE, and translates exists() without a subquery. It implements
+// dialect.SearchQueryDialect.
+func (d *Dialect) SearchQuerySemantics() bool { return true }
+
+// WriteIterVarRef writes the alias unchanged. The converter does not reach
+// it: it translates exists() without an iteration variable.
 func (d *Dialect) WriteIterVarRef(w *strings.Builder, alias string) error {
 	w.WriteString(alias)
 	return nil
 }
 
-// WriteComprehensionExists writes EXISTS (SELECT * FROM <body>), the form the
-// plugin documents for nested fields and rewrites to a nested query.
-func (d *Dialect) WriteComprehensionExists(w *strings.Builder, writeBody func() error) error {
-	w.WriteString("EXISTS (SELECT * FROM ")
-	if err := writeBody(); err != nil {
-		return err
-	}
-	w.WriteString(")")
-	return nil
+// WriteComprehensionExists returns an error. EXISTS (SELECT * FROM
+// parent.field AS x WHERE ...) runs on the plugin's legacy engine only, which
+// rejects it over a multi-valued field ("Unsupported subquery") and when the
+// qualifier is the index ("Unsupported place to use nested field under
+// parent"). The converter translates the shapes of exists() that have a form
+// on the current engine without calling it (dialect.SearchQueryDialect).
+func (d *Dialect) WriteComprehensionExists(_ *strings.Builder, _ func() error) error {
+	return fmt.Errorf("%w: exists() as a subquery", dialect.ErrUnsupportedFeature)
 }
 
-// WriteComprehensionNotExists returns an error. NOT EXISTS itself is
-// accepted, but the body of an all() comprehension is WHERE NOT (<predicate>)
-// and the plugin's nested-query handler rejects NOT inside the subquery, so
-// the form can never run.
+// WriteComprehensionNotExists returns an error: all() has no form on the
+// plugin's current engine.
 func (d *Dialect) WriteComprehensionNotExists(_ *strings.Builder, _ func() error) error {
-	return fmt.Errorf("%w: all() comprehension (NOT inside a nested subquery)", dialect.ErrUnsupportedFeature)
+	return fmt.Errorf("%w: all() comprehension", dialect.ErrUnsupportedFeature)
 }
 
-// WriteUnnest writes the source expression bare: a nested field is iterated
-// as `parent.field AS alias` with no table function.
-func (d *Dialect) WriteUnnest(_ *strings.Builder, writeSource func() error) error {
-	return writeSource()
+// WriteUnnest returns an error: the plugin has no FROM over a list.
+func (d *Dialect) WriteUnnest(_ *strings.Builder, _ func() error) error {
+	return fmt.Errorf("%w: iterating a list in a subquery", dialect.ErrUnsupportedFeature)
 }
 
 // WriteArraySubqueryOpen is unreachable: SupportsSubqueryExpressions is false,

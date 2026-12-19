@@ -147,6 +147,8 @@
     ids: [14]
 
 - id: parameterized/boolean_true_inline
+  note: |-
+    On OpenSearch IS TRUE runs only on the SQL plugin's legacy engine; from v0.11.0 it is = true (SPEC.md, "OpenSearch").
   cel: active == true
   env: default
   sql:
@@ -156,7 +158,7 @@
     duckdb: active IS TRUE
     bigquery: active IS TRUE
     spark: active IS TRUE
-    opensearch: active IS TRUE
+    opensearch: active = true
   params:
     sql:
       postgresql: active IS TRUE
@@ -165,7 +167,7 @@
       duckdb: active IS TRUE
       bigquery: active IS TRUE
       spark: active IS TRUE
-      opensearch: active IS TRUE
+      opensearch: active = true
     values: []
   rows:
     dataset: people

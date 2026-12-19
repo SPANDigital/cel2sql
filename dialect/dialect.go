@@ -567,3 +567,68 @@ type JSONTypeWriter interface {
 	// WriteNestedJSONArrayMembership does.
 	WriteNestedJSONArrayMembershipTyped(w *strings.Builder, isJSONB bool, writeElem func() error, writeArray func() error) error
 }
+
+// SearchQueryDialect is an optional interface for a dialect whose engine does
+// not evaluate a WHERE condition as SQL but translates it to a search query:
+// the SQL plugin of OpenSearch. Where SearchQuerySemantics returns true, the
+// converter follows the rules that such an engine needs (SPEC.md of the
+// conformance suite, "OpenSearch"):
+//
+//   - NOT c is a must_not query, which also selects a document whose field is
+//     missing or null, so a negation is pushed down to the leaves of c: De
+//     Morgan's laws, the inverse comparison operator, x != a AND x != b for
+//     NOT (x IN (a, b)), IS NULL and IS NOT NULL swapped, and b = false for a
+//     boolean column b. NOT is kept only before exists() over a multi-valued
+//     field. Any other operand of ! fails with ErrUnsupportedFeature.
+//   - A comparison with a boolean literal is written x = true, x = false,
+//     NOT x = true and NOT x = false, never IS TRUE or IS FALSE, which run on
+//     the legacy engine only.
+//   - Of the comprehensions only exists() is translated, without a subquery: a
+//     comparison of the element with a constant over a multi-valued field is
+//     that comparison on the field; over a literal list it is the OR of the
+//     predicate for each element; over a list of objects it is a comparison of
+//     nested(list.field, list). Everything else fails.
+//   - has() on a field of a JSON or map value fails, since a JSON null is not
+//     indexed and cannot be told from a missing key.
+//   - Unary minus of anything but a number literal is 0 - x; a date and an
+//     interval are added and subtracted with WriteTimestampArithmetic; format()
+//     fails.
+//
+// A dialect that does not implement it, or returns false, gets SQL semantics.
+type SearchQueryDialect interface {
+	// SearchQuerySemantics reports whether the engine runs a WHERE condition
+	// as a search query.
+	SearchQuerySemantics() bool
+}
+
+// StringAffixWriter is an optional interface for a dialect on which LIKE does
+// not compare exactly. On OpenSearch LIKE ignores case, on a keyword field too,
+// so startsWith and endsWith are written with LOCATE. A dialect that does not
+// implement it gets s LIKE 'prefix%' and s LIKE '%suffix', with the pattern
+// escaped.
+type StringAffixWriter interface {
+	// WriteStartsWith writes the condition that the string writeString writes
+	// begins with the string writePrefix writes, which the dialect takes as it
+	// is, not as a pattern. For OpenSearch: LOCATE(prefix, s) = 1.
+	WriteStartsWith(w *strings.Builder, writeString, writePrefix func() error) error
+
+	// WriteEndsWith writes the condition that the string writeString writes
+	// ends with the string writeSuffix writes. For OpenSearch:
+	// LOCATE(REVERSE(suffix), REVERSE(s)) = 1.
+	WriteEndsWith(w *strings.Builder, writeString, writeSuffix func() error) error
+}
+
+// UniformCaseTypesDialect is an optional interface for a dialect whose CASE
+// requires every branch to have the same type, and whose SUBSTRING takes a
+// narrower integer type than a CEL int (see SubstringBoundWriter). indexOf with
+// an offset adds the offset back to a position found in SUBSTRING, in one
+// branch of a CASE whose other branch is -1: on OpenSearch the sum of an
+// INTEGER position and a LONG offset is a LONG, and the plugin rejects the
+// CASE ("All result types of CASE clause must be the same"). Where
+// UniformCaseTypes returns true, the converter writes that offset through
+// SubstringBoundWriter as well.
+type UniformCaseTypesDialect interface {
+	// UniformCaseTypes reports whether every branch of a CASE must have the
+	// same type.
+	UniformCaseTypes() bool
+}

@@ -44,10 +44,10 @@ func (con *converter) callTimestampOperation(fun string, lhs *exprpb.Expr, rhs *
 	var timestamp, duration *exprpb.Expr
 	var timestampParen, durationParen bool
 	switch {
-	case isTimestampRelatedType(lhsType):
+	case isTimestampRelatedType(lhsType) || isSQLDateTimeType(lhsType):
 		timestamp, duration = lhs, rhs
 		timestampParen, durationParen = lhsParen, rhsParen
-	case isTimestampRelatedType(rhsType):
+	case isTimestampRelatedType(rhsType) || isSQLDateTimeType(rhsType):
 		timestamp, duration = rhs, lhs
 		timestampParen, durationParen = rhsParen, lhsParen
 	default:

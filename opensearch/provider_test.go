@@ -209,10 +209,12 @@ func TestEndToEndConversion(t *testing.T) {
 		want string
 	}{
 		{`p.dims.width > 10.0 && p.variants.exists(v, v.sku == "A")`,
-			`p.dims.width > 10.0 AND EXISTS (SELECT * FROM p.variants AS v WHERE v.sku = 'A')`},
-		{`p.variants.exists(v, v.qty > 0 && v.attrs.color == "red")`,
-			`EXISTS (SELECT * FROM p.variants AS v WHERE v.qty > 0 AND v.attrs.color = 'red')`},
-		{`!p.active || p.stock == 0`, `NOT p.active = true OR p.stock = 0`},
+			`p.dims.width > 10.0 AND nested(p.variants.sku, p.variants) = 'A'`},
+		{`p.variants.exists(v, "red" == v.attrs.color)`,
+			`nested(p.variants.attrs.color, p.variants) = 'red'`},
+		{`!p.active || p.stock == 0`, `p.active = false OR p.stock = 0`},
+		{`!(p.active && p.stock > 0)`, `p.active = false OR p.stock <= 0`},
+		{`!(p.name in ["a", "b"])`, `p.name != 'a' AND p.name != 'b'`},
 		{`p.name in ["a", "b"] && p.created_at < timestamp("2024-06-01T00:00:00Z")`,
 			`p.name IN ('a', 'b') AND p.created_at < CAST('2024-06-01T00:00:00Z' AS TIMESTAMP)`},
 		{`has(p.dims.height)`, `p.dims.height IS NOT NULL`},
@@ -226,6 +228,14 @@ func TestEndToEndConversion(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+
+	// Two comparisons may match two different elements of a nested field.
+	t.Run("exists with two comparisons is rejected", func(t *testing.T) {
+		ast, issues := env.Compile(`p.variants.exists(v, v.qty > 0 && v.attrs.color == "red")`)
+		require.NoError(t, issues.Err())
+		_, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearchDialect.New()))
+		require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
+	})
 
 	t.Run("all is rejected", func(t *testing.T) {
 		ast, issues := env.Compile(`p.variants.all(v, v.qty > 0)`)

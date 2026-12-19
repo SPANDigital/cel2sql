@@ -1,0 +1,95 @@
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "active": {
+        "type": "boolean"
+      },
+      "adult": {
+        "type": "boolean"
+      },
+      "age": {
+        "type": "long"
+      },
+      "birthday": {
+        "type": "date",
+        "format": "strict_date"
+      },
+      "created_at": {
+        "type": "date"
+      },
+      "data": {
+        "type": "binary"
+      },
+      "doc": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "keyword"
+          },
+          "other": {
+            "type": "keyword"
+          }
+        }
+      },
+      "fixed_time": {
+        "type": "date",
+        "format": "strict_hour_minute_second"
+      },
+      "height": {
+        "type": "double"
+      },
+      "id": {
+        "type": "long"
+      },
+      "name": {
+        "type": "keyword"
+      },
+      "null_var": {
+        "type": "keyword"
+      },
+      "page": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "keyword"
+          }
+        }
+      },
+      "pattern": {
+        "type": "keyword"
+      },
+      "salary": {
+        "type": "double"
+      },
+      "scheduled_at": {
+        "type": "date",
+        "format": "strict_date_hour_minute_second"
+      },
+      "scores": {
+        "type": "long"
+      },
+      "string_int_map": {
+        "type": "object",
+        "properties": {
+          "one": {
+            "type": "long"
+          },
+          "two": {
+            "type": "long"
+          }
+        }
+      },
+      "string_list": {
+        "type": "keyword"
+      },
+      "tags": {
+        "type": "keyword"
+      }
+    }
+  },
+  "settings": {
+    "number_of_replicas": 0,
+    "number_of_shards": 1
+  }
+}
