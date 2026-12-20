@@ -706,3 +706,55 @@
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
+
+- id: strings/starts_with_negated
+  note: |-
+    On OpenSearch a negated function comparison takes the inverse operator: LOCATE('h', page.title) != 1. A function of a missing field is NULL, which no comparison selects, as CEL selects no row without a title; NOT LOCATE('h', page.title) = 1 is a must_not query and selects them (SPEC.md, "OpenSearch", "Negation"). Rows 3 (about) and 17 (test) are selected; row 1 is home.
+  cel: |-
+    !page.title.startsWith("h")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT page->>'title' LIKE 'h%' ESCAPE E'\\'
+    mysql: |-
+      NOT page->>'$.title' LIKE 'h%' ESCAPE '\\'
+    sqlite: |-
+      NOT json_extract(page, '$.title') LIKE 'h%' ESCAPE '\'
+    duckdb: |-
+      NOT (page->>'title') LIKE 'h%' ESCAPE '\'
+    bigquery: |-
+      NOT JSON_VALUE(page, '$.title') LIKE 'h%'
+    spark: |-
+      NOT get_json_object(page, '$.title') LIKE 'h%' ESCAPE '\\'
+    opensearch: |-
+      LOCATE('h', page.title) != 1
+  rows:
+    dataset: people
+    ids: [3, 17]
+
+- id: strings/contains_negated
+  note: |-
+    As strings/starts_with_negated, with contains(): LOCATE('o', page.title) > 0 negated is LOCATE('o', page.title) <= 0 on OpenSearch (SPEC.md, "OpenSearch", "Negation"). Only row 17, test, has a title without an o.
+  cel: |-
+    !page.title.contains("o")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT POSITION('o' IN page->>'title') > 0
+    mysql: |-
+      NOT LOCATE('o', page->>'$.title') > 0
+    sqlite: |-
+      NOT INSTR(json_extract(page, '$.title'), 'o') > 0
+    duckdb: |-
+      NOT CONTAINS(page->>'title', 'o')
+    bigquery: |-
+      NOT STRPOS(JSON_VALUE(page, '$.title'), 'o') > 0
+    spark: |-
+      NOT LOCATE('o', get_json_object(page, '$.title')) > 0
+    opensearch: |-
+      LOCATE('o', page.title) <= 0
+  rows:
+    dataset: people
+    ids: [17]

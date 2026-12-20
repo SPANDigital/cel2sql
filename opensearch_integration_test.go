@@ -240,6 +240,13 @@ func TestOpenSearchIntegration(t *testing.T) {
 		{"nested exists with predicate", `p.variants.exists(v, v.qty > 2)`, "nested(p.variants.qty, p.variants) > 2", []string{"Gadget", "Gizmo"}},
 		{"nested exists, constant on the left", `p.variants.exists(v, 2 < v.qty)`, "nested(p.variants.qty, p.variants) > 2", []string{"Gadget", "Gizmo"}},
 		{"exists over a literal list", `["Gizmo", "Widget"].exists(n, p.name == n)`, "(p.name = 'Gizmo' OR p.name = 'Widget')", []string{"Gizmo", "Widget"}},
+		// A boolean literal that is a condition is 1 = 0 or 1 = 1: the plugin
+		// drops a bare TRUE or FALSE. So is a condition on an empty list.
+		{"true as an operand of OR", `p.stock > 50 || true`, "p.stock > 50 OR 1 = 1", []string{"Doohickey", "Gadget", "Gizmo", "Widget"}},
+		{"negated false", `!false && p.stock > 50`, "1 = 1 AND p.stock > 50", []string{"Doohickey"}},
+		{"in an empty list", `p.name in [] || p.stock > 50`, "1 = 0 OR p.stock > 50", []string{"Doohickey"}},
+		{"not in an empty list", `!(p.name in [])`, "1 = 1", []string{"Doohickey", "Gadget", "Gizmo", "Widget"}},
+		{"all over an empty list", `[].all(n, p.name == n) && p.active`, "1 = 1 AND p.active = true", []string{"Doohickey", "Gadget", "Widget"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -25,13 +25,15 @@ var _ dialect.Dialect = (*Dialect)(nil)
 
 // MySQL writes a nested JSON access as one path, its own regex match against
 // a pattern expression, its own list concatenation, its own join of a LIKE
-// pattern built at run time, and a map or filter as a derived table.
+// pattern built at run time, a map or filter as a derived table, and the
+// membership of a JSON value in a list with MEMBER OF.
 var (
-	_ dialect.JSONPathAccessWriter     = (*Dialect)(nil)
-	_ dialect.RegexMatchExprWriter     = (*Dialect)(nil)
-	_ dialect.ListConcatWriter         = (*Dialect)(nil)
-	_ dialect.LikePatternConcatWriter  = (*Dialect)(nil)
-	_ dialect.ListSubquerySourceWriter = (*Dialect)(nil)
+	_ dialect.JSONPathAccessWriter      = (*Dialect)(nil)
+	_ dialect.RegexMatchExprWriter      = (*Dialect)(nil)
+	_ dialect.ListConcatWriter          = (*Dialect)(nil)
+	_ dialect.LikePatternConcatWriter   = (*Dialect)(nil)
+	_ dialect.ListSubquerySourceWriter  = (*Dialect)(nil)
+	_ dialect.JSONValueMembershipWriter = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -160,6 +162,23 @@ func (d *Dialect) WriteArrayMembership(w *strings.Builder, writeElem func() erro
 		return err
 	}
 	w.WriteString("), ")
+	if err := writeArray(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteJSONValueMembership writes the membership of a JSON value, read as text,
+// in a list: elem MEMBER OF(list). It is NULL for a NULL elem, a key the
+// document lacks, where JSON_OVERLAPS(JSON_ARRAY(elem), list) is false, since
+// JSON_ARRAY(NULL) is [null], and its negation would select the document
+// (conformance SPEC.md, "A JSON value in a list").
+func (d *Dialect) WriteJSONValueMembership(w *strings.Builder, writeElem func() error, writeArray func() error) error {
+	if err := writeElem(); err != nil {
+		return err
+	}
+	w.WriteString(" MEMBER OF(")
 	if err := writeArray(); err != nil {
 		return err
 	}

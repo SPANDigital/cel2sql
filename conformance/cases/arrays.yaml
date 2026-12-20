@@ -70,3 +70,37 @@
   env: default
   error:
     dialects: [postgresql, duckdb, bigquery, spark, opensearch]
+
+- id: arrays/in_empty_list
+  note: |-
+    Membership in an empty literal list is false, and is written as the literal false is: FALSE, and 1 = 0 on OpenSearch, whose SQL plugin selects every row for WHERE false, and for name IN () on its legacy engine (SPEC.md, "Empty lists"). name = ANY(ARRAY[]) fails on PostgreSQL ("cannot determine type of empty array"). No row is selected.
+  cel: name in []
+  env: default
+  sql:
+    postgresql: 'FALSE'
+    mysql: 'FALSE'
+    sqlite: 'FALSE'
+    duckdb: 'FALSE'
+    bigquery: 'FALSE'
+    spark: 'FALSE'
+    opensearch: 1 = 0
+  rows:
+    dataset: people
+    ids: []
+
+- id: arrays/not_in_empty_list
+  note: |-
+    As arrays/in_empty_list, negated: NOT FALSE, as !false is, and on OpenSearch 1 = 1, the negation of 1 = 0 (SPEC.md, "Empty lists"). Every row is selected.
+  cel: '!(name in [])'
+  env: default
+  sql:
+    postgresql: NOT FALSE
+    mysql: NOT FALSE
+    sqlite: NOT FALSE
+    duckdb: NOT FALSE
+    bigquery: NOT FALSE
+    spark: NOT FALSE
+    opensearch: 1 = 1
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
