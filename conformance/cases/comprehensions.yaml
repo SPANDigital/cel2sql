@@ -416,3 +416,63 @@
   rows:
     dataset: people
     ids: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+
+- id: comprehensions/exists_constant_left
+  note: |-
+    exists() over a list of scalars whose predicate has the constant on the left. On OpenSearch the comparison is mirrored so that the field is on the left, string_list = 'good': 'good' = string_list runs as a script, which sees only the smallest value of the field, and selects nothing (SPEC.md, "OpenSearch", "Comprehensions"). Only row 15 holds good.
+  cel: |-
+    string_list.exists(x, "good" == x)
+  env: default
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE 'good' = x)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE 'good' = x.value) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE 'good' = x.value)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE 'good' = x)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE 'good' = x)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE 'good' = x)
+    opensearch: |-
+      string_list = 'good'
+  rows:
+    dataset: people
+    ids: [15]
+
+- id: comprehensions/exists_constant_left_less_than
+  note: |-
+    As comprehensions/exists_constant_left, with an ordering: mirrored, 86 < s is scores > 86 on OpenSearch, and 86 < scores selects nothing (SPEC.md, "OpenSearch", "Comprehensions"). Only row 1, [90, 85], has a score over 86.
+  cel: scores.exists(s, 86 < s)
+  env: default
+  sql:
+    postgresql: EXISTS (SELECT 1 FROM UNNEST(scores) AS s WHERE 86 < s)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(scores, '$[*]' COLUMNS(value TEXT PATH '$')) AS s WHERE 86 < s.value) > 0
+    sqlite: EXISTS (SELECT 1 FROM json_each(scores) AS s WHERE 86 < s.value)
+    duckdb: EXISTS (SELECT 1 FROM UNNEST(scores) AS _t(s) WHERE 86 < s)
+    bigquery: EXISTS (SELECT 1 FROM UNNEST(scores) AS s WHERE 86 < s)
+    spark: EXISTS (SELECT 1 FROM EXPLODE(scores) AS s WHERE 86 < s)
+    opensearch: scores > 86
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: comprehensions/exists_empty_list
+  note: |-
+    exists() over an empty literal list is false whatever the predicate, and is written as the literal false is: FALSE, and 1 = 0 on OpenSearch, where FALSE OR age > 40 fails (SPEC.md, "Empty lists"). A subquery over the empty list fails on PostgreSQL ("cannot determine type of empty array"). Only row 3 is over 40.
+  cel: '[].exists(x, x == name) || age > 40'
+  env: default
+  sql:
+    postgresql: FALSE OR age > 40
+    mysql: FALSE OR age > 40
+    sqlite: FALSE OR age > 40
+    duckdb: FALSE OR age > 40
+    bigquery: FALSE OR age > 40
+    spark: FALSE OR age > 40
+    opensearch: 1 = 0 OR age > 40
+  rows:
+    dataset: people
+    ids: [3]

@@ -34,3 +34,82 @@
     Observed ARRAY_LENGTH(SPLIT('a,b,c', ',')) = 3, expected the COALESCE
     form (not executed); the literal is never NULL, so the same rows:
     text-only.
+
+# Found by the sync to suite v0.12.1 (which includes v0.12.0). Rows were run on
+# PostgreSQL 17 and MySQL 8.4 (testcontainers), SQLite and DuckDB 2.0.1 (Go
+# drivers); BigQuery, Spark and OpenSearch are not executed by this runner.
+
+- id: arrays/in_empty_list
+  dialects: [postgresql, opensearch]
+  reason: >-
+    Real defect. Observed name = ANY(ARRAY[]) on PostgreSQL, which fails on 17
+    ("cannot determine type of empty array"), and name IN () on OpenSearch,
+    which runs on the legacy engine and selects every row (SPEC.md, "Empty
+    lists"); expected FALSE and 1 = 0.
+
+- id: arrays/in_empty_list
+  dialects: [mysql, sqlite, duckdb, bigquery, spark]
+  reason: >-
+    Observed the usual list forms over an empty list
+    (JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY()), name IN (SELECT value FROM
+    json_each(json_array())), name = ANY([]), name IN UNNEST([]),
+    array_contains(array(), name)), expected FALSE. They select no row on
+    MySQL 8.4, SQLite and DuckDB 2.0.1: text-only there; BigQuery and Spark
+    not executed.
+
+- id: arrays/not_in_empty_list
+  dialects: [postgresql, opensearch]
+  reason: >-
+    Real defect. Observed NOT (name = ANY(ARRAY[])) on PostgreSQL, which
+    fails on 17 ("cannot determine type of empty array"), and on OpenSearch
+    conversion failed with unsupported-dialect-feature (negation of
+    membership in a list that is not a literal); expected NOT FALSE and 1 = 1.
+
+- id: arrays/not_in_empty_list
+  dialects: [mysql, sqlite, duckdb, bigquery, spark]
+  reason: >-
+    Observed NOT (...) of the usual list forms, expected NOT FALSE. They
+    select every row on MySQL 8.4, SQLite and DuckDB 2.0.1: text-only there;
+    BigQuery and Spark not executed.
+
+- id: comprehensions/exists_empty_list
+  dialects: [postgresql, mysql, opensearch]
+  reason: >-
+    Real defect. Observed EXISTS (SELECT 1 FROM UNNEST(ARRAY[]) AS x WHERE
+    x = name) OR age > 40 on PostgreSQL, which fails on 17 ("cannot determine
+    type of empty array"); on MySQL a JSON_TABLE subquery, which fails on 8.4
+    ("Illegal mix of collations"); on OpenSearch conversion failed with
+    unsupported-dialect-feature (exists() over an empty list). Expected
+    FALSE OR age > 40, and 1 = 0 OR age > 40 on OpenSearch.
+
+- id: comprehensions/exists_empty_list
+  dialects: [sqlite, duckdb, bigquery, spark]
+  reason: >-
+    Observed an EXISTS subquery over the empty list, expected FALSE OR
+    age > 40. It selects row 3 on SQLite and DuckDB 2.0.1: text-only there;
+    BigQuery and Spark not executed.
+
+- id: basic/literal_false_in_condition
+  dialects: [opensearch]
+  reason: >-
+    Real defect. Observed age > 40 AND FALSE, expected age > 40 AND 1 = 0:
+    the OpenSearch 3.5 SQL plugin drops a boolean literal that is a
+    condition, so FALSE selects row 3 (SPEC.md, "OpenSearch", "Constant
+    conditions").
+
+- id: json/json_in_list
+  dialects: [mysql]
+  reason: >-
+    Observed JSON_OVERLAPS(JSON_ARRAY(page->>'$.title'), JSON_ARRAY('home',
+    'test')), expected page->>'$.title' MEMBER OF(JSON_ARRAY('home',
+    'test')). Selects rows 1 and 17 on MySQL 8.4: text-only, but the same
+    defect as json/json_not_in_list.
+
+- id: json/json_not_in_list
+  dialects: [mysql]
+  reason: >-
+    Real defect. Observed NOT (JSON_OVERLAPS(JSON_ARRAY(page->>'$.title'),
+    JSON_ARRAY('home', 'about'))), expected NOT (page->>'$.title'
+    MEMBER OF(JSON_ARRAY('home', 'about'))). JSON_ARRAY(NULL) is [null], so
+    on MySQL 8.4 it selects every row with no title, not row 17 only (SPEC.md,
+    "A JSON value in a list").

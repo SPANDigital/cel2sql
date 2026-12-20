@@ -335,3 +335,126 @@
   rows:
     dataset: people
     ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+
+- id: operators/not_and_pushed_down
+  note: |-
+    A negated conjunction. On OpenSearch NOT is a must_not query, which selects a document whose field is missing, where CEL fails: NOT (age > 30 AND page.title = 'about') selects rows 11, 15, 16 and 18 to 22, which are over 30 and have no title. So the negation is pushed down to the comparisons, each taking the inverse operator: age <= 30 OR page.title != 'about' (SPEC.md, "OpenSearch", "Negation"). Rows 30 and under are selected, and row 17, whose title is test; row 3 is about.
+  cel: |-
+    !(age > 30 && page.title == "about")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (age > 30 AND page->>'title' = 'about')
+    mysql: |-
+      NOT (age > 30 AND page->>'$.title' = 'about')
+    sqlite: |-
+      NOT (age > 30 AND json_extract(page, '$.title') = 'about')
+    duckdb: |-
+      NOT (age > 30 AND (page->>'title') = 'about')
+    bigquery: |-
+      NOT (age > 30 AND JSON_VALUE(page, '$.title') = 'about')
+    spark: |-
+      NOT (age > 30 AND get_json_object(page, '$.title') = 'about')
+    opensearch: |-
+      age <= 30 OR page.title != 'about'
+  rows:
+    dataset: people
+    ids: [1, 2, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 17, 23, 24, 25, 26]
+
+- id: operators/not_or_pushed_down
+  note: |-
+    A negated disjunction is a conjunction of the negations. On OpenSearch the negation is pushed down: age >= 18 AND page.title != 'home'. NOT (age < 18 OR page.title = 'home') selects every row of 18 and over with no title, where CEL fails (SPEC.md, "OpenSearch", "Negation"). Only rows 3 (about) and 17 (test) have a title other than home.
+  cel: |-
+    !(age < 18 || page.title == "home")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (age < 18 OR page->>'title' = 'home')
+    mysql: |-
+      NOT (age < 18 OR page->>'$.title' = 'home')
+    sqlite: |-
+      NOT (age < 18 OR json_extract(page, '$.title') = 'home')
+    duckdb: |-
+      NOT (age < 18 OR (page->>'title') = 'home')
+    bigquery: |-
+      NOT (age < 18 OR JSON_VALUE(page, '$.title') = 'home')
+    spark: |-
+      NOT (age < 18 OR get_json_object(page, '$.title') = 'home')
+    opensearch: |-
+      age >= 18 AND page.title != 'home'
+  rows:
+    dataset: people
+    ids: [3, 17]
+
+- id: operators/not_and_operand_of_and
+  note: |-
+    A negated conjunction as an operand of AND. On OpenSearch the negation pushed down is a disjunction, which is written in parentheses: (age < 18 OR page.title != 'home') AND name != 'Bob'. Without them AND binds first, and age < 18 OR (page.title != 'home' AND name != 'Bob') selects row 2, Bob, who is 17 (SPEC.md, "OpenSearch", "Negation").
+  cel: |-
+    !(age >= 18 && page.title == "home") && name != "Bob"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (age >= 18 AND page->>'title' = 'home') AND name != 'Bob'
+    mysql: |-
+      NOT (age >= 18 AND page->>'$.title' = 'home') AND name != 'Bob'
+    sqlite: |-
+      NOT (age >= 18 AND json_extract(page, '$.title') = 'home') AND name != 'Bob'
+    duckdb: |-
+      NOT (age >= 18 AND (page->>'title') = 'home') AND name != 'Bob'
+    bigquery: |-
+      NOT (age >= 18 AND JSON_VALUE(page, '$.title') = 'home') AND name != 'Bob'
+    spark: |-
+      NOT (age >= 18 AND get_json_object(page, '$.title') = 'home') AND name != 'Bob'
+    opensearch: |-
+      (age < 18 OR page.title != 'home') AND name != 'Bob'
+  rows:
+    dataset: people
+    ids: [3, 12, 13, 17]
+
+- id: operators/not_of_not
+  note: |-
+    A negation inside a negation. On OpenSearch NOT (a OR NOT b) is NOT a AND b, each pushed down: age <= 40 AND page.title = 'home' (SPEC.md, "OpenSearch", "Negation"). In CEL a row with no title fails unless age > 40 makes the disjunction true, and then the negation is false; only row 1 is selected.
+  cel: |-
+    !(age > 40 || !(page.title == "home"))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (age > 40 OR NOT (page->>'title' = 'home'))
+    mysql: |-
+      NOT (age > 40 OR NOT (page->>'$.title' = 'home'))
+    sqlite: |-
+      NOT (age > 40 OR NOT (json_extract(page, '$.title') = 'home'))
+    duckdb: |-
+      NOT (age > 40 OR NOT (page->>'title' = 'home'))
+    bigquery: |-
+      NOT (age > 40 OR NOT (JSON_VALUE(page, '$.title') = 'home'))
+    spark: |-
+      NOT (age > 40 OR NOT (get_json_object(page, '$.title') = 'home'))
+    opensearch: |-
+      age <= 40 AND page.title = 'home'
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: operators/not_conditional
+  note: |-
+    The negation of a conditional. On OpenSearch NOT is a must_not query, which also selects a document for which its operand is NULL; the negation can be pushed down only through AND, OR, NOT, comparisons, membership, IS NULL, boolean columns and exists() over a list of scalars, and any other operand of ! must fail with unsupported-dialect-feature (SPEC.md, "OpenSearch", "Negation"). Every row over 30 is an adult, and only row 2 is inactive.
+  cel: '!(age > 30 ? adult : active)'
+  env: default
+  sql:
+    postgresql: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
+    mysql: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
+    sqlite: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
+    duckdb: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
+    bigquery: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
+    spark: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
