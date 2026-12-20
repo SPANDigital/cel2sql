@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.10.0] - 2026-12-20
 ### Fixed
 The real defects that conformance suite v0.13.0 found (its SPEC.md, "Missing keys and JSON null"), each confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6, 2.0.0 and 2.0.1, and OpenSearch 3.5.0. A key that a JSON value lacks is an error in CEL, so the row must not be selected; a key whose value is JSON null is `null` in CEL, which compares as a value. In SQL both are NULL. The converter now tracks whether a condition is at the top of the `WHERE` clause (or of a comprehension subquery's `WHERE`), where only `AND` and `OR` stand above it and FALSE and NULL select the same rows, and keeps the plain form there. Elsewhere, under `NOT`, in a ternary's condition or as a value, the SQL is now NULL where CEL fails and FALSE or TRUE where CEL gives false or true:
 - **A list read from a JSON key** (`product.metadata.labels`, `doc.labels`) is NULL where the key is missing. Below the top, membership in it and `exists()` over it are guarded: `NOT (CASE WHEN product.metadata->'labels' IS NOT NULL THEN 'new' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'labels'))) END)`. `!("new" in product.metadata.labels)` and `!product.metadata.labels.exists(...)` selected every row without labels. A JSON value sought in such a list is guarded too (`CASE WHEN page->>'title' IS NOT NULL AND doc->'labels' IS NOT NULL THEN ... END`), and on MySQL is `page->>'$.title' MEMBER OF(doc->'$.labels')`, which is NULL where either is. MySQL's `JSON_OVERLAPS` and Spark's `array_contains` membership are NULL for a NULL list already and are not guarded; their `exists()` is.
