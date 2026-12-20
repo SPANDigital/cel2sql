@@ -90,7 +90,9 @@ func TestMySQLJSONValueMembership(t *testing.T) {
 		cel, sql string
 	}{
 		{`doc.specs.color in ["red", "blue"]`, `doc->>'$.specs.color' MEMBER OF(JSON_ARRAY('red', 'blue'))`},
-		{`!(doc["brand"] in ["Acme"])`, `NOT (doc->>'$.brand' MEMBER OF(JSON_ARRAY('Acme')))`},
+		// Under NOT, a dyn value is tested for JSON null first (SPEC.md,
+		// "Missing keys and JSON null").
+		{`!(doc["brand"] in ["Acme"])`, `NOT (CASE WHEN JSON_TYPE(doc->'$.brand') = 'NULL' THEN FALSE ELSE doc->>'$.brand' MEMBER OF(JSON_ARRAY('Acme')) END)`},
 		{`name in ["a", "b"]`, `JSON_OVERLAPS(JSON_ARRAY(name), JSON_ARRAY('a', 'b'))`},
 	}
 	for _, tc := range tests {

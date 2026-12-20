@@ -30,6 +30,7 @@ var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
 var (
 	_ dialect.NumericCastWriter    = (*Dialect)(nil)
 	_ dialect.StringPositionWriter = (*Dialect)(nil)
+	_ dialect.JSONNullTestWriter   = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -668,5 +669,24 @@ func (d *Dialect) WriteStringPosition(w *strings.Builder, writeHaystack, writeNe
 		return err
 	}
 	w.WriteString(")")
+	return nil
+}
+
+// WriteJSONNullTest writes JSON_TYPE(JSON_QUERY(base, '$.k')) = 'null', one
+// JSON_QUERY for each field of the path. It implements
+// dialect.JSONNullTestWriter. JSON_VALUE gives SQL NULL for a JSON null and for
+// a missing key alike. JSON_TYPE takes JSON, so this assumes a JSON column
+// (conformance SPEC.md, "Missing keys and JSON null"; not executed there).
+func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
+	access := writeBase
+	for _, field := range path {
+		prev, field := access, field
+		access = func() error { return d.WriteJSONFieldAccess(w, prev, field, false) }
+	}
+	w.WriteString("JSON_TYPE(")
+	if err := access(); err != nil {
+		return err
+	}
+	w.WriteString(") = 'null'")
 	return nil
 }

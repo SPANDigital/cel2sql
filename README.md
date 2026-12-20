@@ -266,6 +266,11 @@ Anything else returns `ErrUnsupportedDialectFeature`:
   `all()`, `exists_one()`, `map()`, `filter()`, a comprehension inside another,
   and any other predicate (`!=`, two comparisons, a column or string function in
   the predicate) are rejected, as is `!` of an `exists()` over objects.
+- A missing list cannot be told from an empty one, nor a JSON null from a
+  missing key: `!` of an `exists()` over a list read from a JSON key, and `!=`
+  of a `dyn` JSON value, or its `==` or `in` below the top of the condition, are
+  rejected. `!(page.title in [])`, for a value of a map variable, is
+  `page.title IS NOT NULL`.
 - `startsWith`/`endsWith` are `LOCATE(p, s) = 1` and
   `LOCATE(REVERSE(q), REVERSE(s)) = 1`: `LIKE` ignores case on OpenSearch.
 - `matches()` becomes `(col REGEXP '[\s\S]*(?:p)[\s\S]*') = 1`: the plugin's

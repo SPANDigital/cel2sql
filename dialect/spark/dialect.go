@@ -8,6 +8,11 @@ import (
 	"github.com/spandigital/cel2sql/v4/dialect"
 )
 
+var (
+	_ dialect.JSONNullTestWriter               = (*Dialect)(nil)
+	_ dialect.JSONListMembershipNullPropagator = (*Dialect)(nil)
+)
+
 // Dialect implements dialect.Dialect for Apache Spark SQL.
 type Dialect struct{}
 
@@ -313,13 +318,16 @@ func (d *Dialect) WriteJSONArrayElements(w *strings.Builder, _, _ bool, writeExp
 	return nil
 }
 
-// WriteJSONArrayLength writes COALESCE(size(from_json(expr, 'ARRAY<STRING>')), 0) for Spark.
+// WriteJSONArrayLength writes size(from_json(expr, 'ARRAY<STRING>')) for Spark.
+// It takes no COALESCE, which would make a missing list 0 (conformance SPEC.md,
+// "Missing keys and JSON null"); size(NULL) is NULL with ANSI mode, the
+// default from Spark 4.0.
 func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() error) error {
-	w.WriteString("COALESCE(size(from_json(")
+	w.WriteString("size(from_json(")
 	if err := writeExpr(); err != nil {
 		return err
 	}
-	w.WriteString(", 'ARRAY<STRING>')), 0)")
+	w.WriteString(", 'ARRAY<STRING>'))")
 	return nil
 }
 
@@ -647,3 +655,27 @@ func (d *Dialect) WriteComprehensionNotExists(w *strings.Builder, writeBody func
 	w.WriteString(")")
 	return nil
 }
+
+// WriteJSONNullTest writes is_variant_null(variant_get(parse_json(base),
+// '$.a.b')) (Spark 4.0 or later), which is true for a JSON null and false for a
+// missing key. It implements dialect.JSONNullTestWriter. get_json_object
+// gives SQL NULL for a JSON null and for a missing key alike (conformance
+// SPEC.md, "Missing keys and JSON null"; not executed there).
+func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
+	w.WriteString("is_variant_null(variant_get(parse_json(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString("), '$")
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
+	w.WriteString("'))")
+	return nil
+}
+
+// JSONListMembershipPropagatesNull reports true. It implements
+// dialect.JSONListMembershipNullPropagator: array_contains is NULL when the
+// array or the value is NULL.
+func (d *Dialect) JSONListMembershipPropagatesNull() bool { return true }

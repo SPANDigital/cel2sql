@@ -28,12 +28,15 @@ var _ dialect.Dialect = (*Dialect)(nil)
 // pattern built at run time, a map or filter as a derived table, and the
 // membership of a JSON value in a list with MEMBER OF.
 var (
-	_ dialect.JSONPathAccessWriter      = (*Dialect)(nil)
-	_ dialect.RegexMatchExprWriter      = (*Dialect)(nil)
-	_ dialect.ListConcatWriter          = (*Dialect)(nil)
-	_ dialect.LikePatternConcatWriter   = (*Dialect)(nil)
-	_ dialect.ListSubquerySourceWriter  = (*Dialect)(nil)
-	_ dialect.JSONValueMembershipWriter = (*Dialect)(nil)
+	_ dialect.JSONPathAccessWriter             = (*Dialect)(nil)
+	_ dialect.RegexMatchExprWriter             = (*Dialect)(nil)
+	_ dialect.ListConcatWriter                 = (*Dialect)(nil)
+	_ dialect.LikePatternConcatWriter          = (*Dialect)(nil)
+	_ dialect.ListSubquerySourceWriter         = (*Dialect)(nil)
+	_ dialect.JSONValueMembershipWriter        = (*Dialect)(nil)
+	_ dialect.JSONNullTestWriter               = (*Dialect)(nil)
+	_ dialect.JSONListMembershipNullPropagator = (*Dialect)(nil)
+	_ dialect.AnyOfComparisonWriter            = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -402,13 +405,15 @@ func (d *Dialect) WriteJSONArrayElements(w *strings.Builder, _ bool, asText bool
 	return nil
 }
 
-// WriteJSONArrayLength writes COALESCE(JSON_LENGTH(expr), 0) for MySQL.
+// WriteJSONArrayLength writes JSON_LENGTH(expr) for MySQL. The length of an
+// empty JSON array is 0, so it takes no COALESCE, which would make a missing
+// list 0 (conformance SPEC.md, "Missing keys and JSON null").
 func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() error) error {
-	w.WriteString("COALESCE(JSON_LENGTH(")
+	w.WriteString("JSON_LENGTH(")
 	if err := writeExpr(); err != nil {
 		return err
 	}
-	w.WriteString("), 0)")
+	w.WriteString(")")
 	return nil
 }
 
@@ -743,3 +748,29 @@ func (d *Dialect) WriteListSubquerySource(w *strings.Builder, writeElement, writ
 	w.WriteString(")")
 	return nil
 }
+
+// WriteJSONNullTest writes JSON_TYPE(base->'$.a.b') = 'NULL'. It implements
+// dialect.JSONNullTestWriter. ->> gives the text null for a JSON null, which
+// compares as CEL does except with the string "null"; the JSON type tells a
+// JSON null from every string, and is NULL for a missing key (conformance
+// SPEC.md, "Missing keys and JSON null").
+func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
+	w.WriteString("JSON_TYPE(")
+	if err := d.WriteJSONPathAccess(w, writeBase, path, false); err != nil {
+		return err
+	}
+	w.WriteString(") = 'NULL'")
+	return nil
+}
+
+// JSONListMembershipPropagatesNull reports true. It implements
+// dialect.JSONListMembershipNullPropagator: JSON_OVERLAPS(JSON_ARRAY(x), list)
+// is NULL for a NULL list, and v MEMBER OF(list) for a NULL v or list.
+func (d *Dialect) JSONListMembershipPropagatesNull() bool { return true }
+
+// CompareAnyOfSubquery reports true. It implements
+// dialect.AnyOfComparisonWriter: MySQL 8.0 and 8.4 turn
+// NOT (FALSE NOT IN (SELECT ... FROM JSON_TABLE(col, ...) AS i)) into a
+// semijoin that selects nothing, where ((FALSE NOT IN (...)) = TRUE) does
+// not.
+func (d *Dialect) CompareAnyOfSubquery() bool { return true }

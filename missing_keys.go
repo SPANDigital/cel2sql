@@ -1,0 +1,327 @@
+package cel2sql
+
+import (
+	"fmt"
+
+	"cel.dev/cel-go/common/operators"
+	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
+
+	"github.com/spandigital/cel2sql/v4/dialect"
+)
+
+// This file holds the rules for a key that a JSON value lacks and for a JSON
+// null (conformance SPEC.md, "Missing keys and JSON null").
+//
+// A missing key is an error in CEL, and the SQL must not select the row; a
+// JSON null is a value, null, which CEL compares as any other. In SQL both
+// are most often NULL. At the top of a condition (converter.nextAtTop) FALSE
+// and NULL select the same rows, so a condition keeps its plain form there.
+// Elsewhere, under NOT, as the condition of a CASE, as a value in a select
+// list, a condition must be TRUE, FALSE and NULL exactly where CEL gives true,
+// false and an error.
+
+// errUnsupportedJSONNull is the error of a search-query dialect for a
+// comparison that must tell a JSON null from a missing key.
+func errUnsupportedJSONNull() error {
+	return fmt.Errorf("%w: == or in of a JSON value below the top of a condition, or != of one, on a search-query dialect "+
+		"(a JSON null is not indexed, and cannot be told from a missing key)", ErrUnsupportedDialectFeature)
+}
+
+// isDynJSONValue reports whether expr is a field of a JSON value whose CEL
+// type is dyn: a field of a JSON column (product.metadata.brand), of an
+// element of a JSON list (v.color), or of a JSON variable whose values are
+// dyn (doc.brand, doc["brand"]). Such a value may be JSON null. A value of a
+// map<K, V> variable has the type V, and is not one.
+func (con *converter) isDynJSONValue(expr *exprpb.Expr) bool {
+	if !isDynType(con.getType(expr)) {
+		return false
+	}
+	_, ok := con.jsonTextAccessPath(expr)
+	return ok
+}
+
+// jsonValueSteps splits the JSON value expr (jsonTextAccessPath) into the
+// JSON value it is read from and the fields below that: jsonPathSteps for a
+// field selection, and the variable and its key for doc["k"].
+func (con *converter) jsonValueSteps(expr *exprpb.Expr) (func() error, []string, error) {
+	if con.isJSONFieldAccess(expr) {
+		return con.jsonPathSteps(expr)
+	}
+	path, ok := con.jsonTextAccessPath(expr)
+	if !ok {
+		return nil, nil, fmt.Errorf("%w: expected a JSON value", ErrInvalidJSONPath)
+	}
+	m := expr.GetCallExpr().GetArgs()[0]
+	return func() error { return con.visit(m) }, path, nil
+}
+
+// jsonNullTestOperand returns the operand of the comparison expr that is a
+// dyn JSON value whose JSON null the comparison must tell from a missing key:
+// an operand of == or != (not compared with null), or the element of in. It
+// reports false when the dialect can neither test for JSON null nor is a
+// search-query dialect, which rejects the comparisons it cannot write.
+func (con *converter) jsonNullTestOperand(expr *exprpb.Expr) (*exprpb.Expr, bool) {
+	c := expr.GetCallExpr()
+	args := c.GetArgs()
+	if len(args) != 2 {
+		return nil, false
+	}
+	if _, ok := con.dialect.(dialect.JSONNullTestWriter); !ok && !con.searchQuery() {
+		return nil, false
+	}
+	switch c.GetFunction() {
+	case operators.Equals, operators.NotEquals:
+		for i, operand := range args {
+			if isNullLiteral(args[1-i]) {
+				return nil, false
+			}
+			if con.isDynJSONValue(operand) {
+				return operand, true
+			}
+		}
+	case operators.In:
+		if con.isDynJSONValue(args[0]) {
+			return args[0], true
+		}
+	}
+	return nil, false
+}
+
+// writeJSONNullTested writes CASE WHEN <value is JSON null> THEN <then> ELSE
+// <comparison> END, the comparison written by writeComparison: then is FALSE
+// for == and in, and TRUE for !=. A search-query dialect cannot tell a JSON
+// null, which is not indexed, from a missing key, and fails.
+func (con *converter) writeJSONNullTested(value *exprpb.Expr, then string, writeComparison func() error) error {
+	tw, ok := con.dialect.(dialect.JSONNullTestWriter)
+	if !ok {
+		return errUnsupportedJSONNull()
+	}
+	writeBase, path, err := con.jsonValueSteps(value)
+	if err != nil {
+		return err
+	}
+	con.str.WriteString("CASE WHEN ")
+	if err := tw.WriteJSONNullTest(&con.str, !con.jsonRootIsPlainJSON(value), writeBase, path); err != nil {
+		return err
+	}
+	con.str.WriteString(" THEN ")
+	con.str.WriteString(then)
+	con.str.WriteString(" ELSE ")
+	if err := writeComparison(); err != nil {
+		return err
+	}
+	con.str.WriteString(" END")
+	return nil
+}
+
+// jsonListMembershipPropagatesNull reports whether the dialect's membership in
+// a JSON list is NULL for a NULL list or value
+// (dialect.JSONListMembershipNullPropagator).
+func (con *converter) jsonListMembershipPropagatesNull() bool {
+	p, ok := con.dialect.(dialect.JSONListMembershipNullPropagator)
+	return ok && p.JSONListMembershipPropagatesNull()
+}
+
+// writeJSONListMembership writes the test that elem is in list, a list read
+// from a JSON key (isJSONListAccess). The list is NULL where the key is
+// missing, and membership in it is false over the no rows it gives, as is a
+// NULL elem against an empty list. Below the top of the condition the
+// membership is guarded, CASE WHEN <elem> IS NOT NULL AND <list> IS NOT NULL
+// THEN ... END, the elem tested where it is a JSON value that may be missing,
+// unless the dialect's membership is NULL there already. A JSON value sought
+// is written through dialect.JSONValueMembershipWriter where the dialect has
+// it: on MySQL v MEMBER OF(list), which is NULL for a NULL v.
+func (con *converter) writeJSONListMembership(elem, list *exprpb.Expr, elemParen, top bool) error {
+	writeElem := func() error { return con.visitMaybeNested(elem, elemParen) }
+	writeList := func() error { return con.visitNestedJSONForArray(list) }
+	_, elemIsJSONValue := con.jsonTextAccessPath(elem)
+	writeForm := func() error {
+		if elemIsJSONValue {
+			if mw, ok := con.dialect.(dialect.JSONValueMembershipWriter); ok {
+				return mw.WriteJSONValueMembership(&con.str, writeElem, writeList)
+			}
+		}
+		return con.writeNestedJSONArrayMembership(list, writeElem, writeList)
+	}
+	if top || con.jsonListMembershipPropagatesNull() {
+		return writeForm()
+	}
+	con.str.WriteString("CASE WHEN ")
+	if elemIsJSONValue {
+		if err := con.writeJSONValueIsNotNull(elem); err != nil {
+			return err
+		}
+		con.str.WriteString(" AND ")
+	}
+	if err := con.writeJSONListIsNotNull(list); err != nil {
+		return err
+	}
+	con.str.WriteString(" THEN ")
+	if err := writeForm(); err != nil {
+		return err
+	}
+	con.str.WriteString(" END")
+	return nil
+}
+
+// writeJSONValueIsNotNull writes <value> IS NOT NULL for a JSON value read as
+// text (jsonTextAccessPath), in parentheses where the dialect needs a JSON
+// access that is an operand in them.
+func (con *converter) writeJSONValueIsNotNull(value *exprpb.Expr) error {
+	if err := con.visitMaybeNested(value, con.jsonAccessOperandNeedsParens(value)); err != nil {
+		return err
+	}
+	con.str.WriteString(" IS NOT NULL")
+	return nil
+}
+
+// writeJSONListIsNotNull writes <list> IS NOT NULL for a list read from a
+// JSON key, the list read as JSON as membership and comprehensions read it,
+// in parentheses where the dialect needs a JSON access that is an operand in
+// them.
+func (con *converter) writeJSONListIsNotNull(list *exprpb.Expr) error {
+	parens := false
+	if p, ok := con.dialect.(dialect.JSONAccessOperandParenthesizer); ok {
+		if _, path, err := con.jsonArrayPathSteps(list); err == nil && len(path) > 0 {
+			parens = p.ParenthesizeJSONAccessOperand(path, false)
+		}
+	}
+	if parens {
+		con.str.WriteString("(")
+	}
+	if err := con.visitNestedJSONForArray(list); err != nil {
+		return err
+	}
+	if parens {
+		con.str.WriteString(")")
+	}
+	con.str.WriteString(" IS NOT NULL")
+	return nil
+}
+
+// writeJSONListGuarded writes what write writes, guarded where guard is set
+// by CASE WHEN <list> IS NOT NULL THEN ... END, so that it is NULL where list,
+// a list read from a JSON key, is missing.
+func (con *converter) writeJSONListGuarded(list *exprpb.Expr, guard bool, write func() error) error {
+	if !guard {
+		return write()
+	}
+	con.str.WriteString("CASE WHEN ")
+	if err := con.writeJSONListIsNotNull(list); err != nil {
+		return err
+	}
+	con.str.WriteString(" THEN ")
+	if err := write(); err != nil {
+		return err
+	}
+	con.str.WriteString(" END")
+	return nil
+}
+
+// isJSONNumberInList reports whether elem, sought in a list of type listType,
+// is a JSON value that SQL must convert to a number: its own CEL type is a
+// number, or the list's elements are numbers (SPEC.md, "JSON numbers").
+func (con *converter) isJSONNumberInList(elem *exprpb.Expr, listType *exprpb.Type) bool {
+	if _, ok := con.jsonTextAccessPath(elem); !ok {
+		return false
+	}
+	return isNumericType(con.getType(elem)) || isNumericType(listType.GetListType().GetElemType())
+}
+
+// comprehensionForm is how an all() or exists() is written, by
+// comprehensionFormOf.
+type comprehensionForm struct {
+	// guard: the range is a list read from a JSON key, which is NULL where
+	// the key is missing, and the comprehension is guarded,
+	// CASE WHEN <list> IS NOT NULL THEN ... END.
+	guard bool
+	// anyOf: the range is a list of JSON objects and the predicate reads a
+	// field of the element, which is NULL where the element lacks it. exists()
+	// is then TRUE IN (SELECT <predicate> FROM <elements>) and all()
+	// FALSE NOT IN (...), SQL's own any-of, which is NULL where no element
+	// decides and one is NULL, as CEL's fails.
+	anyOf bool
+}
+
+// comprehensionFormOf works out how the comprehension expr, of the type info
+// names, is written at the top of a condition or below it. all() is guarded
+// and written as an any-of wherever it is; exists() only below the top, since
+// at the top EXISTS (... WHERE p), which passes over an element whose p is
+// NULL, selects the same rows. Other comprehensions keep their forms.
+func (con *converter) comprehensionFormOf(expr *exprpb.Expr, info *ComprehensionInfo, top bool) comprehensionForm {
+	if info.Type != ComprehensionAll && (info.Type != ComprehensionExists || top) {
+		return comprehensionForm{}
+	}
+	comprehension := expr.GetComprehensionExpr()
+	iterRange := comprehension.GetIterRange()
+	objectUse := usesFieldsOf(comprehension.GetLoopStep(), info.IterVar)
+	return comprehensionForm{
+		guard: con.isJSONListAccess(iterRange),
+		anyOf: info.Predicate != nil && usesFieldsOf(info.Predicate, info.IterVar) &&
+			con.iterRangeYieldsJSON(iterRange, objectUse),
+	}
+}
+
+// writeComprehensionAnyOf writes <prefix> (SELECT <predicate> FROM <source>),
+// TRUE IN for exists() and FALSE NOT IN for all(). The predicate is a value
+// in a select list, below the top of the condition. Where compare is set and
+// the dialect asks for it (dialect.AnyOfComparisonWriter), the form is
+// written (<form>) = TRUE.
+func (con *converter) writeComprehensionAnyOf(prefix string, iterRange *exprpb.Expr, info *ComprehensionInfo, compare bool) error {
+	if cw, ok := con.dialect.(dialect.AnyOfComparisonWriter); compare && ok && cw.CompareAnyOfSubquery() {
+		con.str.WriteString("(")
+		defer con.str.WriteString(") = TRUE")
+	}
+	con.str.WriteString(prefix)
+	con.str.WriteString(" (SELECT ")
+	if err := con.visitCondition(info.Predicate); err != nil {
+		return err
+	}
+	con.str.WriteString(" FROM ")
+	if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
+		return err
+	}
+	con.str.WriteString(")")
+	return nil
+}
+
+// notOperandIsCase reports whether the operand of ! is written, below the
+// top of the condition, as a CASE or an any-of that NOT must take in
+// parentheses: a membership of a JSON value in an empty list, or an all() or
+// exists() that comprehensionFormOf guards or writes as an any-of.
+func (con *converter) notOperandIsCase(expr *exprpb.Expr) bool {
+	if _, ok := con.foldedJSONValueIn[expr.GetId()]; ok && isBoolLiteral(expr) {
+		return true
+	}
+	if expr.GetComprehensionExpr() == nil {
+		return false
+	}
+	info, err := con.identifyComprehension(expr)
+	if err != nil {
+		return false
+	}
+	form := con.comprehensionFormOf(expr, info, false)
+	return form.guard || form.anyOf
+}
+
+// writeFoldedJSONValueIn writes, below the top of the condition, the literal
+// false that foldEmptyLists put in place of elem in [], elem a JSON value
+// that may be missing: CASE WHEN <elem> IS NOT NULL THEN FALSE END, NULL where
+// CEL fails on elem. A dyn elem may be JSON null, for which null in [] is
+// false, and is tested for it first, as in is.
+func (con *converter) writeFoldedJSONValueIn(elem *exprpb.Expr) error {
+	if _, ok := con.dialect.(dialect.JSONNullTestWriter); ok && con.isDynJSONValue(elem) {
+		return con.writeJSONNullTested(elem, "FALSE", func() error { return con.writeFoldedJSONValueGuard(elem) })
+	}
+	return con.writeFoldedJSONValueGuard(elem)
+}
+
+// writeFoldedJSONValueGuard writes CASE WHEN <elem> IS NOT NULL THEN FALSE END.
+func (con *converter) writeFoldedJSONValueGuard(elem *exprpb.Expr) error {
+	con.str.WriteString("CASE WHEN ")
+	if err := con.writeJSONValueIsNotNull(elem); err != nil {
+		return err
+	}
+	con.str.WriteString(" THEN FALSE END")
+	return nil
+}

@@ -35,6 +35,7 @@ var (
 	_ dialect.JSONAccessRightOperandParenthesizer = (*Dialect)(nil)
 	_ dialect.JSONTypeWriter                      = (*Dialect)(nil)
 	_ dialect.SubstringBoundWriter                = (*Dialect)(nil)
+	_ dialect.JSONNullTestWriter                  = (*Dialect)(nil)
 )
 
 // WriteSubstringBound writes CAST(expr AS INTEGER), implementing
@@ -330,24 +331,26 @@ func (d *Dialect) WriteJSONArrayElements(w *strings.Builder, isJSONB bool, asTex
 	return nil
 }
 
-// WriteJSONArrayLength writes COALESCE(jsonb_array_length(expr), 0) for PostgreSQL.
+// WriteJSONArrayLength writes jsonb_array_length(expr) for PostgreSQL.
 func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() error) error {
 	return d.WriteJSONArrayLengthTyped(w, true, writeExpr)
 }
 
-// WriteJSONArrayLengthTyped writes COALESCE(jsonb_array_length(expr), 0) for
-// a jsonb value and COALESCE(json_array_length(expr), 0) for a json one; each
-// function takes only its own type.
+// WriteJSONArrayLengthTyped writes jsonb_array_length(expr) for a jsonb value
+// and json_array_length(expr) for a json one; each function takes only its own
+// type. The length of an empty JSON array is 0, so it takes no COALESCE, which
+// would make a missing list 0 (conformance SPEC.md, "Missing keys and JSON
+// null").
 func (d *Dialect) WriteJSONArrayLengthTyped(w *strings.Builder, isJSONB bool, writeExpr func() error) error {
 	if isJSONB {
-		w.WriteString("COALESCE(jsonb_array_length(")
+		w.WriteString("jsonb_array_length(")
 	} else {
-		w.WriteString("COALESCE(json_array_length(")
+		w.WriteString("json_array_length(")
 	}
 	if err := writeExpr(); err != nil {
 		return err
 	}
-	w.WriteString("), 0)")
+	w.WriteString(")")
 	return nil
 }
 
@@ -716,4 +719,27 @@ func (d *Dialect) WriteComprehensionNotExists(w *strings.Builder, writeBody func
 // 'x' || page->>'title' is ('x' || page)->>'title'.
 func (d *Dialect) ParenthesizeJSONAccessRightOperand(operator string) bool {
 	return operator == "||" || operator == "~"
+}
+
+// WriteJSONNullTest writes jsonb_typeof(base->'a'->'b') = 'null', with
+// json_typeof for a json value, whose jsonb functions do not exist. It
+// implements dialect.JSONNullTestWriter. ->> gives SQL NULL for a JSON null
+// and for a missing key alike; the JSON type tells them apart, and is NULL
+// for a missing key (conformance SPEC.md, "Missing keys and JSON null").
+func (d *Dialect) WriteJSONNullTest(w *strings.Builder, isJSONB bool, writeBase func() error, path []string) error {
+	if isJSONB {
+		w.WriteString("jsonb_typeof(")
+	} else {
+		w.WriteString("json_typeof(")
+	}
+	if err := writeBase(); err != nil {
+		return err
+	}
+	for _, field := range path {
+		w.WriteString("->'")
+		w.WriteString(escapeJSONFieldName(field))
+		w.WriteString("'")
+	}
+	w.WriteString(") = 'null'")
+	return nil
 }

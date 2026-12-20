@@ -34,6 +34,7 @@ var (
 	_ dialect.JSONAccessOperandParenthesizer = (*Dialect)(nil)
 	_ dialect.RegexMatchExprWriter           = (*Dialect)(nil)
 	_ dialect.JSONArraySourceWriter          = (*Dialect)(nil)
+	_ dialect.JSONNullTestWriter             = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -376,13 +377,15 @@ func (d *Dialect) WriteJSONArrayElements(w *strings.Builder, _ bool, _ bool, wri
 	return nil
 }
 
-// WriteJSONArrayLength writes COALESCE(json_array_length(expr), 0) for DuckDB.
+// WriteJSONArrayLength writes json_array_length(expr) for DuckDB. The length of
+// an empty JSON array is 0, so it takes no COALESCE, which would make a missing
+// list 0 (conformance SPEC.md, "Missing keys and JSON null").
 func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() error) error {
-	w.WriteString("COALESCE(json_array_length(")
+	w.WriteString("json_array_length(")
 	if err := writeExpr(); err != nil {
 		return err
 	}
-	w.WriteString("), 0)")
+	w.WriteString(")")
 	return nil
 }
 
@@ -726,5 +729,19 @@ func (d *Dialect) WriteJSONArraySource(w *strings.Builder, asText bool, writeArr
 		w.WriteString(" AS JSON[]))")
 	}
 	d.WriteUnnestAlias(w, alias)
+	return nil
+}
+
+// WriteJSONNullTest writes json_type(base->'k') = 'NULL', the access read as
+// JSON as WriteJSONPathAccess writes it, so a path of more than one field is
+// in parentheses. It implements dialect.JSONNullTestWriter. ->> gives SQL NULL
+// for a JSON null and for a missing key alike; json_type is 'NULL' for the one
+// and NULL for the other (conformance SPEC.md, "Missing keys and JSON null").
+func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
+	w.WriteString("json_type(")
+	if err := d.WriteJSONPathAccess(w, writeBase, path, false); err != nil {
+		return err
+	}
+	w.WriteString(") = 'NULL'")
 	return nil
 }

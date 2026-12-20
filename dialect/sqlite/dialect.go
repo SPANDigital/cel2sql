@@ -28,6 +28,7 @@ var (
 	_ dialect.ListConcatWriter     = (*Dialect)(nil)
 	_ dialect.StringPositionWriter = (*Dialect)(nil)
 	_ dialect.StringReverseWriter  = (*Dialect)(nil)
+	_ dialect.JSONNullTestWriter   = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -274,13 +275,15 @@ func (d *Dialect) WriteJSONArrayElements(w *strings.Builder, _ bool, _ bool, wri
 	return nil
 }
 
-// WriteJSONArrayLength writes COALESCE(json_array_length(expr), 0) for SQLite.
+// WriteJSONArrayLength writes json_array_length(expr) for SQLite. The length of
+// an empty JSON array is 0, so it takes no COALESCE, which would make a missing
+// list 0 (conformance SPEC.md, "Missing keys and JSON null").
 func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() error) error {
-	w.WriteString("COALESCE(json_array_length(")
+	w.WriteString("json_array_length(")
 	if err := writeExpr(); err != nil {
 		return err
 	}
-	w.WriteString("), 0)")
+	w.WriteString(")")
 	return nil
 }
 
@@ -628,4 +631,29 @@ func (d *Dialect) WriteStringPosition(w *strings.Builder, writeHaystack, writeNe
 // dialect.StringReverseWriter: SQLite has no REVERSE function.
 func (d *Dialect) WriteStringReverse(_ *strings.Builder, _ func() error) error {
 	return fmt.Errorf("%w: string reversal, as SQLite has no REVERSE function", dialect.ErrUnsupportedFeature)
+}
+
+// WriteJSONNullTest writes json_type(base, '$.k') = 'null', the outermost
+// json_extract of the access being json_type: for a path of more than one
+// field, json_type(json_extract(base, '$.a'), '$.b') = 'null'. It implements
+// dialect.JSONNullTestWriter. json_extract gives SQL NULL for a JSON null and
+// for a missing key alike; json_type is 'null' for the one and NULL for the
+// other (conformance SPEC.md, "Missing keys and JSON null").
+func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
+	if len(path) == 0 {
+		return fmt.Errorf("%w: a JSON null test needs a path", dialect.ErrUnsupportedFeature)
+	}
+	inner := writeBase
+	for _, field := range path[:len(path)-1] {
+		prev, field := inner, field
+		inner = func() error { return d.WriteJSONFieldAccess(w, prev, field, false) }
+	}
+	w.WriteString("json_type(")
+	if err := inner(); err != nil {
+		return err
+	}
+	w.WriteString(", '$.")
+	w.WriteString(escapeJSONFieldName(path[len(path)-1]))
+	w.WriteString("') = 'null'")
+	return nil
 }

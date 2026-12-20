@@ -152,7 +152,8 @@ type Dialect interface {
 	WriteJSONArrayElements(w *strings.Builder, isJSONB bool, asText bool, writeExpr func() error) error
 
 	// WriteJSONArrayLength writes a JSON array length expression.
-	// For PostgreSQL: COALESCE(jsonb_array_length(expr), 0).
+	// For PostgreSQL: jsonb_array_length(expr), without COALESCE: the length of
+	// an empty JSON array is 0, and a missing one stays NULL.
 	WriteJSONArrayLength(w *strings.Builder, writeExpr func() error) error
 
 	// WriteJSONExtractPath writes a JSON path extraction function.
@@ -583,6 +584,56 @@ type JSONValueMembershipWriter interface {
 	// writes, as text, is in the list writeArray writes. For MySQL:
 	// elem MEMBER OF(list).
 	WriteJSONValueMembership(w *strings.Builder, writeElem func() error, writeArray func() error) error
+}
+
+// JSONNullTestWriter is an optional interface for a dialect that can tell a
+// JSON null from a missing key. A field of a JSON value whose CEL type is dyn
+// may be JSON null, which CEL compares as null: null == "x" is false and
+// null != "x" true. The text the dialect reads it as is NULL there, as for a
+// missing key, so the converter tests the JSON type first and writes
+// CASE WHEN <test> THEN FALSE ELSE <comparison> END for == and in below the
+// top of a condition, and THEN TRUE for != everywhere (conformance SPEC.md,
+// "Missing keys and JSON null"). A dialect that does not implement it gets the
+// comparison alone.
+type JSONNullTestWriter interface {
+	// WriteJSONNullTest writes the condition that the JSON value at path below
+	// the JSON value writeBase writes is JSON null: TRUE there, and FALSE or
+	// NULL for any other value and for a missing key. The value is read as
+	// JSON, as has() reads it. isJSONB is false for a PostgreSQL json value.
+	// For PostgreSQL: jsonb_typeof(base->'k') = 'null'.
+	WriteJSONNullTest(w *strings.Builder, isJSONB bool, writeBase func() error, path []string) error
+}
+
+// AnyOfComparisonWriter is an optional interface for a dialect whose
+// optimizer may rewrite TRUE IN (SELECT p FROM <elements>) and
+// FALSE NOT IN (...), the forms of exists() and all() over a list of objects
+// (conformance SPEC.md, "Missing keys and JSON null"), into a semijoin that
+// selects other rows. MySQL 8.0 and 8.4 do so for a correlated JSON_TABLE:
+// NOT (FALSE NOT IN (SELECT ... FROM JSON_TABLE(product.items, ...) AS i))
+// selects nothing. Where CompareAnyOfSubquery returns true, the converter
+// writes (<form>) = TRUE in every position but the two the conformance suite
+// asserts, TRUE IN directly under NOT and FALSE NOT IN at the top of the
+// condition, which run as written, and inside the CASE of a guarded list.
+type AnyOfComparisonWriter interface {
+	// CompareAnyOfSubquery reports whether an any-of subquery is compared
+	// with TRUE.
+	CompareAnyOfSubquery() bool
+}
+
+// JSONListMembershipNullPropagator is an optional interface for a dialect
+// whose membership in a JSON list (WriteNestedJSONArrayMembership, and
+// WriteJSONValueMembership for a JSON value) is already NULL where the list or
+// the value sought is NULL. A list read from a JSON key is NULL where the key
+// is missing, and membership in it must then be NULL below the top of a
+// condition, so that its negation selects nothing; where the dialect does not
+// implement this interface, or returns false, the converter guards it with
+// CASE WHEN <list> IS NOT NULL THEN ... END there (conformance SPEC.md,
+// "Missing keys and JSON null").
+type JSONListMembershipNullPropagator interface {
+	// JSONListMembershipPropagatesNull reports whether membership in a NULL
+	// JSON list, and of a NULL JSON value in one, is NULL. True for MySQL's
+	// JSON_OVERLAPS and MEMBER OF, and Spark's array_contains.
+	JSONListMembershipPropagatesNull() bool
 }
 
 // SearchQueryDialect is an optional interface for a dialect whose engine does

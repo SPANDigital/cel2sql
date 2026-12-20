@@ -244,10 +244,15 @@ func TestDuckDBJSONAccessOperandIsParenthesized(t *testing.T) {
 	duck, pg := duckdb.New(), postgres.New()
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		// Bare: nothing can precede the access.
-		`doc.brand == "Acme"`:    {duck: {sql: "doc->>'brand' = 'Acme'", params: "doc->>'brand' = $1"}},
-		`!(doc.brand == "Acme")`: {duck: {sql: "NOT (doc->>'brand' = 'Acme')"}},
+		`doc.brand == "Acme"`: {duck: {sql: "doc->>'brand' = 'Acme'", params: "doc->>'brand' = $1"}},
+		// Below the top of the condition a comparison of a dyn JSON value is
+		// the ELSE of a JSON null test, where something stands to its left
+		// (conformance SPEC.md, "Missing keys and JSON null").
+		`!(doc.brand == "Acme")`: {duck: {
+			sql: "NOT (CASE WHEN json_type(doc->'brand') = 'NULL' THEN FALSE ELSE (doc->>'brand') = 'Acme' END)",
+		}},
 		`doc.brand == "Acme" ? name == "a" : name == "b"`: {duck: {
-			sql: "CASE WHEN doc->>'brand' = 'Acme' THEN name = 'a' ELSE name = 'b' END",
+			sql: "CASE WHEN CASE WHEN json_type(doc->'brand') = 'NULL' THEN FALSE ELSE (doc->>'brand') = 'Acme' END THEN name = 'a' ELSE name = 'b' END",
 		}},
 		// Parenthesized: something stands, or may stand, to its left.
 		`name == "a" && doc.brand == "Acme"`: {
@@ -273,7 +278,7 @@ func TestDuckDBJSONAccessOperandIsParenthesized(t *testing.T) {
 		// A chain of two steps is already parenthesized, and a function
 		// argument begins its own expression.
 		`name == "a" && doc.specs.color == "red"`: {duck: {sql: "name = 'a' AND (doc->'specs'->>'color') = 'red'"}},
-		`name == "a" && size(lists.labels) == 2`:  {duck: {sql: "name = 'a' AND COALESCE(json_array_length(lists->'labels'), 0) = 2"}},
+		`name == "a" && size(lists.labels) == 2`:  {duck: {sql: "name = 'a' AND json_array_length(lists->'labels') = 2"}},
 	})
 }
 
@@ -299,9 +304,9 @@ func TestJSONListMembershipReadsTheListAsJSON(t *testing.T) {
 			spark.New():    {sql: "array_contains(from_json(get_json_object(lists, '$.labels'), 'ARRAY<STRING>'), 'x')"},
 		},
 		`size(lists.labels) == 2`: {
-			postgres.New(): {sql: "COALESCE(jsonb_array_length(lists->'labels'), 0) = 2"},
-			mysql.New():    {sql: "COALESCE(JSON_LENGTH(lists->'$.labels'), 0) = 2"},
-			duckdb.New():   {sql: "COALESCE(json_array_length(lists->'labels'), 0) = 2"},
+			postgres.New(): {sql: "jsonb_array_length(lists->'labels') = 2"},
+			mysql.New():    {sql: "JSON_LENGTH(lists->'$.labels') = 2"},
+			duckdb.New():   {sql: "json_array_length(lists->'labels') = 2"},
 		},
 		`name in lists.labels`: {duckdb.New(): {
 			sql: "EXISTS (SELECT 1 FROM json_each(lists->'labels') WHERE json_extract_string(value, '$') = name)",

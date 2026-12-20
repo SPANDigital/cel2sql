@@ -21,7 +21,8 @@ import (
 )
 
 // The rows the checks below select from, as (id, name, tags, doc, lists,
-// pattern, created_at). tags is written as a JSON array; each engine's loader
+// pattern, created_at). Row 3 lacks every key of doc and lists, on which CEL
+// fails; row 4 holds JSON nulls, which CEL compares as null. tags is written as a JSON array; each engine's loader
 // turns it into its own list type. An empty pattern is NULL.
 var fixesRows = []struct {
 	id         int
@@ -33,6 +34,8 @@ var fixesRows = []struct {
 	{1, "alice", `["a","b"]`, `{"brand":"Acme","specs":{"color":"red"},"n":2,"variants":[{"color":"red"},{"color":"blue","sku":{"code":null}}]}`, `{"labels":["x","y"]}`, "li", "2024-01-01 00:20:00"},
 	{2, "bob", `["x","x!"]`, `{"brand":"Globex","specs":{"color":"blue"},"n":5,"variants":[{"color":"green"}]}`, `{"labels":["xx","x y"]}`, "^x", "2024-01-01 00:40:00"},
 	{3, "555-1234 ext", `[]`, `{}`, `{}`, "", "2023-12-31 23:00:00"},
+	// JSON nulls where row 1 has values, and an empty list where it has one.
+	{4, "dave", `["n"]`, `{"brand":null,"specs":{"color":null},"variants":[{"color":null}]}`, `{"labels":[]}`, "", "2024-01-02 00:00:00"},
 }
 
 // fixesChecks maps a CEL condition to the ids it selects. Each was wrong on at
@@ -47,9 +50,9 @@ var fixesChecks = []struct {
 	{cel: `name in ["alice", "carol"]`, ids: []int64{1}},
 	{cel: `name in ["x\\' OR 1=1 -- ", "bob"]`, ids: []int64{2}},
 	{cel: `"x" in tags`, ids: []int64{2}},
-	{cel: `!(name in ["alice"])`, ids: []int64{2, 3}},
+	{cel: `!(name in ["alice"])`, ids: []int64{2, 3, 4}},
 	// PostgreSQL: ARRAY[1, 2, 3][1] was a syntax error.
-	{cel: `[1, 2, 3][0] == 1`, ids: []int64{1, 2, 3}},
+	{cel: `[1, 2, 3][0] == 1`, ids: []int64{1, 2, 3, 4}},
 	{cel: `[name, "z"][0] == "bob"`, ids: []int64{2}},
 	{cel: `name.split(" ")[0] == "555-1234"`, ids: []int64{3}, skip: map[string]string{
 		"sqlite": "split() is not supported on SQLite",
@@ -62,9 +65,9 @@ var fixesChecks = []struct {
 	{cel: `name.matches("(?i)ALICE")`, ids: []int64{1}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
 	// DuckDB before 2.0: UNNEST(list) AS x bound x to a struct.
 	{cel: `tags.exists(t, t == "b")`, ids: []int64{1}},
-	{cel: `tags.all(t, t != "x")`, ids: []int64{1, 3}},
+	{cel: `tags.all(t, t != "x")`, ids: []int64{1, 3, 4}},
 	{cel: `tags.exists_one(t, t == "x")`, ids: []int64{2}},
-	{cel: `size(tags.filter(t, t != "x")) == 1`, ids: []int64{2}},
+	{cel: `size(tags.filter(t, t != "x")) == 1`, ids: []int64{2, 4}},
 	{cel: `tags.exists(a, tags.exists(b, b == a + "!"))`, ids: []int64{2}},
 	{cel: `"x!_s" in tags.map(t, t + "_s")`, ids: []int64{2}, skip: map[string]string{
 		"duckdb": "DuckDB 2.0 rejects 'v' = ANY(ARRAY(SELECT ...)); a separate defect " +
@@ -82,7 +85,7 @@ var fixesChecks = []struct {
 	{cel: `name != "x" && doc.brand == "Acme"`, ids: []int64{1}},
 	{cel: `doc.brand == "Acme" || doc.brand == "Globex"`, ids: []int64{1, 2}},
 	{cel: `"Acme" == doc.brand`, ids: []int64{1}},
-	{cel: `!(doc.brand == "Acme")`, ids: []int64{2}},
+	{cel: `!(doc.brand == "Acme")`, ids: []int64{2, 4}},
 	{cel: `name == "x" || doc["brand"] == "Globex"`, ids: []int64{2}},
 	{cel: `name != "x" && doc.brand.startsWith("Gl")`, ids: []int64{2}},
 	{cel: `doc.brand == "Acme" ? name == "alice" : name == "bob"`, ids: []int64{1, 2}},
@@ -91,7 +94,7 @@ var fixesChecks = []struct {
 	{cel: `name != "z" && "x y" in lists.labels`, ids: []int64{2}},
 	{cel: `size(lists.labels) == 2`, ids: []int64{1, 2}},
 	// MySQL: || is logical OR, not list concatenation.
-	{cel: `"z" in tags + ["z"]`, ids: []int64{1, 2, 3}, skip: map[string]string{
+	{cel: `"z" in tags + ["z"]`, ids: []int64{1, 2, 3, 4}, skip: map[string]string{
 		"sqlite": "SQLite has no function that joins two JSON arrays (not asserted by the conformance suite)",
 	}},
 	{cel: `"x!" in ["q"] + tags`, ids: []int64{2}, skip: map[string]string{
@@ -123,7 +126,7 @@ var fixesChecks = []struct {
 	{cel: `name.lastIndexOf("b") == 2`, ids: []int64{2}, skip: map[string]string{"sqlite": "SQLite has no REVERSE"}},
 	// MySQL: pattern || '%' was logical OR, a syntax error before ESCAPE.
 	{cel: `name.endsWith(pattern + "ce")`, ids: []int64{1}},
-	{cel: `name.startsWith(name)`, ids: []int64{1, 2, 3}},
+	{cel: `name.startsWith(name)`, ids: []int64{1, 2, 3, 4}},
 	// MySQL: a subquery inside JSON_TABLE's argument did not see the row.
 	{cel: `tags.map(t, t + "!").exists(y, y == "x!!")`, ids: []int64{2}},
 	{cel: `tags.filter(t, t != "a").exists(y, y == "b")`, ids: []int64{1}},
@@ -133,7 +136,7 @@ var fixesChecks = []struct {
 	// NULL for an object, so nothing matched.
 	{cel: `doc.variants.exists(v, v.color == "red")`, ids: []int64{1}},
 	{cel: `doc.variants.exists(v, has(v.sku.code))`, ids: []int64{1}},
-	{cel: `doc.variants.all(v, v.color != "red")`, ids: []int64{2, 3}},
+	{cel: `doc.variants.all(v, v.color != "red")`, ids: []int64{2, 4}},
 	{cel: `size(doc.variants.filter(v, has(v.color))) == 2`, ids: []int64{1}},
 	{cel: `doc.variants.map(v, v.color).exists(c, c == "green")`, ids: []int64{2}},
 	// Conformance suite v0.12.0. PostgreSQL: an empty array could not be
@@ -142,12 +145,33 @@ var fixesChecks = []struct {
 	// the constant that is its value; the suite covers in and exists().
 	{cel: `[].all(t, t == name) && name == "bob"`, ids: []int64{2}},
 	{cel: `[].exists_one(t, t == name) || name == "bob"`, ids: []int64{2}},
-	{cel: `!([].exists(t, t == name)) && name != "bob"`, ids: []int64{1, 3}},
+	{cel: `!([].exists(t, t == name)) && name != "bob"`, ids: []int64{1, 3, 4}},
 	// Conformance suite v0.12.1. MySQL: the negated membership of a JSON
 	// value was NOT JSON_OVERLAPS(JSON_ARRAY(v), ...), which selected a row
 	// that lacks the key (row 3), where CEL fails.
-	{cel: `!(doc.specs.color in ["red"])`, ids: []int64{2}},
-	{cel: `!(doc["brand"] in ["Acme"])`, ids: []int64{2}},
+	{cel: `!(doc.specs.color in ["red"])`, ids: []int64{2, 4}},
+	{cel: `!(doc["brand"] in ["Acme"])`, ids: []int64{2, 4}},
+	// Conformance suite v0.13.0 (SPEC.md, "Missing keys and JSON null"). Row
+	// 3 lacks the keys, and CEL fails there; row 4's JSON nulls are null in
+	// CEL. Below the top of a condition, and for != everywhere, a dyn JSON
+	// value is tested for JSON null, and a list read from a JSON key is
+	// guarded; NOT selected row 3, and the comparisons missed row 4. These
+	// forms are beyond the suite's cases: a path of two keys, an index, a
+	// comparison under NOT through OR, an all() over a list of objects read
+	// from a key.
+	{cel: `doc.brand != "Acme"`, ids: []int64{2, 4}},
+	{cel: `doc.specs.color != "red"`, ids: []int64{2, 4}},
+	{cel: `!(doc.specs.color == "red")`, ids: []int64{2, 4}},
+	{cel: `!(name == "x" || doc.brand == "Acme")`, ids: []int64{2, 4}},
+	{cel: `doc["brand"] != "Acme"`, ids: []int64{2, 4}},
+	{cel: `!(doc.brand in [])`, ids: []int64{1, 2, 4}},
+	{cel: `!doc.variants.exists(v, v.color == "red")`, ids: []int64{2, 4}},
+	{cel: `doc.variants.exists(v, v.color != "red")`, ids: []int64{1, 2, 4}},
+	{cel: `!(doc.brand in lists.labels)`, ids: []int64{1, 2, 4}},
+	{cel: `!("x" in lists.labels)`, ids: []int64{2, 4}},
+	{cel: `!lists.labels.exists(l, l == "x")`, ids: []int64{2, 4}},
+	{cel: `lists.labels.all(l, l != "x")`, ids: []int64{2, 4}},
+	{cel: `size(lists.labels) == 0`, ids: []int64{4}},
 }
 
 func runFixesChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {
