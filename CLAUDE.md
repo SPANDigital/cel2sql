@@ -71,7 +71,10 @@ go test -v -run TestFunctionName ./...
 5a. **`search_query.go`** - Rules for a dialect that implements `dialect.SearchQueryDialect` (OpenSearch, whose SQL plugin runs WHERE as a search query; conformance SPEC.md "OpenSearch")
    - `!` is pushed down to the leaves (`NOT` is a must_not query): De Morgan, inverse comparison operators, `x != a AND x != b` for a negated `in`, `IS NULL`/`IS NOT NULL` swapped, `b = false`
    - Boolean literal comparisons are `x = true` / `NOT x = true`, never `IS TRUE`
+   - A boolean literal that is a condition (whole condition, operand of AND/OR/NOT) is `1 = 0` / `1 = 1`: the plugin drops a bare `TRUE`/`FALSE`
    - Only `exists()` is translated, without a subquery: a comparison on a multi-valued field, an OR over a literal list, or `nested(list.field, list) op constant`
+
+5b. **`empty_lists.go`** - Folds `x in []` and `all()`/`exists()`/`exists_one()` over `[]` to the boolean literal that is their value before conversion (conformance SPEC.md "Empty lists"; PostgreSQL cannot type `ARRAY[]`)
 
 6. **`pg/provider.go`** - PostgreSQL type provider for CEL type system
    - Maps PostgreSQL types to CEL types

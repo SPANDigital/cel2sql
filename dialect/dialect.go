@@ -568,6 +568,23 @@ type JSONTypeWriter interface {
 	WriteNestedJSONArrayMembershipTyped(w *strings.Builder, isJSONB bool, writeElem func() error, writeArray func() error) error
 }
 
+// JSONValueMembershipWriter is an optional interface for a dialect whose
+// WriteArrayMembership does not give NULL for a NULL element. A JSON value read
+// from a document that lacks the key is NULL, where CEL fails, so its
+// membership in a list must be NULL too, and so must the negation of that. On
+// MySQL WriteArrayMembership writes JSON_OVERLAPS(JSON_ARRAY(elem), list),
+// which is false for a NULL element, as JSON_ARRAY(NULL) is [null], and its
+// NOT true. Where the dialect implements this interface, the converter calls it
+// in place of WriteArrayMembership when the element is a JSON value read as
+// text (conformance SPEC.md, "A JSON value in a list"). A dialect that does
+// not implement it gets WriteArrayMembership.
+type JSONValueMembershipWriter interface {
+	// WriteJSONValueMembership writes the test that the JSON value writeElem
+	// writes, as text, is in the list writeArray writes. For MySQL:
+	// elem MEMBER OF(list).
+	WriteJSONValueMembership(w *strings.Builder, writeElem func() error, writeArray func() error) error
+}
+
 // SearchQueryDialect is an optional interface for a dialect whose engine does
 // not evaluate a WHERE condition as SQL but translates it to a search query:
 // the SQL plugin of OpenSearch. Where SearchQuerySemantics returns true, the
@@ -590,6 +607,10 @@ type JSONTypeWriter interface {
 //     nested(list.field, list). Everything else fails.
 //   - has() on a field of a JSON or map value fails, since a JSON null is not
 //     indexed and cannot be told from a missing key.
+//   - A boolean literal that is a condition, as the whole condition or an
+//     operand of AND, OR or NOT, is 1 = 0 for false and 1 = 1 for true: the
+//     plugin drops a bare TRUE or FALSE there. So is membership in, or
+//     exists() over, an empty list literal, which is false.
 //   - Unary minus of anything but a number literal is 0 - x; a date and an
 //     interval are added and subtracted with WriteTimestampArithmetic; format()
 //     fails.

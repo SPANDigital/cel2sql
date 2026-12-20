@@ -1,6 +1,14 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+The real defects that conformance suite v0.12.0 and v0.12.1 found, each confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6, 2.0.0 and 2.0.1, and OpenSearch 3.5.0:
+- **Membership in an empty list literal, and `all()`, `exists()` or `exists_one()` over one, is the constant that is its value** (the suite's SPEC.md, "Empty lists"), on every dialect: `name in []` is `FALSE`, `!(name in [])` is `NOT FALSE`, `[].exists(x, x == name) || age > 40` is `FALSE OR age > 40`, `[].all(...)` is `TRUE`. On PostgreSQL the list forms failed ("cannot determine type of empty array": `name = ANY(ARRAY[])`, `UNNEST(ARRAY[])`); on MySQL `exists()` over `JSON_TABLE(JSON_ARRAY(), ...)` failed against a column of another collation ("Illegal mix of collations"); on OpenSearch `name IN ()` ran on the legacy engine and selected every document, and `!(name in [])` and `[].exists(...)` were rejected. On the other dialects the list forms selected the right rows, and only the text changes.
+- **On OpenSearch a boolean literal that is a condition is `1 = 0` or `1 = 1`** (SPEC.md, "OpenSearch", "Constant conditions"): as the whole condition or an operand of `&&`, `||` or `!`, so `age > 40 && false` is `age > 40 AND 1 = 0`, `!false` is `1 = 1`, and an empty-list condition above is `1 = 0` or `1 = 1`. The SQL plugin drops a bare `TRUE` or `FALSE` there: `age > 40 AND FALSE` selected what `age > 40` does, `WHERE false` every document, and `FALSE OR c` ran on the legacy engine, which fails. A literal compared with a value is unchanged (`adult = true`).
+- **On MySQL the membership of a JSON value in a list is `v MEMBER OF(list)`** (SPEC.md, "A JSON value in a list"): `page->>'$.title' MEMBER OF(JSON_ARRAY('home', 'test'))`, for a field of a JSON column at any depth and an index of a variable named to `WithJSONVariables`. It was `JSON_OVERLAPS(JSON_ARRAY(v), list)`, which is false where the document lacks the key, since `JSON_ARRAY(NULL)` is `[null]`, so `!(page.title in ["home", "about"])` selected every row without a title, where CEL fails. A column keeps `JSON_OVERLAPS(JSON_ARRAY(col), list)`. The choice goes through a new optional interface, `dialect.JSONValueMembershipWriter`, which MySQL implements; `dialect.Dialect` does not change.
+
+### Changed
+- **Conformance suite updated to v0.12.1**: 239 cases, adding OpenSearch negation pushdown, `exists()` with the constant on the left and over nested paths two steps deep, empty lists, and boolean literals as conditions on OpenSearch; v0.12.1 changes the MySQL form of a JSON value in a list. The sync added 5 cases (24 case and dialect pairs) to `conformance/gaps.yaml`, all closed by the fixes above; `gaps.yaml` again lists only `split()` on BigQuery.
 
 ## [4.8.0] - 2026-12-20
 ### Changed

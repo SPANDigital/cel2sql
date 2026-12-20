@@ -339,7 +339,7 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 		maxOutputLen: options.maxOutputLen,
 	}
 
-	if err := un.visitCondition(checkedExpr.Expr); err != nil {
+	if err := un.visitCondition(un.foldEmptyLists(checkedExpr.Expr)); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
 		return "", err
 	}
@@ -424,7 +424,7 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 		placeholderStyle: options.placeholderStyle,
 	}
 
-	if err := un.visitCondition(checkedExpr.Expr); err != nil {
+	if err := un.visitCondition(un.foldEmptyLists(checkedExpr.Expr)); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
 		return nil, err
 	}
@@ -909,6 +909,17 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		}
 		// Non-JSON list membership.
 		if isListType(rhsType) {
+			// A JSON value is NULL where the document lacks the key, and
+			// its membership must be NULL there too (SPEC.md, "A JSON
+			// value in a list").
+			if mw, ok := con.dialect.(dialect.JSONValueMembershipWriter); ok {
+				if _, isJSONValue := con.jsonTextAccessPath(lhs); isJSONValue {
+					return mw.WriteJSONValueMembership(&con.str,
+						func() error { return con.visitMaybeNested(lhs, lhsParen) },
+						func() error { return con.visitMaybeNested(rhs, rhsParen) },
+					)
+				}
+			}
 			return con.dialect.WriteArrayMembership(&con.str,
 				func() error { return con.visitMaybeNested(lhs, lhsParen) },
 				func() error { return con.visitMaybeNested(rhs, rhsParen) },
@@ -3408,8 +3419,14 @@ func (con *converter) visitCondition(expr *exprpb.Expr) error {
 // visitPredicate visits an expression that is used as a boolean predicate:
 // the whole condition, an operand of AND/OR/NOT, a CASE WHEN condition or a
 // comprehension's predicate. A bare boolean column is handed to the dialect,
-// which may have to spell it out as a comparison.
+// which may have to spell it out as a comparison. On a search-query dialect a
+// boolean literal is a constant condition (writeSearchConstantCondition).
 func (con *converter) visitPredicate(expr *exprpb.Expr) error {
+	if isBoolLiteral(expr) && con.searchQuery() {
+		con.nextIsWhole = false
+		con.writeSearchConstantCondition(expr.GetConstExpr().GetBoolValue())
+		return nil
+	}
 	if !con.isBooleanField(expr) {
 		return con.visit(expr)
 	}

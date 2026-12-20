@@ -136,6 +136,18 @@ var fixesChecks = []struct {
 	{cel: `doc.variants.all(v, v.color != "red")`, ids: []int64{2, 3}},
 	{cel: `size(doc.variants.filter(v, has(v.color))) == 2`, ids: []int64{1}},
 	{cel: `doc.variants.map(v, v.color).exists(c, c == "green")`, ids: []int64{2}},
+	// Conformance suite v0.12.0. PostgreSQL: an empty array could not be
+	// typed ("cannot determine type of empty array"); MySQL: JSON_TABLE over
+	// JSON_ARRAY() met a column of another collation. An empty list is now
+	// the constant that is its value; the suite covers in and exists().
+	{cel: `[].all(t, t == name) && name == "bob"`, ids: []int64{2}},
+	{cel: `[].exists_one(t, t == name) || name == "bob"`, ids: []int64{2}},
+	{cel: `!([].exists(t, t == name)) && name != "bob"`, ids: []int64{1, 3}},
+	// Conformance suite v0.12.1. MySQL: the negated membership of a JSON
+	// value was NOT JSON_OVERLAPS(JSON_ARRAY(v), ...), which selected a row
+	// that lacks the key (row 3), where CEL fails.
+	{cel: `!(doc.specs.color in ["red"])`, ids: []int64{2}},
+	{cel: `!(doc["brand"] in ["Acme"])`, ids: []int64{2}},
 }
 
 func runFixesChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {

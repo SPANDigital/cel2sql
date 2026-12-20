@@ -187,7 +187,7 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 | `lastIndexOf(x, offset)` | `CASE WHEN LENGTH(s) > offset AND …` over the prefix `SUBSTRING(s, 1, offset + LENGTH(x))`; a negative literal offset is an error | same, with `CHAR_LENGTH` | unsupported | same | same, with `STRPOS` | same | unsupported (`LENGTH` counts bytes) |
 | `substring()`, `charAt()` bound that is not a literal | `CAST(x AS INTEGER)` (`SUBSTRING` takes `integer`, not `bigint`) | `x` | `x` | `x` | `x` | `x` | `CAST(x AS INT)` |
 | JSON number compared or in arithmetic | `(x->>'k')::numeric` | `(x->>'$.k') + 0` | `(json_extract(x, '$.k')) + 0` | `(x->>'k')::DOUBLE` | `CAST(JSON_VALUE(x, '$.k') AS FLOAT64)` | `(get_json_object(x, '$.k')) + 0` | `(x.k)` |
-| List membership | `= ANY(...)` | `JSON_OVERLAPS(JSON_ARRAY(x), ...)` | `IN (SELECT value FROM json_each(...))` | `= ANY(...)` | `IN UNNEST(...)` | `array_contains()` | `IN (...)` |
+| List membership&nbsp;[^el] | `= ANY(...)` | `JSON_OVERLAPS(JSON_ARRAY(x), ...)`; a JSON value `v MEMBER OF(...)` | `IN (SELECT value FROM json_each(...))` | `= ANY(...)` | `IN UNNEST(...)` | `array_contains()` | `IN (...)` |
 | Arrays | `ARRAY[...]` | JSON arrays | JSON arrays | `[...]` | `[...]` | `array(...)` | `IN (...)` lists only |
 | Array index | 1-indexed; a literal is parenthesized, `(ARRAY[...])[1]` | n/a | n/a | 1-indexed | 0-indexed (`OFFSET`) | 0-indexed | n/a |
 | UNNEST | `UNNEST(x)` | `JSON_TABLE(... COLUMNS(value TEXT PATH '$'))`; `JSON PATH` for elements read as JSON, such as objects | `json_each(x)` | `UNNEST(x) AS _t(v)`; a JSON array `UNNEST(CAST(x AS VARCHAR[])) AS _t(v)` | `UNNEST(x)` | `EXPLODE(x)` | none: `exists()` only, as a comparison on the field (see the notes below) |
@@ -216,6 +216,13 @@ is written untyped, as `data = '\x6162'`. With `ConvertParameterized` it is a bo
 whole of a parenthesized group (`page->>'title' = 'test'`, `NOT (page->>'title' = 'test')`), where
 nothing can precede it.
 
+[^el]: Membership in an empty list literal, and `all()`, `exists()` or `exists_one()` over one, is
+the constant that is its value on every dialect: `name in []` is `FALSE` (`1 = 0` on OpenSearch),
+`[].all(...)` is `TRUE`. PostgreSQL cannot type an empty array (`name = ANY(ARRAY[])` fails). On
+MySQL a JSON value, which is NULL where the document lacks the key, is tested with `MEMBER OF`, so
+its membership is NULL there and its negation selects nothing, as CEL, which fails on such a row;
+`JSON_OVERLAPS(JSON_ARRAY(NULL), ...)` is false.
+
 [^ph]: The default. `WithPlaceholderStyle(PlaceholderQuestion)` emits `?` for any
 dialect — see [Placeholder Style](#placeholder-style).
 
@@ -242,6 +249,9 @@ Anything else returns `ErrUnsupportedDialectFeature`:
 - Booleans: `b` → `b = true`, `!b` → `b = false`, `b == true` → `b = true`,
   `b != true` → `NOT b = true` (which, like `IS NOT TRUE`, selects a missing
   `b`). `IS TRUE` and `IS FALSE` run on the legacy engine only.
+- A boolean literal that is a condition is `1 = 0` or `1 = 1`: `x > 1 && false`
+  → `x > 1 AND 1 = 0`, `!false` → `1 = 1`. The plugin drops a bare `TRUE` or
+  `FALSE` in a condition.
 - Of the comprehensions only `exists()` is translated, in three shapes:
   - over a multi-valued field, one comparison of the element with a constant
     (`==`, `<`, `<=`, `>`, `>=`) is that comparison on the field, written on the

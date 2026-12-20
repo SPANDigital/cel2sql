@@ -352,16 +352,21 @@ func TestComprehensionEdgeCases(t *testing.T) {
 		name        string
 		expression  string
 		description string
+		want        string // the whole SQL, where it is not an UNNEST
 	}{
 		{
+			// The value of all() over an empty list is true; PostgreSQL
+			// cannot type UNNEST(ARRAY[]) (conformance SPEC.md, "Empty lists").
 			name:        "all_empty_list",
 			expression:  `[].all(x, x > 0)`,
 			description: "ALL on empty list should work",
+			want:        "TRUE",
 		},
 		{
 			name:        "exists_empty_list",
 			expression:  `[].exists(x, x > 0)`,
 			description: "EXISTS on empty list should work",
+			want:        "FALSE",
 		},
 		{
 			name:        "filter_empty_list",
@@ -391,6 +396,10 @@ func TestComprehensionEdgeCases(t *testing.T) {
 			t.Logf("Expression: %s", tc.expression)
 			t.Logf("Generated SQL: %s", result)
 
+			if tc.want != "" {
+				assert.Equal(t, tc.want, result)
+				return
+			}
 			// Basic sanity checks
 			assert.Contains(t, result, "UNNEST", "Should use UNNEST for array operations")
 		})

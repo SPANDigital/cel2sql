@@ -54,6 +54,22 @@ var negatedPredicateSuffixes = [][2]string{
 	{" > 0", " <= 0"},
 }
 
+// writeSearchConstantCondition writes a boolean literal that is a condition,
+// as the whole condition or as an operand of AND, OR or NOT: 1 = 0 for false
+// and 1 = 1 for true. The plugin drops a boolean literal there, so that
+// WHERE false and age > 40 AND FALSE select what they would without it, and
+// FALSE OR c runs on the legacy engine only, which fails; a comparison of two
+// constants is planned as any other comparison (conformance SPEC.md,
+// "OpenSearch", "Constant conditions"). A literal that is an operand of a
+// comparison is not a condition, and is written as it is: adult = true.
+func (con *converter) writeSearchConstantCondition(value bool) {
+	if value {
+		con.str.WriteString("1 = 1")
+	} else {
+		con.str.WriteString("1 = 0")
+	}
+}
+
 func errUnsupportedNegation(what string) error {
 	return fmt.Errorf("%w: negation of %s on a search-query dialect (NOT is a must_not query, which also selects a missing field)",
 		ErrUnsupportedDialectFeature, what)
@@ -144,6 +160,13 @@ func (con *converter) visitSearchNegation(expr *exprpb.Expr) error {
 	}
 
 	switch e := expr.GetExprKind().(type) {
+	case *exprpb.Expr_ConstExpr:
+		if isBoolLiteral(expr) {
+			// A constant condition is negated as the other constant.
+			con.writeSearchConstantCondition(!e.ConstExpr.GetBoolValue())
+			return nil
+		}
+		return errUnsupportedNegation("a literal that is not a boolean")
 	case *exprpb.Expr_ComprehensionExpr:
 		return con.visitSearchNegatedComprehension(expr)
 	case *exprpb.Expr_SelectExpr:
