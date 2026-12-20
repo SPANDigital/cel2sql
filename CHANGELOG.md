@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.9.0] - 2026-12-20
 ### Fixed
 The real defects that conformance suite v0.12.0 and v0.12.1 found, each confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6, 2.0.0 and 2.0.1, and OpenSearch 3.5.0:
 - **Membership in an empty list literal, and `all()`, `exists()` or `exists_one()` over one, is the constant that is its value** (the suite's SPEC.md, "Empty lists"), on every dialect: `name in []` is `FALSE`, `!(name in [])` is `NOT FALSE`, `[].exists(x, x == name) || age > 40` is `FALSE OR age > 40`, `[].all(...)` is `TRUE`. On PostgreSQL the list forms failed ("cannot determine type of empty array": `name = ANY(ARRAY[])`, `UNNEST(ARRAY[])`); on MySQL `exists()` over `JSON_TABLE(JSON_ARRAY(), ...)` failed against a column of another collation ("Illegal mix of collations"); on OpenSearch `name IN ()` ran on the legacy engine and selected every document, and `!(name in [])` and `[].exists(...)` were rejected. On the other dialects the list forms selected the right rows, and only the text changes.
