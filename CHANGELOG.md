@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.8.0] - 2026-12-20
 ### Changed
 The OpenSearch dialect now writes the forms that conformance suite v0.11.0 settled by running every case on OpenSearch 3.5.0 (the suite's SPEC.md, "OpenSearch"). Each form runs on the SQL plugin's current engine, not its legacy one, and selects the documents CEL selects. Against suite v0.11.0 the earlier forms failed 70 case and dialect pairs on OpenSearch: 56 selected the wrong documents, failed on the engine, ran only on the legacy engine, or converted where the suite expects `unsupported-dialect-feature`; 14 were text-only. **Who is affected:** OpenSearch callers that compare the generated SQL text, and those converting the expressions listed under BEHAVIOUR CHANGE. The other dialects are unchanged.
 - **Negation is pushed down to the leaves.** The plugin runs `NOT c` as a `must_not` query, which also selects a document whose field is missing or null: `NOT (page.title = 'test')` selected every document without a title. Now `!(a && b)` is `NOT a OR NOT b` and `!(a || b)` is `NOT a AND NOT b`, each pushed further; a comparison takes the inverse operator (`page.title != 'test'`, `age <= 30`); `!(x in ["a", "b"])` is `x != 'a' AND x != 'b'`; `IS NULL` and `IS NOT NULL` swap; `!s.startsWith("a")` is `LOCATE('a', s) != 1`, and `!s.matches(p)` is `(s REGEXP ...) != 1`.
