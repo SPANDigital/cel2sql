@@ -59,8 +59,8 @@ func TestPostgreSQLJSONColumnUsesJSONFunctions(t *testing.T) {
 		{`has(docs.j.a)`, `docs.j->'a' IS NOT NULL`},
 		{`has(docs.b.a)`, `docs.b ? 'a'`},
 		// size() of a JSON array column.
-		{`size(docs.jtags) == 0`, `COALESCE(json_array_length(docs.jtags), 0) = 0`},
-		{`size(docs.btags) == 0`, `COALESCE(jsonb_array_length(docs.btags), 0) = 0`},
+		{`size(docs.jtags) == 0`, `json_array_length(docs.jtags) = 0`},
+		{`size(docs.btags) == 0`, `jsonb_array_length(docs.btags) = 0`},
 		// has() on an element of a JSON array column.
 		{
 			`docs.jitems.exists(i, has(i.k))`,
@@ -119,10 +119,10 @@ func TestPostgreSQLJSONTypeWriter(t *testing.T) {
 		}, "c->'a'->'it''s' IS NOT NULL"},
 		{"array length", func(w *strings.Builder, root, _ func() error) error {
 			return d.WriteJSONArrayLength(w, root)
-		}, "COALESCE(jsonb_array_length(c), 0)"},
+		}, "jsonb_array_length(c)"},
 		{"array length json", func(w *strings.Builder, root, _ func() error) error {
 			return d.WriteJSONArrayLengthTyped(w, false, root)
-		}, "COALESCE(json_array_length(c), 0)"},
+		}, "json_array_length(c)"},
 		{"nested membership", func(w *strings.Builder, root, elem func() error) error {
 			return d.WriteNestedJSONArrayMembership(w, elem, root)
 		}, "'x' = ANY(ARRAY(SELECT jsonb_array_elements_text(c)))"},
@@ -152,7 +152,7 @@ func TestPostgreSQLJSONTypeWriter(t *testing.T) {
 	require.NoError(t, err)
 	for expr, want := range map[string]string{
 		`has(docs.j.a.b)`:     `jsonb_extract_path(docs.j, 'a', 'b') IS NOT NULL`,
-		`size(docs.tags) > 0`: `COALESCE(jsonb_array_length(docs.tags), 0) > 0`,
+		`size(docs.tags) > 0`: `jsonb_array_length(docs.tags) > 0`,
 	} {
 		ast, iss := env.Compile(expr)
 		require.NoError(t, iss.Err())

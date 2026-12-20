@@ -161,6 +161,21 @@ func (con *converter) visitSearchNegation(expr *exprpb.Expr) error {
 
 	switch e := expr.GetExprKind().(type) {
 	case *exprpb.Expr_ConstExpr:
+		if elem, ok := con.foldedJSONValueIn[expr.GetId()]; ok && isBoolLiteral(expr) {
+			// !(x in []), x a JSON value: CEL fails where x is missing, and
+			// is true elsewhere. A value of a map<K, V> variable is indexed,
+			// and x IS NOT NULL selects it; a dyn value may be a JSON null,
+			// which is not (conformance SPEC.md, "Missing keys and JSON
+			// null").
+			if con.isDynJSONValue(elem) {
+				return errUnsupportedJSONNull()
+			}
+			if err := con.visit(elem); err != nil {
+				return err
+			}
+			con.str.WriteString(" IS NOT NULL")
+			return nil
+		}
 		if isBoolLiteral(expr) {
 			// A constant condition is negated as the other constant.
 			con.writeSearchConstantCondition(!e.ConstExpr.GetBoolValue())
@@ -248,6 +263,9 @@ func (con *converter) visitNegatedPredicate(expr *exprpb.Expr) error {
 // NOT x = true (IS NOT TRUE) are each other's negation, as are x = false and
 // NOT x = false.
 func (con *converter) visitNegatedComparison(expr *exprpb.Expr) error {
+	// The comparison stands under the NOT it replaces, below the top of the
+	// condition (converter.nextAtTop).
+	con.exprAtTop = false
 	return con.visitCallBinary(withFunction(expr, inverseComparison[callFunction(expr)]))
 }
 
@@ -286,6 +304,7 @@ func (con *converter) visitNegatedIn(expr *exprpb.Expr) error {
 				Args:     []*exprpb.Expr{elem, e},
 			}},
 		}
+		con.exprAtTop = false
 		if err := con.visitCallBinary(cmp); err != nil {
 			return err
 		}
@@ -395,23 +414,25 @@ func isNumberConstant(expr *exprpb.Expr) bool {
 
 // visitSearchComprehension writes a comprehension on a search-query dialect,
 // where the plugin's current engine has no subquery: only exists() of the
-// shapes searchExistsShapeOf accepts has a form.
-func (con *converter) visitSearchComprehension(expr *exprpb.Expr) error {
+// shapes searchExistsShapeOf accepts has a form. top says whether it is at the
+// top of the condition (converter.nextAtTop).
+func (con *converter) visitSearchComprehension(expr *exprpb.Expr, top bool) error {
 	info, shape, err := con.searchExistsShapeOf(expr)
 	if err != nil {
 		return err
 	}
 	comprehension := expr.GetComprehensionExpr()
 	if shape.literalList {
-		return con.visitSearchExistsLiteralList(comprehension, info)
+		return con.visitSearchExistsLiteralList(comprehension, info, top)
 	}
 	return con.writeSearchExistsComparison(comprehension.GetIterRange(), shape)
 }
 
 // visitSearchExistsLiteralList writes exists() over a list literal as the OR
 // of the predicate with each element in place of the iteration variable, in
-// parentheses: [17, 45].exists(a, a == age) is (17 = age OR 45 = age).
-func (con *converter) visitSearchExistsLiteralList(comprehension *exprpb.Expr_Comprehension, info *ComprehensionInfo) error {
+// parentheses: [17, 45].exists(a, a == age) is (17 = age OR 45 = age). Each
+// predicate is an operand of OR, at the top where the exists() is.
+func (con *converter) visitSearchExistsLiteralList(comprehension *exprpb.Expr_Comprehension, info *ComprehensionInfo, top bool) error {
 	elems := comprehension.GetIterRange().GetListExpr().GetElements()
 	if len(elems) == 0 || info.Predicate == nil {
 		return fmt.Errorf("%w: exists() over an empty list", ErrUnsupportedDialectFeature)
@@ -429,6 +450,7 @@ func (con *converter) visitSearchExistsLiteralList(comprehension *exprpb.Expr_Co
 		if paren {
 			con.str.WriteString("(")
 		}
+		con.nextAtTop = top
 		if err := con.visitCondition(pred); err != nil {
 			return err
 		}
@@ -558,6 +580,12 @@ func (con *converter) visitSearchNegatedComprehension(expr *exprpb.Expr) error {
 	}
 	if shape.literalList || shape.path != nil {
 		return errUnsupportedNegation("exists() over a list literal or a list of objects")
+	}
+	// A list read from a JSON key, missing or empty, has no values either
+	// way, and the must_not selects both, where CEL fails on a missing one
+	// (conformance SPEC.md, "Missing keys and JSON null").
+	if con.isJSONListAccess(expr.GetComprehensionExpr().GetIterRange()) {
+		return errUnsupportedNegation("exists() over a list read from a JSON key (a missing list cannot be told from an empty one)")
 	}
 	con.str.WriteString("NOT ")
 	return con.writeSearchExistsComparison(expr.GetComprehensionExpr().GetIterRange(), shape)

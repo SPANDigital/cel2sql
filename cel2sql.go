@@ -339,7 +339,9 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 		maxOutputLen: options.maxOutputLen,
 	}
 
-	if err := un.visitCondition(un.foldEmptyLists(checkedExpr.Expr)); err != nil {
+	root := un.foldEmptyLists(checkedExpr.Expr)
+	un.nextAtTop = true
+	if err := un.visitCondition(root); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
 		return "", err
 	}
@@ -424,7 +426,9 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 		placeholderStyle: options.placeholderStyle,
 	}
 
-	if err := un.visitCondition(un.foldEmptyLists(checkedExpr.Expr)); err != nil {
+	root := un.foldEmptyLists(checkedExpr.Expr)
+	un.nextAtTop = true
+	if err := un.visitCondition(root); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
 		return nil, err
 	}
@@ -518,11 +522,30 @@ type converter struct {
 	// the same SQL expression stands to its left or right. visit moves it to
 	// exprIsWhole, which the visit method of that expression reads before it
 	// visits anything else. See dialect.JSONAccessOperandParenthesizer.
-	nextIsWhole  bool
-	exprIsWhole  bool
-	parameterize bool  // Enable parameterized output
-	parameters   []any // Collected parameters for parameterized queries
-	paramCount   int   // Parameter counter for placeholders
+	nextIsWhole bool
+	exprIsWhole bool
+	// nextAtTop is set just before visiting a condition that is at the top:
+	// nothing but AND and OR stands between it and the top of the WHERE
+	// clause, or of the WHERE of a comprehension's subquery. visit moves it
+	// to exprAtTop, which the visit method of that condition reads before it
+	// visits anything else. At the top FALSE and NULL select the same rows,
+	// so a condition keeps its plain form there; elsewhere it must be TRUE,
+	// FALSE and NULL exactly where CEL gives true, false and an error
+	// (conformance SPEC.md, "Missing keys and JSON null").
+	nextAtTop bool
+	exprAtTop bool
+	// nextUnderNot is set just before visiting the operand of NOT, and moved
+	// to exprUnderNot as nextAtTop is.
+	nextUnderNot bool
+	exprUnderNot bool
+	// foldedJSONValueIn holds, by the id of the literal that foldEmptyLists
+	// put in its place, the element of each membership in an empty list
+	// whose element is a JSON value that may be missing. The literal is
+	// false at the top; elsewhere it is NULL where the value is missing.
+	foldedJSONValueIn map[int64]*exprpb.Expr
+	parameterize      bool  // Enable parameterized output
+	parameters        []any // Collected parameters for parameterized queries
+	paramCount        int   // Parameter counter for placeholders
 }
 
 // checkContext checks if the context has been cancelled or expired.
@@ -561,6 +584,10 @@ func (con *converter) visit(expr *exprpb.Expr) error {
 
 	con.exprIsWhole = con.nextIsWhole
 	con.nextIsWhole = false
+	con.exprAtTop = con.nextAtTop
+	con.nextAtTop = false
+	con.exprUnderNot = con.nextUnderNot
+	con.nextUnderNot = false
 
 	switch expr.ExprKind.(type) {
 	case *exprpb.Expr_CallExpr:
@@ -792,8 +819,30 @@ func (con *converter) visitCall(expr *exprpb.Expr) error {
 }
 
 func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
-	// Read before any operand is visited, which overwrites it.
+	// Read before any operand is visited, which overwrites them.
 	whole := con.exprIsWhole
+	top := con.exprAtTop
+	if value, ok := con.jsonNullTestOperand(expr); ok {
+		then, test := "", false
+		switch fun := expr.GetCallExpr().GetFunction(); {
+		case fun == operators.NotEquals:
+			then, test = "TRUE", true
+		case !top:
+			then, test = "FALSE", true
+		}
+		if test {
+			return con.writeJSONNullTested(value, then, func() error {
+				return con.writeCallBinary(expr, false, top)
+			})
+		}
+	}
+	return con.writeCallBinary(expr, whole, top)
+}
+
+// writeCallBinary writes a binary operator. whole says whether it is the
+// whole of a condition or of a parenthesized group, and top whether it is at
+// the top of the condition (converter.nextAtTop).
+func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error {
 	c := expr.GetCallExpr()
 	fun := c.GetFunction()
 	args := c.GetArgs()
@@ -903,25 +952,27 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		// it is read as JSON (doc->'labels'), not as text, and its elements
 		// are expanded as for a JSON array column.
 		if con.isJSONListAccess(rhs) {
-			return con.writeNestedJSONArrayMembership(rhs,
-				func() error { return con.visitMaybeNested(lhs, lhsParen) },
-				func() error { return con.visitNestedJSONForArray(rhs) })
+			return con.writeJSONListMembership(lhs, rhs, lhsParen, top)
 		}
 		// Non-JSON list membership.
 		if isListType(rhsType) {
+			writeElem := func() error { return con.visitMaybeNested(lhs, lhsParen) }
+			// A JSON number sought in a list of numbers is converted, as
+			// one compared with a number is (SPEC.md, "JSON numbers").
+			if con.isJSONNumberInList(lhs, rhsType) {
+				writeElem = func() error { return con.writeJSONNumber(fun, lhs) }
+			}
 			// A JSON value is NULL where the document lacks the key, and
 			// its membership must be NULL there too (SPEC.md, "A JSON
 			// value in a list").
 			if mw, ok := con.dialect.(dialect.JSONValueMembershipWriter); ok {
 				if _, isJSONValue := con.jsonTextAccessPath(lhs); isJSONValue {
-					return mw.WriteJSONValueMembership(&con.str,
-						func() error { return con.visitMaybeNested(lhs, lhsParen) },
+					return mw.WriteJSONValueMembership(&con.str, writeElem,
 						func() error { return con.visitMaybeNested(rhs, rhsParen) },
 					)
 				}
 			}
-			return con.dialect.WriteArrayMembership(&con.str,
-				func() error { return con.visitMaybeNested(lhs, lhsParen) },
+			return con.dialect.WriteArrayMembership(&con.str, writeElem,
 				func() error { return con.visitMaybeNested(rhs, rhsParen) },
 			)
 		}
@@ -935,11 +986,13 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		con.str.WriteString("NOT ")
 	}
 
+	// An operand of AND or OR is at the top where the operator is.
+	logical := fun == operators.LogicalAnd || fun == operators.LogicalOr
 	if lhsNumber {
 		if err := con.writeJSONNumber(fun, lhs); err != nil {
 			return err
 		}
-	} else if err := con.visitOperand(fun, lhs, lhsParen); err != nil {
+	} else if err := con.visitLogicalOperand(fun, lhs, lhsParen, logical && top); err != nil {
 		return err
 	}
 	var operator string
@@ -996,7 +1049,7 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 		if err := con.writeJSONNumber(fun, rhs); err != nil {
 			return err
 		}
-	} else if err := con.visitOperand(fun, rhs, rhsParen); err != nil {
+	} else if err := con.visitLogicalOperand(fun, rhs, rhsParen, logical && top); err != nil {
 		return err
 	}
 	if fun == operators.In && isFieldAccessExpression(rhs) {
@@ -2475,6 +2528,9 @@ func (con *converter) visitCallUnary(expr *exprpb.Expr) error {
 		return newConversionErrorf(errMsgInvalidOperator, "unary operator: %s", fun)
 	}
 	nested := isComplexOperator(args[0])
+	if fun == operators.LogicalNot && !con.searchQuery() && con.notOperandIsCase(args[0]) {
+		nested = true
+	}
 	if con.searchQuery() {
 		switch {
 		case fun == operators.LogicalNot:
@@ -2490,10 +2546,17 @@ func (con *converter) visitCallUnary(expr *exprpb.Expr) error {
 	if fun == operators.Negate && con.isJSONNumberOperand(fun, args[0], nil) {
 		return con.writeJSONNumber(fun, args[0])
 	}
-	return con.visitOperand(fun, args[0], nested)
+	con.nextUnderNot = fun == operators.LogicalNot
+	err := con.visitOperand(fun, args[0], nested)
+	con.nextUnderNot = false
+	return err
 }
 
 func (con *converter) visitComprehension(expr *exprpb.Expr) error {
+	// Read before anything is visited, which overwrites them.
+	top := con.exprAtTop
+	underNot := con.exprUnderNot
+
 	// Track comprehension nesting depth to prevent resource exhaustion (CWE-400)
 	con.comprehensionDepth++
 	defer func() { con.comprehensionDepth-- }()
@@ -2510,7 +2573,7 @@ func (con *converter) visitComprehension(expr *exprpb.Expr) error {
 	}
 
 	if con.searchQuery() {
-		return con.visitSearchComprehension(expr)
+		return con.visitSearchComprehension(expr, top)
 	}
 
 	info, err := con.identifyComprehension(expr)
@@ -2520,9 +2583,9 @@ func (con *converter) visitComprehension(expr *exprpb.Expr) error {
 
 	switch info.Type {
 	case ComprehensionAll:
-		return con.visitAllComprehension(expr, info)
+		return con.visitAllComprehension(expr, info, top)
 	case ComprehensionExists:
-		return con.visitExistsComprehension(expr, info)
+		return con.visitExistsComprehension(expr, info, top, underNot)
 	case ComprehensionExistsOne:
 		return con.visitExistsOneComprehension(expr, info)
 	case ComprehensionMap:
@@ -2542,7 +2605,7 @@ func (con *converter) visitComprehension(expr *exprpb.Expr) error {
 
 // Comprehension visit functions - Phase 1 placeholder implementations
 
-func (con *converter) visitAllComprehension(expr *exprpb.Expr, info *ComprehensionInfo) error {
+func (con *converter) visitAllComprehension(expr *exprpb.Expr, info *ComprehensionInfo, top bool) error {
 	comprehension := expr.GetComprehensionExpr()
 	if comprehension == nil {
 		return newConversionError(errMsgUnsupportedComprehension, "expression is not a comprehension (ALL)")
@@ -2555,27 +2618,47 @@ func (con *converter) visitAllComprehension(expr *exprpb.Expr, info *Comprehensi
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
+	//
+	// The form is worked out before the name is bound: the range is read in
+	// the scope outside the comprehension.
+	form := con.comprehensionFormOf(expr, info, top)
 	defer con.bindIterVar(info.IterVar, comprehension)()
 
 	iterRange := comprehension.GetIterRange()
 
-	return con.dialect.WriteComprehensionNotExists(&con.str, func() error {
-		if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
-			return wrapConversionError(err, "visiting iter range in ALL comprehension")
-		}
-
-		if info.Predicate != nil {
-			con.str.WriteString(" WHERE NOT (")
-			if err := con.visitCondition(info.Predicate); err != nil {
-				return wrapConversionError(err, "visiting predicate in ALL comprehension")
+	// Over a list read from a JSON key, NOT EXISTS over the no rows of a
+	// missing list is true, and all() is guarded wherever it is. Over a list
+	// of objects whose predicate reads a field, NOT EXISTS (... WHERE NOT (p))
+	// counts an element that lacks the field as true, and all() is
+	// FALSE NOT IN (SELECT p ...) (conformance SPEC.md, "Missing keys and
+	// JSON null").
+	return con.writeJSONListGuarded(iterRange, form.guard, func() error {
+		if form.anyOf {
+			// At the top, FALSE NOT IN runs as written on every engine.
+			compare := !top && !form.guard
+			if err := con.writeComprehensionAnyOf("FALSE NOT IN", iterRange, info, compare); err != nil {
+				return wrapConversionError(err, "visiting ALL comprehension")
 			}
-			con.str.WriteString(")")
+			return nil
 		}
-		return nil
+		return con.dialect.WriteComprehensionNotExists(&con.str, func() error {
+			if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
+				return wrapConversionError(err, "visiting iter range in ALL comprehension")
+			}
+
+			if info.Predicate != nil {
+				con.str.WriteString(" WHERE NOT (")
+				if err := con.visitCondition(info.Predicate); err != nil {
+					return wrapConversionError(err, "visiting predicate in ALL comprehension")
+				}
+				con.str.WriteString(")")
+			}
+			return nil
+		})
 	})
 }
 
-func (con *converter) visitExistsComprehension(expr *exprpb.Expr, info *ComprehensionInfo) error {
+func (con *converter) visitExistsComprehension(expr *exprpb.Expr, info *ComprehensionInfo, top, underNot bool) error {
 	comprehension := expr.GetComprehensionExpr()
 	if comprehension == nil {
 		return newConversionError(errMsgUnsupportedComprehension, "expression is not a comprehension (EXISTS)")
@@ -2588,22 +2671,43 @@ func (con *converter) visitExistsComprehension(expr *exprpb.Expr, info *Comprehe
 	//
 	// Restored afterwards, since comprehensions nest and an inner one may
 	// reuse a name.
+	//
+	// The form is worked out before the name is bound: the range is read in
+	// the scope outside the comprehension.
+	form := con.comprehensionFormOf(expr, info, top)
 	defer con.bindIterVar(info.IterVar, comprehension)()
 
 	iterRange := comprehension.GetIterRange()
 
-	return con.dialect.WriteComprehensionExists(&con.str, func() error {
-		if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
-			return wrapConversionError(err, "visiting iter range in EXISTS comprehension")
-		}
-
-		if info.Predicate != nil {
-			con.str.WriteString(" WHERE ")
-			if err := con.visitCondition(info.Predicate); err != nil {
-				return wrapConversionError(err, "visiting predicate in EXISTS comprehension")
+	// Below the top of the condition, exists() over a list read from a JSON
+	// key is guarded, since EXISTS over the no rows of a missing list is
+	// false; and over a list of objects whose predicate reads a field it is
+	// TRUE IN (SELECT p ...), which is NULL where no element is true and one
+	// lacks the field (conformance SPEC.md, "Missing keys and JSON null").
+	return con.writeJSONListGuarded(iterRange, form.guard, func() error {
+		if form.anyOf {
+			// Directly under NOT, TRUE IN runs as written on every engine.
+			compare := !underNot && !form.guard
+			if err := con.writeComprehensionAnyOf("TRUE IN", iterRange, info, compare); err != nil {
+				return wrapConversionError(err, "visiting EXISTS comprehension")
 			}
+			return nil
 		}
-		return nil
+		return con.dialect.WriteComprehensionExists(&con.str, func() error {
+			if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
+				return wrapConversionError(err, "visiting iter range in EXISTS comprehension")
+			}
+
+			if info.Predicate != nil {
+				con.str.WriteString(" WHERE ")
+				// The WHERE of the subquery is a top of its own.
+				con.nextAtTop = true
+				if err := con.visitCondition(info.Predicate); err != nil {
+					return wrapConversionError(err, "visiting predicate in EXISTS comprehension")
+				}
+			}
+			return nil
+		})
 	})
 }
 
@@ -2634,6 +2738,7 @@ func (con *converter) visitExistsOneComprehension(expr *exprpb.Expr, info *Compr
 
 	if info.Predicate != nil {
 		con.str.WriteString(" WHERE ")
+		con.nextAtTop = true
 		if err := con.visitCondition(info.Predicate); err != nil {
 			return wrapConversionError(err, "visiting predicate in EXISTS_ONE comprehension")
 		}
@@ -2679,6 +2784,7 @@ func (con *converter) visitMapComprehension(expr *exprpb.Expr, info *Comprehensi
 
 	if info.Filter != nil {
 		con.str.WriteString(" WHERE ")
+		con.nextAtTop = true
 		if err := con.visitCondition(info.Filter); err != nil {
 			return wrapConversionError(err, "visiting filter in MAP comprehension")
 		}
@@ -2722,6 +2828,7 @@ func (con *converter) visitFilterComprehension(expr *exprpb.Expr, info *Comprehe
 
 	if info.Predicate != nil {
 		con.str.WriteString(" WHERE ")
+		con.nextAtTop = true
 		if err := con.visitCondition(info.Predicate); err != nil {
 			return wrapConversionError(err, "visiting predicate in FILTER comprehension")
 		}
@@ -2756,6 +2863,7 @@ func (con *converter) visitTransformListComprehension(expr *exprpb.Expr, info *C
 
 	if info.Filter != nil {
 		con.str.WriteString(" WHERE ")
+		con.nextAtTop = true
 		if err := con.visitCondition(info.Filter); err != nil {
 			return wrapConversionError(err, "visiting filter in TRANSFORM_LIST comprehension")
 		}
@@ -2795,6 +2903,11 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 	c := expr.GetConstExpr()
 	switch c.ConstantKind.(type) {
 	case *exprpb.Constant_BoolValue:
+		// elem in [], elem a JSON value that may be missing, is false at the
+		// top of the condition and NULL below it where elem is missing.
+		if elem, ok := con.foldedJSONValueIn[expr.GetId()]; ok && !con.exprAtTop && !con.searchQuery() {
+			return con.writeFoldedJSONValueIn(elem)
+		}
 		// Always inline TRUE/FALSE for PostgreSQL query plan efficiency
 		if c.GetBoolValue() {
 			con.str.WriteString("TRUE")
@@ -3303,6 +3416,7 @@ func (con *converter) writeListSubquerySource(lw dialect.ListSubquerySourceWrite
 			}
 			if condition != nil {
 				con.str.WriteString(" WHERE ")
+				con.nextAtTop = true
 				return con.visitCondition(condition)
 			}
 			return nil
@@ -3424,6 +3538,7 @@ func (con *converter) visitCondition(expr *exprpb.Expr) error {
 func (con *converter) visitPredicate(expr *exprpb.Expr) error {
 	if isBoolLiteral(expr) && con.searchQuery() {
 		con.nextIsWhole = false
+		con.nextAtTop = false
 		con.writeSearchConstantCondition(expr.GetConstExpr().GetBoolValue())
 		return nil
 	}
@@ -3453,6 +3568,15 @@ func (con *converter) visitOperand(fun string, expr *exprpb.Expr, nested bool) e
 		return nil
 	}
 	return con.visitPredicate(expr)
+}
+
+// visitLogicalOperand visits an operand of fun as visitOperand does, at the
+// top of the condition when atTop is set (converter.nextAtTop).
+func (con *converter) visitLogicalOperand(fun string, expr *exprpb.Expr, nested, atTop bool) error {
+	con.nextAtTop = atTop
+	err := con.visitOperand(fun, expr, nested)
+	con.nextAtTop = false
+	return err
 }
 
 // isBooleanField reports whether expr is a boolean-typed column reference: an

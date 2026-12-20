@@ -371,12 +371,14 @@ func TestComprehensionEdgeCases(t *testing.T) {
 		{
 			name:        "filter_empty_list",
 			expression:  `[].filter(x, x > 0)`,
-			description: "FILTER on empty list should work",
+			description: "FILTER on empty list is the empty list (conformance SPEC.md, \"Empty lists\")",
+			want:        "ARRAY[]",
 		},
 		{
 			name:        "map_empty_list",
 			expression:  `[].map(x, x * 2)`,
-			description: "MAP on empty list should work",
+			description: "MAP on empty list is the empty list (conformance SPEC.md, \"Empty lists\")",
+			want:        "ARRAY[]",
 		},
 		{
 			name:        "complex_predicate",

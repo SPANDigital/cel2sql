@@ -49,7 +49,7 @@ A column is `json` when its schema field is JSON and nothing about it says
 |-----|--------------------|-------------------|
 | `has(t.b.a)` | `t.b ? 'a'` | `t.j->'a' IS NOT NULL` |
 | `has(t.b.a.b)` | `jsonb_extract_path(t.b, 'a', 'b') IS NOT NULL` | `t.j->'a'->'b' IS NOT NULL` |
-| `size(t.tags)` (a JSON array column) | `COALESCE(jsonb_array_length(t.tags), 0)` | `COALESCE(json_array_length(t.tags), 0)` |
+| `size(t.tags)` (a JSON array column) | `jsonb_array_length(t.tags)` | `json_array_length(t.tags)` |
 | `"x" in t.tags` | `jsonb_array_elements_text(...)` | `json_array_elements_text(...)` |
 
 A key whose value is JSON null counts as present in every form.
@@ -165,7 +165,7 @@ Membership and `size()` read the list as JSON, not as text:
 // Spark:      array_contains(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), 'x')
 
 size(doc.labels) == 2
-// PostgreSQL: COALESCE(jsonb_array_length(doc->'labels'), 0) = 2
+// PostgreSQL: jsonb_array_length(doc->'labels') = 2
 ```
 
 A list reached through a JSON column whose CEL type is `dyn`, such as
@@ -306,6 +306,51 @@ to its left. It stays bare as the left operand of a comparison that is the
 whole condition or the whole of a parenthesized group, `data->>'key' =
 'value'`. A nested access is always parenthesized on DuckDB,
 `(data->'a'->>'b') = 'value'`.
+
+## Missing Keys and JSON Null
+
+A key that a JSON value lacks is an error in CEL, so a row that lacks it must
+not be selected. A key whose value is JSON null is not missing: CEL compares
+it as `null`, so `null == "Acme"` is false and `null != "Acme"` true. In SQL
+both read as NULL. At the top of the `WHERE` clause, where nothing but `AND`
+and `OR` stands above a condition, FALSE and NULL select the same rows, and
+the plain form is kept. Elsewhere (under `NOT`, in the condition of a ternary,
+as a value) the generated SQL is NULL exactly where CEL fails (conformance
+SPEC.md, "Missing keys and JSON null"):
+
+```go
+// A list read from a JSON key is NULL where the key is missing.
+!("new" in product.metadata.labels)
+// PostgreSQL: NOT (CASE WHEN product.metadata->'labels' IS NOT NULL
+//             THEN 'new' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'labels'))) END)
+
+// all() over such a list is guarded wherever it is.
+product.metadata.labels.all(l, l != "new")
+// PostgreSQL: CASE WHEN product.metadata->'labels' IS NOT NULL THEN NOT EXISTS (...) END
+
+// Over a list of objects, an element that lacks the field makes exists()
+// and all() fail, as SQL's IN with a subquery does.
+!product.items.exists(i, i.qty > 5)
+// PostgreSQL: NOT (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))
+product.items.all(i, i.qty < 10)
+// PostgreSQL: FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i)
+
+// A dyn value may be JSON null: != tests for it everywhere, == and in
+// below the top.
+product.metadata.brand != "Acme"
+// PostgreSQL: CASE WHEN jsonb_typeof(product.metadata->'brand') = 'null' THEN TRUE
+//             ELSE product.metadata->>'brand' != 'Acme' END
+```
+
+The JSON null test is `jsonb_typeof(x->'k') = 'null'` (`json_typeof` for a
+`json` column) on PostgreSQL, `JSON_TYPE(x->'$.k') = 'NULL'` on MySQL,
+`json_type(x, '$.k') = 'null'` on SQLite, `json_type(x->'k') = 'NULL'` on
+DuckDB, `JSON_TYPE(JSON_QUERY(x, '$.k')) = 'null'` on BigQuery and
+`is_variant_null(variant_get(parse_json(x), '$.k'))` on Spark 4.0 or later.
+The size of a JSON array takes no `COALESCE`: an empty array has length 0, and
+a missing one stays NULL. OpenSearch cannot tell a JSON null, which it does not
+index, from a missing key, nor a missing list from an empty one, and rejects
+those forms with `ErrUnsupportedDialectFeature`.
 
 ## Type Conversions
 

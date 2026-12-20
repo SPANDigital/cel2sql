@@ -74,7 +74,9 @@ go test -v -run TestFunctionName ./...
    - A boolean literal that is a condition (whole condition, operand of AND/OR/NOT) is `1 = 0` / `1 = 1`: the plugin drops a bare `TRUE`/`FALSE`
    - Only `exists()` is translated, without a subquery: a comparison on a multi-valued field, an OR over a literal list, or `nested(list.field, list) op constant`
 
-5b. **`empty_lists.go`** - Folds `x in []` and `all()`/`exists()`/`exists_one()` over `[]` to the boolean literal that is their value before conversion (conformance SPEC.md "Empty lists"; PostgreSQL cannot type `ARRAY[]`)
+5b. **`empty_lists.go`** - Folds `x in []` and `all()`/`exists()`/`exists_one()` over `[]` to the boolean literal that is their value before conversion, and `map()`/`filter()` of `[]` to `[]` first (conformance SPEC.md "Empty lists"; PostgreSQL cannot type `ARRAY[]`). A folded `x in []` whose `x` is a JSON value is remembered in `foldedJSONValueIn`, since below the top it is `CASE WHEN x IS NOT NULL THEN FALSE END`
+
+5c. **`missing_keys.go`** - Conformance SPEC.md "Missing keys and JSON null". The converter tracks whether a condition is at the top (`nextAtTop`/`exprAtTop`, set like `nextIsWhole`: true for the WHERE and a comprehension subquery's WHERE, kept through AND/OR only). Below the top: membership in, and `exists()` over, a list read from a JSON key is guarded `CASE WHEN <list> IS NOT NULL THEN ... END` (membership is not guarded on a dialect implementing `dialect.JSONListMembershipNullPropagator`: MySQL, Spark); `exists()` over JSON objects whose predicate reads a field is `TRUE IN (SELECT p FROM ...)`; `==`/`in` of a dyn JSON value is `CASE WHEN <JSON null> THEN FALSE ELSE ... END` (`dialect.JSONNullTestWriter`). Everywhere: `all()` over a JSON-key list is guarded, `all()` over objects is `FALSE NOT IN (SELECT p ...)`, and `!=` of a dyn JSON value is `CASE WHEN <JSON null> THEN TRUE ELSE ... END`. On MySQL (`dialect.AnyOfComparisonWriter`) an any-of outside the asserted shapes (FALSE NOT IN at the top, TRUE IN directly under NOT) and outside a guard is `(<form>) = TRUE`: MySQL's semijoin rewrite otherwise selects other rows
 
 6. **`pg/provider.go`** - PostgreSQL type provider for CEL type system
    - Maps PostgreSQL types to CEL types
@@ -949,6 +951,8 @@ cel2sql/
 ├── operators.go            # Operator conversion
 ├── timestamps.go           # Timestamp/duration handling
 ├── search_query.go         # Negation push-down and exists() shapes for search-query dialects (OpenSearch)
+├── empty_lists.go          # Folding of empty list literals
+├── missing_keys.go         # Missing JSON keys and JSON null: top-of-condition guards and null tests
 ├── utils.go                # Utility functions
 ├── schema/                 # Dialect-agnostic schema types
 │   └── schema.go           # FieldSchema, Schema with O(1) lookup

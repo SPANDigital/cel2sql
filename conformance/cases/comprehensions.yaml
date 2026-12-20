@@ -476,3 +476,39 @@
   rows:
     dataset: people
     ids: [3]
+
+- id: comprehensions/map_empty_list_membership
+  note: |-
+    Membership in map() of an empty literal list. map() and filter() of an empty list are the empty list, so what is done with them is written as for [] itself (SPEC.md, "Empty lists"): membership is FALSE, and 1 = 0 on OpenSearch. A subquery over the empty list fails on PostgreSQL ("cannot determine type of empty array"). Only row 3 is over 40.
+  cel: |-
+    "a" in [].map(x, x + "!") || age > 40
+  env: default
+  sql:
+    postgresql: FALSE OR age > 40
+    mysql: FALSE OR age > 40
+    sqlite: FALSE OR age > 40
+    duckdb: FALSE OR age > 40
+    bigquery: FALSE OR age > 40
+    spark: FALSE OR age > 40
+    opensearch: 1 = 0 OR age > 40
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: comprehensions/filter_empty_list_exists
+  note: |-
+    exists() over filter() of an empty literal list, which is the empty list, so the exists() is FALSE as over [] (SPEC.md, "Empty lists"). The subqueries fail on PostgreSQL ("cannot determine type of empty array"). Only row 3 is over 40.
+  cel: |-
+    [].filter(x, x != "a").exists(y, y == name) || age > 40
+  env: default
+  sql:
+    postgresql: FALSE OR age > 40
+    mysql: FALSE OR age > 40
+    sqlite: FALSE OR age > 40
+    duckdb: FALSE OR age > 40
+    bigquery: FALSE OR age > 40
+    spark: FALSE OR age > 40
+    opensearch: 1 = 0 OR age > 40
+  rows:
+    dataset: people
+    ids: [3]
