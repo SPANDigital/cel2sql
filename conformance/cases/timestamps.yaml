@@ -1129,3 +1129,105 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: timestamps/timestamp_literal_milliseconds
+  note: |-
+    A timestamp literal with milliseconds. Row 23 is at 07.123 seconds. On SQLite datetime() drops the fraction, and on MySQL CAST(s AS DATETIME) is DATETIME(0) and rounds it (07.500 becomes 08); either way the literal is 07 and row 23 is not selected. So a literal with a fraction is strftime('%Y-%m-%d %H:%M:%f', s) on SQLite and CAST(s AS DATETIME(6)) on MySQL (SPEC.md, "Timestamp literals").
+  cel: |-
+    created_at == timestamp("2024-03-08T15:25:07.123Z")
+  env: default
+  sql:
+    postgresql: |-
+      created_at = CAST('2024-03-08T15:25:07.123Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at = CAST('2024-03-08T15:25:07.123Z' AS DATETIME(6))
+    sqlite: |-
+      created_at = strftime('%Y-%m-%d %H:%M:%f', '2024-03-08T15:25:07.123Z')
+    duckdb: |-
+      created_at = CAST('2024-03-08T15:25:07.123Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      created_at = CAST('2024-03-08T15:25:07.123Z' AS TIMESTAMP)
+    spark: |-
+      created_at = CAST('2024-03-08T15:25:07.123Z' AS TIMESTAMP)
+    opensearch: |-
+      created_at = CAST('2024-03-08T15:25:07.123Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [23]
+
+- id: timestamps/timestamp_literal_getMilliseconds
+  note: |-
+    getMilliseconds() of a timestamp literal is 500 on every row. With the fraction dropped (datetime() on SQLite) it is 0, and with it rounded (CAST(s AS DATETIME) on MySQL) it is 0 too, and no row is selected (SPEC.md, "Timestamp literals"). Spark has no settled millisecond form (timestamps/timestamp_getMilliseconds_comparison).
+  cel: |-
+    timestamp("2024-03-08T15:25:07.500Z").getMilliseconds() == 500
+  env: default
+  sql:
+    postgresql: |-
+      FLOOR(EXTRACT(MILLISECONDS FROM CAST('2024-03-08T15:25:07.500Z' AS TIMESTAMP WITH TIME ZONE))) % 1000 = 500
+    mysql: |-
+      EXTRACT(MICROSECOND FROM CAST('2024-03-08T15:25:07.500Z' AS DATETIME(6))) DIV 1000 = 500
+    sqlite: |-
+      CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', '2024-03-08T15:25:07.500Z')), 4) AS INTEGER) = 500
+    duckdb: |-
+      EXTRACT(MILLISECONDS FROM CAST('2024-03-08T15:25:07.500Z' AS TIMESTAMPTZ)) % 1000 = 500
+    bigquery: |-
+      EXTRACT(MILLISECOND FROM CAST('2024-03-08T15:25:07.500Z' AS TIMESTAMP)) = 500
+    opensearch: |-
+      FLOOR(MICROSECOND(CAST('2024-03-08T15:25:07.500Z' AS TIMESTAMP)) / 1000) = 500
+  unsupported:
+    spark: |-
+      Spark's EXTRACT has no millisecond field: the documented fields end at SECOND. The right form is not settled; see timestamps/timestamp_getMilliseconds_comparison.
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: timestamps/timestamp_literal_zero_fraction
+  note: |-
+    A literal whose fraction is all zeros is a whole second, and keeps the form of one: datetime() on SQLite, whose text equals a whole second stored without a fraction (row 1, 2024-01-01 10:00:00), where strftime's %f would append .000 and equal nothing; CAST(s AS DATETIME) on MySQL (SPEC.md, "Timestamp literals").
+  cel: |-
+    created_at == timestamp("2024-01-01T10:00:00.000Z")
+  env: default
+  sql:
+    postgresql: |-
+      created_at = CAST('2024-01-01T10:00:00.000Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at = CAST('2024-01-01T10:00:00.000Z' AS DATETIME)
+    sqlite: |-
+      created_at = datetime('2024-01-01T10:00:00.000Z')
+    duckdb: |-
+      created_at = CAST('2024-01-01T10:00:00.000Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      created_at = CAST('2024-01-01T10:00:00.000Z' AS TIMESTAMP)
+    spark: |-
+      created_at = CAST('2024-01-01T10:00:00.000Z' AS TIMESTAMP)
+    opensearch: |-
+      created_at = CAST('2024-01-01T10:00:00.000Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: timestamps/timestamp_literal_microseconds
+  note: |-
+    A literal with a fraction finer than a millisecond. Row 26 is at 00.2504 seconds. SQLite's %f keeps milliseconds only, so there conversion must fail with unsupported-dialect-feature; written with %f the literal would be 00.250 and select nothing. MySQL's DATETIME(6) keeps microseconds (SPEC.md, "Timestamp literals").
+  cel: |-
+    created_at == timestamp("2024-06-01T12:00:00.2504Z")
+  env: default
+  sql:
+    postgresql: |-
+      created_at = CAST('2024-06-01T12:00:00.2504Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at = CAST('2024-06-01T12:00:00.2504Z' AS DATETIME(6))
+    duckdb: |-
+      created_at = CAST('2024-06-01T12:00:00.2504Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      created_at = CAST('2024-06-01T12:00:00.2504Z' AS TIMESTAMP)
+    spark: |-
+      created_at = CAST('2024-06-01T12:00:00.2504Z' AS TIMESTAMP)
+    opensearch: |-
+      created_at = CAST('2024-06-01T12:00:00.2504Z' AS TIMESTAMP)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite]
+  rows:
+    dataset: people
+    ids: [26]

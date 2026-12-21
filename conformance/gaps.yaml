@@ -18,4 +18,185 @@
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
 
-[]
+
+# Found by the sync to suite v0.17.0. Rows checks ran on PostgreSQL 17,
+# MySQL 8.4, SQLite (modernc.org/sqlite) and DuckDB 2.0.1; BigQuery and Spark
+# are text-only in the suite.
+
+- id: arrays/list_index_computed
+  dialects: [sqlite]
+  reason: >-
+    Real defect. Observed json_extract(json_array(10, 20, 30), '$[' ||
+    json_array_length(string_list) + 1 || ']') = 30; the index is not
+    parenthesised, || binds more tightly than +, and SQLite
+    (modernc.org/sqlite) fails: "bad JSON path: '1'". Expected '$[' || (...)
+    || ']'.
+
+- id: casts/cast_double_string
+  dialects: [mysql]
+  reason: >-
+    Real defect. Observed height > CAST('1.65' AS DECIMAL); DECIMAL is
+    DECIMAL(10, 0), which rounds 1.65 to 2, and MySQL 8.4 selects [] where [2,
+    3] is expected. Expected CAST('1.65' AS DOUBLE).
+
+- id: casts/cast_double_int
+  dialects: [mysql]
+  reason: >-
+    Text-only. Observed CAST(age AS DECIMAL) / 2.0 = 8.5, expected CAST(age AS
+    DOUBLE) / 2.0 = 8.5; selects the expected rows on MySQL 8.4 (an integer
+    loses nothing to DECIMAL(10, 0)). The same defect as
+    casts/cast_double_string.
+
+- id: json/json_has_field
+  dialects: [bigquery, spark]
+  reason: >-
+    Real defect (not runnable here; SPEC.md, "has() on BigQuery and Spark").
+    Observed JSON_VALUE(..., '$.k') IS NOT NULL on BigQuery and
+    get_json_object(..., '$.k') IS NOT NULL on Spark, both NULL for a key
+    whose value is JSON null, so has() misses it. Expected JSON_QUERY(...,
+    '$.k') IS NOT NULL and array_contains(json_object_keys(...), 'k').
+
+- id: json/json_has_nested_field
+  dialects: [bigquery, spark]
+  reason: >-
+    Real defect (not runnable here; SPEC.md, "has() on BigQuery and Spark").
+    Observed JSON_VALUE(..., '$.k') IS NOT NULL on BigQuery and
+    get_json_object(..., '$.k') IS NOT NULL on Spark, both NULL for a key
+    whose value is JSON null, so has() misses it. Expected JSON_QUERY(...,
+    '$.k') IS NOT NULL and array_contains(json_object_keys(...), 'k').
+
+- id: json/json_has_field_json_column
+  dialects: [bigquery, spark]
+  reason: >-
+    Real defect (not runnable here; SPEC.md, "has() on BigQuery and Spark").
+    Observed JSON_VALUE(..., '$.k') IS NOT NULL on BigQuery and
+    get_json_object(..., '$.k') IS NOT NULL on Spark, both NULL for a key
+    whose value is JSON null, so has() misses it. Expected JSON_QUERY(...,
+    '$.k') IS NOT NULL and array_contains(json_object_keys(...), 'k').
+
+- id: json/json_has_field_negated
+  dialects: [bigquery, spark]
+  reason: >-
+    Real defect (not runnable here; SPEC.md, "has() on BigQuery and Spark").
+    Observed JSON_VALUE(..., '$.k') IS NOT NULL on BigQuery and
+    get_json_object(..., '$.k') IS NOT NULL on Spark, both NULL for a key
+    whose value is JSON null, so has() misses it. Expected JSON_QUERY(...,
+    '$.k') IS NOT NULL and array_contains(json_object_keys(...), 'k').
+
+- id: json/json_array_objects_has_nested
+  dialects: [bigquery, spark]
+  reason: >-
+    Real defect (not runnable here; SPEC.md, "has() on BigQuery and Spark").
+    Observed JSON_VALUE(..., '$.k') IS NOT NULL on BigQuery and
+    get_json_object(..., '$.k') IS NOT NULL on Spark, both NULL for a key
+    whose value is JSON null, so has() misses it. Expected JSON_QUERY(...,
+    '$.k') IS NOT NULL and array_contains(json_object_keys(...), 'k').
+
+- id: json/json_array_objects_has_nested_json_column
+  dialects: [bigquery, spark]
+  reason: >-
+    Real defect (not runnable here; SPEC.md, "has() on BigQuery and Spark").
+    Observed JSON_VALUE(..., '$.k') IS NOT NULL on BigQuery and
+    get_json_object(..., '$.k') IS NOT NULL on Spark, both NULL for a key
+    whose value is JSON null, so has() misses it. Expected JSON_QUERY(...,
+    '$.k') IS NOT NULL and array_contains(json_object_keys(...), 'k').
+
+- id: json/json_dyn_list_objects_has_nested
+  dialects: [bigquery, spark]
+  reason: >-
+    Real defect (not runnable here; SPEC.md, "has() on BigQuery and Spark").
+    Observed JSON_VALUE(..., '$.k') IS NOT NULL on BigQuery and
+    get_json_object(..., '$.k') IS NOT NULL on Spark, both NULL for a key
+    whose value is JSON null, so has() misses it. Expected JSON_QUERY(...,
+    '$.k') IS NOT NULL and array_contains(json_object_keys(...), 'k').
+
+- id: json/json_dyn_list_objects_has_nested_json_column
+  dialects: [bigquery, spark]
+  reason: >-
+    Real defect (not runnable here; SPEC.md, "has() on BigQuery and Spark").
+    Observed JSON_VALUE(..., '$.k') IS NOT NULL on BigQuery and
+    get_json_object(..., '$.k') IS NOT NULL on Spark, both NULL for a key
+    whose value is JSON null, so has() misses it. Expected JSON_QUERY(...,
+    '$.k') IS NOT NULL and array_contains(json_object_keys(...), 'k').
+
+- id: regex/non_capturing_group_quantified
+  dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  reason: >-
+    Real defect. name.matches("(?:ab)+") is refused with invalid-regex
+    ("catastrophic nested quantifiers"): the ? of (?: is counted as a
+    quantifier. Expected SQL, e.g. name ~ '(?:ab)+' on PostgreSQL.
+
+- id: regex/group_opening_in_bracket_expression
+  dialects: [postgresql, mysql, duckdb, bigquery]
+  reason: >-
+    Real defect. Every (?: in the text is replaced with (, also inside a
+    bracket expression: observed mark ~ '^([(])', expected mark ~
+    '^(?:[(?:])'. Selects [2] where [1, 2, 3] is expected on PostgreSQL 17,
+    MySQL 8.4 and DuckDB 2.0.1; BigQuery is text-only in the suite but has the
+    same RE2 semantics as DuckDB.
+
+- id: regex/escaped_parenthesis_before_question_colon
+  dialects: [postgresql, mysql, duckdb, bigquery]
+  reason: >-
+    Real defect. The (?: of an escaped parenthesis \(?: is replaced with (:
+    observed mark ~ '^\(', expected mark ~ '^\(?:'. Selects [2] where [1] is
+    expected on PostgreSQL 17, MySQL 8.4 and DuckDB 2.0.1; BigQuery likewise
+    by its RE2 semantics.
+
+- id: regex/class_escape_in_bracket_expression
+  dialects: [postgresql]
+  reason: >-
+    Real defect. \d is rewritten inside a bracket expression: observed name ~
+    '^[[[:digit:]]-]+$', expected name ~ '^[\d-]+$'. Selects [] where [5, 19]
+    is expected on PostgreSQL 17.
+
+- id: strings/join
+  dialects: [mysql]
+  reason: >-
+    Real defect. Observed JSON_UNQUOTE(tags) = 'admin,dev', the JSON text of
+    the list whatever the delimiter; the suite expects unsupported-dialect-
+    feature (SPEC.md, "Joining a list").
+
+- id: strings/split_regex_metacharacter
+  dialects: [spark]
+  reason: >-
+    Real defect (Spark is text-only in the suite). Observed size(split(name,
+    '.')) = 2; Spark's split reads the delimiter as a Java regular expression,
+    and '.' splits at every character. Expected size(split(name, '\\.')) = 2.
+
+- id: strings/split_regex_metacharacter_parameterized
+  dialects: [spark]
+  reason: >-
+    Real defect, as strings/split_regex_metacharacter: the bound delimiter is
+    ".", expected the escaped pattern "\.".
+
+- id: strings/split_delimiter_not_literal
+  dialects: [spark]
+  reason: >-
+    Real defect. name.split(pattern) converts to split(name, pattern), which
+    reads the column as a regular expression; the suite expects unsupported-
+    dialect-feature on Spark.
+
+- id: timestamps/timestamp_literal_milliseconds
+  dialects: [mysql, sqlite]
+  reason: >-
+    Real defect. Observed CAST('2024-03-08T15:25:07.123Z' AS DATETIME) on
+    MySQL (DATETIME(0) rounds the fraction) and datetime('...') on SQLite
+    (drops it); MySQL 8.4 and SQLite select [] where [23] is expected.
+    Expected CAST(... AS DATETIME(6)) and strftime('%Y-%m-%d %H:%M:%f', ...).
+
+- id: timestamps/timestamp_literal_getMilliseconds
+  dialects: [mysql, sqlite]
+  reason: >-
+    Real defect, as timestamps/timestamp_literal_milliseconds:
+    getMilliseconds() of the literal is 0, and MySQL 8.4 and SQLite select []
+    where every row is expected.
+
+- id: timestamps/timestamp_literal_microseconds
+  dialects: [mysql, sqlite]
+  reason: >-
+    Real defect. MySQL: observed CAST('2024-06-01T12:00:00.2504Z' AS
+    DATETIME), which rounds to a whole second and selects 21 wrong rows on
+    MySQL 8.4 where [26] is expected; expected DATETIME(6). SQLite: converts
+    to datetime(...) where unsupported-dialect-feature is expected (%f keeps
+    milliseconds only).

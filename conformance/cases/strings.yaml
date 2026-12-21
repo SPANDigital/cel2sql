@@ -683,7 +683,7 @@
 
 - id: strings/join
   note: |-
-    join() of a list column. Row 1's tags are admin and dev. On PostgreSQL the third argument of ARRAY_TO_STRING writes a NULL element as an empty string.
+    join() of a list column. Row 1's tags are admin and dev. On PostgreSQL the third argument of ARRAY_TO_STRING writes a NULL element as an empty string. From v0.17.0 conversion must fail on MySQL: JSON_UNQUOTE(tags), which the libraries emitted, is the JSON text of the list, ["admin", "dev"], whatever the delimiter, and selects nothing; GROUP_CONCAT over JSON_TABLE joins the elements but truncates the result at group_concat_max_len, 1024 bytes by default, and is NULL for an empty list, whose join is the empty string. MySQL has no function that joins the elements of a JSON array.
   cel: |-
     tags.join(",") == "admin,dev"
   env: default
@@ -699,10 +699,8 @@
       array_join(tags, ',') = 'admin,dev'
   error:
     kind: unsupported-dialect-feature
-    dialects: [opensearch]
+    dialects: [mysql, opensearch]
   unsupported:
-    mysql: |-
-      The Go library emits JSON_UNQUOTE(tags), which is the JSON text of the list, ["admin", "dev"], and selects nothing. GROUP_CONCAT over JSON_TABLE selects the right rows but truncates at group_concat_max_len, 1024 bytes by default. The right form is not settled.
     sqlite: The Go library reports unsupported-dialect-feature. group_concat over json_each would join the elements, but the order of an aggregate without ORDER BY is not defined. The right form is not settled.
   rows:
     dataset: people
@@ -1050,3 +1048,72 @@
   rows:
     dataset: people
     ids: [2, 5, 6, 10, 22]
+
+- id: strings/split_regex_metacharacter
+  note: |-
+    A delimiter that is a regular expression metacharacter. CEL's delimiter is a plain string, and bob@example.com splits at its one dot into two pieces. Spark's split takes a Java regular expression (Spark SQL built-in functions, split): split(name, '.') splits at every character and gives 16 empty strings on Spark 3.5.3, so a literal delimiter is written with each metacharacter escaped, '\\.' in the SQL literal, the pattern \. (SPEC.md, "Splitting a string"). PostgreSQL's '***=' makes the rest of its pattern literal; DuckDB's STRING_SPLIT and BigQuery's SPLIT take a literal delimiter. The bound value differs on Spark, which strings/split_regex_metacharacter_parameterized checks.
+  cel: |-
+    name.split(".").size() == 2
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CARDINALITY(regexp_split_to_array(name, '***=' || '.')) = 2
+    duckdb: |-
+      array_length(STRING_SPLIT(name, '.')) = 2
+    bigquery: |-
+      ARRAY_LENGTH(SPLIT(name, '.')) = 2
+    spark: |-
+      size(split(name, '\\.')) = 2
+  params:
+    sql:
+      postgresql: |-
+        CARDINALITY(regexp_split_to_array(name, '***=' || $1)) = $2
+      duckdb: array_length(STRING_SPLIT(name, $1)) = $2
+      bigquery: ARRAY_LENGTH(SPLIT(name, @p1)) = @p2
+    values:
+      - string: .
+      - {int: 2}
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite]
+  unsupported:
+    opensearch: The OpenSearch SQL documentation lists no function that splits a string into an array.
+  rows:
+    dataset: people
+    ids: [20]
+
+- id: strings/split_regex_metacharacter_parameterized
+  note: |-
+    The parameterized form of strings/split_regex_metacharacter on Spark, where the bound delimiter is the escaped pattern \. and not the CEL string ".", since Spark's split reads it as a regular expression (SPEC.md, "Splitting a string"). The other dialects bind "." itself, which strings/split_regex_metacharacter checks; Spark is not an engine here, so the case has no rows.
+  cel: |-
+    name.split(".").size() == 2
+  env: default
+  requires: [strings-ext]
+  params:
+    sql:
+      spark: size(split(name, ?)) = ?
+    values:
+      - string: |-
+          \.
+      - {int: 2}
+
+- id: strings/split_delimiter_not_literal
+  note: |-
+    A delimiter held in a column. Carol split at ro is Ca and l; the other patterns, ^A, ^b, ^[0-9]+$ and ^here, do not occur in their rows' names as text, and those names stay whole. A row whose pattern is NULL is not selected, as CEL fails on split(null). On Spark, whose split takes a regular expression, a delimiter that is not a literal cannot be escaped, and conversion must fail (SPEC.md, "Splitting a string"); passed through, ^A would match at the start of Alice.
+  cel: name.split(pattern).size() == 2
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CARDINALITY(regexp_split_to_array(name, '***=' || pattern)) = 2
+    duckdb: array_length(STRING_SPLIT(name, pattern)) = 2
+    bigquery: ARRAY_LENGTH(SPLIT(name, pattern)) = 2
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, spark]
+  unsupported:
+    opensearch: The OpenSearch SQL documentation lists no function that splits a string into an array.
+  rows:
+    dataset: people
+    ids: [3]
