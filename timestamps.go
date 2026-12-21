@@ -7,6 +7,8 @@ import (
 	"cel.dev/cel-go/common/operators"
 	"cel.dev/cel-go/common/overloads"
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
+
+	"github.com/spandigital/cel2sql/v4/dialect"
 )
 
 // isTimestampRelatedType checks if a type is timestamp-related (DATE, TIME, DATETIME, TIMESTAMP)
@@ -271,4 +273,49 @@ func isSingleSQLTerm(sql string) bool {
 		}
 	}
 	return true
+}
+
+// intervalValueType names the type of a value that an interval can be added
+// to or subtracted from: "DATE", "TIME" or "DATETIME" for the SQL date types,
+// "TIMESTAMP" for a CEL timestamp, and "" for any other type.
+func intervalValueType(typ *exprpb.Type) string {
+	switch {
+	case isSQLDateTimeType(typ):
+		name := typ.GetAbstractType().GetName()
+		if name == "" {
+			name = typ.GetMessageType()
+		}
+		return name
+	case isTimestampType(typ):
+		return "TIMESTAMP"
+	}
+	return ""
+}
+
+// isIntervalArithmetic reports whether fun, + or -, applies to a date, time,
+// datetime or timestamp and an interval: value op interval, or interval + value.
+func isIntervalArithmetic(fun string, lhsType, rhsType *exprpb.Type) bool {
+	if intervalValueType(lhsType) != "" && isSQLIntervalType(rhsType) {
+		return true
+	}
+	return fun == operators.Add && isSQLIntervalType(lhsType) && intervalValueType(rhsType) != ""
+}
+
+// writeIntervalArithmetic writes a date, time, datetime or timestamp plus or
+// minus an interval through a dialect's IntervalArithmeticWriter, with the
+// value first. Both operands are function arguments there, so neither needs
+// parentheses.
+func (con *converter) writeIntervalArithmetic(w dialect.IntervalArithmeticWriter, fun string, lhs, rhs *exprpb.Expr, lhsType *exprpb.Type) error {
+	value, interval := lhs, rhs
+	if isSQLIntervalType(lhsType) {
+		value, interval = rhs, lhs
+	}
+	op := "+"
+	if fun == operators.Subtract {
+		op = "-"
+	}
+	return w.WriteIntervalArithmetic(&con.str, op, intervalValueType(con.getType(value)),
+		func() error { return con.visit(value) },
+		func() error { return con.visit(interval) },
+	)
 }

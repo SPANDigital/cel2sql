@@ -569,17 +569,38 @@ func (d *Dialect) WriteSplit(w *strings.Builder, writeStr, writeDelim func() err
 	return nil
 }
 
-// WriteSplitWithLimit writes DuckDB string split with array slice.
+// WriteSplitWithLimit writes CEL's split with a limit of 2 or more for DuckDB:
+// at most limit pieces, the last holding the rest of the string. STRING_SPLIT
+// has no limit, so where the full split A has more than limit pieces the first
+// limit - 1 are kept and the rest joined back with the delimiter as the last:
+//
+//	CASE WHEN array_length(A) > n THEN A[1:n-1] || [array_to_string(A[n:], d)] ELSE A END
+//
+// The split of a NULL string is NULL, and the CASE takes the ELSE. The
+// delimiter is written, and bound in a parameterized conversion, each time.
 func (d *Dialect) WriteSplitWithLimit(w *strings.Builder, writeStr, writeDelim func() error, limit int64) error {
-	w.WriteString("STRING_SPLIT(")
-	if err := writeStr(); err != nil {
+	split := func() error { return d.WriteSplit(w, writeStr, writeDelim) }
+	w.WriteString("CASE WHEN array_length(")
+	if err := split(); err != nil {
 		return err
 	}
-	w.WriteString(", ")
+	fmt.Fprintf(w, ") > %d THEN ", limit)
+	if err := split(); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "[1:%d] || [array_to_string(", limit-1)
+	if err := split(); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "[%d:], ", limit)
 	if err := writeDelim(); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, ")[1:%d]", limit)
+	w.WriteString(")] ELSE ")
+	if err := split(); err != nil {
+		return err
+	}
+	w.WriteString(" END")
 	return nil
 }
 

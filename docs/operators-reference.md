@@ -85,7 +85,7 @@ status == "active" || status == "pending"
 | `size()` | String length in characters | `size(name)` | `LENGTH(name)` (MySQL: `CHAR_LENGTH(name)`, because `LENGTH` counts bytes there) |
 | `size()` | Bytes length in bytes | `size(data)`, `size(b"\xc3\xab")` | `LENGTH(data)`, `LENGTH('\xc3ab'::bytea)` (DuckDB: `octet_length(data)`, `octet_length('\xC3\xAB'::BLOB)`, since DuckDB has no `LENGTH` for a BLOB; MySQL, SQLite and Spark: `LENGTH(X'c3ab')`) |
 | `split()` | Split string to array | `"a,b,c".split(",")` | `STRING_TO_ARRAY('a,b,c', ',')` |
-| `split(limit)` | Split with limit | `text.split(",", 3)` | `(STRING_TO_ARRAY(text, ','))[1:3]` |
+| `split(limit)` | Split with a literal limit | `text.split(",", 3)` | `CASE WHEN CARDINALITY(STRING_TO_ARRAY(text, ',')) > 3 THEN (STRING_TO_ARRAY(text, ','))[1:2] \|\| ARRAY_TO_STRING((STRING_TO_ARRAY(text, ','))[3:], ',') ELSE STRING_TO_ARRAY(text, ',') END` |
 | `join()` | Join array to string | `tags.join(",")` | `ARRAY_TO_STRING(tags, ',', '')` |
 | `format()` | Format string | `"%s: %d".format([name, age])` | `FORMAT('%s: %s', name, age)` |
 
@@ -116,9 +116,9 @@ first_name + " " + last_name
 "a,b,c".split(",")
 // SQL: STRING_TO_ARRAY('a,b,c', ',')
 
-// Split with limit
+// Split with limit: at most 3 pieces, the last holding the rest
 text.split(",", 3)
-// SQL: (STRING_TO_ARRAY(text, ','))[1:3]
+// SQL: CASE WHEN CARDINALITY(STRING_TO_ARRAY(text, ',')) > 3 THEN (STRING_TO_ARRAY(text, ','))[1:2] || ARRAY_TO_STRING((STRING_TO_ARRAY(text, ','))[3:], ',') ELSE STRING_TO_ARRAY(text, ',') END
 
 // Join array to string
 tags.join(",")
@@ -142,15 +142,18 @@ Splits a string into an array using a delimiter.
 "a,b,c".split(",")
 // SQL: STRING_TO_ARRAY('a,b,c', ',')
 
-// Split with limit
-"a,b,c,d".split(",", 2)
-// SQL: (STRING_TO_ARRAY('a,b,c,d', ','))[1:2]
+// Split with limit: at most 2 pieces, the last holding the rest of the
+// string, as CEL's "a,b,c,d".split(",", 2) is ["a", "b,c,d"]
+name.split(",", 2)
+// SQL: CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, ',')) > 2 THEN (STRING_TO_ARRAY(name, ','))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, ','))[2:], ',') ELSE STRING_TO_ARRAY(name, ',') END
 
 // Special cases
-"text".split(",", 0)  // Returns: ARRAY[]::text[] (empty array)
-"text".split(",", 1)  // Returns: ARRAY['text'] (no split)
-"text".split(",", -1) // Returns: STRING_TO_ARRAY('text', ',') (unlimited, default)
+name.split(",", 0)  // CASE WHEN name IS NOT NULL THEN ARRAY[]::text[] END (empty list)
+name.split(",", 1)  // CASE WHEN name IS NOT NULL THEN ARRAY[name] END (no split)
+name.split(",", -2) // STRING_TO_ARRAY(name, ',') (every negative limit is no limit)
 ```
+
+The limit must be an integer literal: it decides the form, so it is written into the SQL as a number and never bound as a parameter, and a limit that is not a literal is an `ErrUnsupportedOperation` error. The `CASE` for a limit of 0 or 1 makes the list NULL where the string is, as CEL fails on `null.split(d, n)`. A limit of 2 or more is `CASE WHEN array_length(A) > n THEN A[1:n-1] || [array_to_string(A[n:], d)] ELSE A END` on DuckDB, `CASE WHEN ARRAY_LENGTH(A) > n THEN ARRAY_CONCAT(ARRAY_SLICE(A, 0, n-2), [ARRAY_TO_STRING(ARRAY_SLICE(A, n-1, -1), d)]) ELSE A END` on BigQuery and `split(s, d, n)` on Spark, with `A` the split without a limit; an index puts a `CASE` in parentheses, `(CASE ... END)[2]`. In the parameterized conversion the delimiter is bound each time it is written. MySQL, SQLite and OpenSearch have no split, with or without a limit (conformance SPEC.md, "Splitting a string").
 
 **`size()` of a split** is the length of the array with no `COALESCE(..., 0)`, so it is NULL for a NULL string, on which CEL fails: `name.split(" ").size() == 3` is `CARDINALITY(STRING_TO_ARRAY(name, ' ')) = 3` on PostgreSQL (`ARRAY_LENGTH(a, 1)` is NULL for an empty array), `array_length(STRING_SPLIT(name, ' ')) = 3` on DuckDB, `ARRAY_LENGTH(SPLIT(name, ' ')) = 3` on BigQuery and `size(split(name, ' ')) = 3` on Spark. MySQL and SQLite have no split.
 
@@ -298,6 +301,20 @@ created_at + duration("168h")
 created_at > current_timestamp() - duration("24h")
 // SQL: created_at > CURRENT_TIMESTAMP - INTERVAL '24 HOUR'
 ```
+
+### `interval(n, UNIT)` of the SQL date types
+
+With the SQL date types (`DATE`, `TIME`, `DATETIME`, `INTERVAL`), `interval(n, UNIT)` is an interval of `n` units, and `n` may be a literal of either sign, a parameter or an expression (conformance SPEC.md, "Intervals"):
+
+| Dialect | `interval(2, DAY)` | `interval(-2, DAY)` | `interval(age - 19, DAY)` | parameter |
+|---|---|---|---|---|
+| PostgreSQL | `INTERVAL '2 DAY'` | `INTERVAL '-2 DAY'` | `(age - 19) * INTERVAL '1 DAY'` | `($1) * INTERVAL '1 DAY'` |
+| MySQL, BigQuery, OpenSearch | `INTERVAL 2 DAY` | `INTERVAL -2 DAY` | `INTERVAL age - 19 DAY` | `INTERVAL ? DAY` |
+| SQLite | `'+'\|\|2\|\|' days'` | `(-2)\|\|' days'` | `(age - 19)\|\|' days'` | `(?)\|\|' days'` |
+| DuckDB | `INTERVAL 2 DAY` | `INTERVAL (-2) DAY` | `INTERVAL (age - 19) DAY` | `INTERVAL ($1) DAY` |
+| Spark | `INTERVAL 2 DAY` | `INTERVAL -2 DAY` | `(age - 19) * INTERVAL 1 DAY` | `(?) * INTERVAL 1 DAY` |
+
+A date, time, datetime or timestamp plus or minus an interval is `x + interval` and `x - interval`, except on OpenSearch, where it is `DATE_ADD(x, interval)` and `DATE_SUB(x, interval)`, and on SQLite, which has no interval type: there it is `date(x, m)` for a date, `time(x, m)` for a time and `datetime(x, m)` for a datetime or a timestamp, and a subtraction negates the modifier (`'-'||1||' months'`, `-(-2)||' days'`).
 
 ## Array Functions
 

@@ -400,15 +400,43 @@ func (d *Dialect) WriteDuration(w *strings.Builder, value int64, unit string) {
 	fmt.Fprintf(w, "INTERVAL %d %s", value, unit)
 }
 
-// WriteInterval writes a Spark INTERVAL expression.
+// WriteInterval writes a Spark interval from a quantity and a unit.
+//
+// A Spark interval literal takes a number, signed or not, and nothing else
+// (Spark SQL reference, literals): an integer literal is written as
+// INTERVAL n UNIT, and any other quantity, a parameter included, multiplies an
+// interval of one unit, (expr) * INTERVAL 1 UNIT, which ANSI intervals allow
+// (Spark 3.2 and later).
 func (d *Dialect) WriteInterval(w *strings.Builder, writeValue func() error, unit string) error {
-	w.WriteString("INTERVAL ")
+	start := w.Len()
 	if err := writeValue(); err != nil {
 		return err
 	}
-	w.WriteString(" ")
-	w.WriteString(unit)
+	all := w.String()
+	quantity := all[start:]
+	w.Reset()
+	w.WriteString(all[:start])
+	if isIntegerLiteral(quantity) {
+		fmt.Fprintf(w, "INTERVAL %s %s", quantity, unit)
+	} else {
+		fmt.Fprintf(w, "(%s) * INTERVAL 1 %s", quantity, unit)
+	}
 	return nil
+}
+
+// isIntegerLiteral reports whether s is an integer literal, with or without a
+// leading minus sign.
+func isIntegerLiteral(s string) bool {
+	digits := strings.TrimPrefix(s, "-")
+	if digits == "" {
+		return false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // WriteExtract writes a Spark EXTRACT expression.

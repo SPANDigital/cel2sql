@@ -520,24 +520,29 @@ func TestStringFunctions_Split(t *testing.T) {
 			expected: "STRING_TO_ARRAY('a,b,c,d', ',') = ARRAY['a', 'b', 'c', 'd']",
 		},
 		{
+			name:     "split with limit -2 (unlimited, as every negative limit)",
+			expr:     "'a,b,c,d'.split(',', -2) == ['a', 'b', 'c', 'd']",
+			expected: "STRING_TO_ARRAY('a,b,c,d', ',') = ARRAY['a', 'b', 'c', 'd']",
+		},
+		{
 			name:     "split with limit 0 (empty array)",
 			expr:     "'a,b,c'.split(',', 0).size() == 0",
-			expected: "CARDINALITY(ARRAY[]::text[]) = 0",
+			expected: "CARDINALITY(CASE WHEN 'a,b,c' IS NOT NULL THEN ARRAY[]::text[] END) = 0",
 		},
 		{
 			name:     "split with limit 1 (no split)",
 			expr:     "'a,b,c'.split(',', 1) == ['a,b,c']",
-			expected: "ARRAY['a,b,c'] = ARRAY['a,b,c']",
+			expected: "CASE WHEN 'a,b,c' IS NOT NULL THEN ARRAY['a,b,c'] END = ARRAY['a,b,c']",
 		},
 		{
 			name:     "split with limit 2",
 			expr:     "'a,b,c,d'.split(',', 2).size() == 2",
-			expected: "CARDINALITY((STRING_TO_ARRAY('a,b,c,d', ','))[1:2]) = 2",
+			expected: "CARDINALITY(CASE WHEN CARDINALITY(STRING_TO_ARRAY('a,b,c,d', ',')) > 2 THEN (STRING_TO_ARRAY('a,b,c,d', ','))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY('a,b,c,d', ','))[2:], ',') ELSE STRING_TO_ARRAY('a,b,c,d', ',') END) = 2",
 		},
 		{
 			name:     "split with limit 3",
-			expr:     "'one;two;three;four'.split(';', 3) == ['one', 'two', 'three']",
-			expected: "(STRING_TO_ARRAY('one;two;three;four', ';'))[1:3] = ARRAY['one', 'two', 'three']",
+			expr:     "'one;two;three;four'.split(';', 3) == ['one', 'two', 'three;four']",
+			expected: "CASE WHEN CARDINALITY(STRING_TO_ARRAY('one;two;three;four', ';')) > 3 THEN (STRING_TO_ARRAY('one;two;three;four', ';'))[1:2] || ARRAY_TO_STRING((STRING_TO_ARRAY('one;two;three;four', ';'))[3:], ';') ELSE STRING_TO_ARRAY('one;two;three;four', ';') END = ARRAY['one', 'two', 'three;four']",
 		},
 		{
 			name:     "split with space delimiter",
@@ -629,9 +634,9 @@ func TestStringFunctions_Split_Errors(t *testing.T) {
 		expectedError string
 	}{
 		{
-			name:          "negative limit other than -1",
-			expr:          "'a,b,c'.split(',', -2)",
-			expectedError: "split() with negative limit other than -1 is not supported",
+			name:          "limit that is not an integer literal",
+			expr:          "'a,b,c'.split(',', size('ab'))",
+			expectedError: "split() with a limit that is not an integer literal is not supported",
 		},
 	}
 

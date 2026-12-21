@@ -200,8 +200,14 @@ type Dialect interface {
 	// For PostgreSQL: STRING_TO_ARRAY(string, delimiter).
 	WriteSplit(w *strings.Builder, writeStr, writeDelim func() error) error
 
-	// WriteSplitWithLimit writes a string split expression with a limit.
-	// For PostgreSQL: (STRING_TO_ARRAY(string, delimiter))[1:limit].
+	// WriteSplitWithLimit writes a string split expression with a limit of 2
+	// or more: at most limit pieces, the last holding the rest of the string,
+	// as CEL's split(delimiter, limit). The converter calls it only for a
+	// literal limit of 2 or more; a negative limit is WriteSplit, and 0 and 1
+	// are written by the converter (conformance SPEC.md, "Splitting a string").
+	// For PostgreSQL: CASE WHEN CARDINALITY(A) > n THEN (A)[1:n-1] ||
+	// ARRAY_TO_STRING((A)[n:], delimiter) ELSE A END, with A the
+	// STRING_TO_ARRAY of the string.
 	WriteSplitWithLimit(w *strings.Builder, writeStr, writeDelim func() error, limit int64) error
 
 	// WriteJoin writes an array join expression.
@@ -331,6 +337,21 @@ type SplitLengthWriter interface {
 	// PostgreSQL: CARDINALITY(expr), as ARRAY_LENGTH(expr, 1) is NULL for an
 	// empty array.
 	WriteSplitLength(w *strings.Builder, writeSplit func() error) error
+}
+
+// IntervalArithmeticWriter is an optional interface for a dialect whose sum
+// or difference of a date, time, datetime or timestamp and an interval
+// (interval(n, UNIT) of the SQL date types) is not x + interval or
+// x - interval. SQLite has no interval type: the interval is a modifier of
+// date(), time() or datetime(), chosen by the type of x (conformance SPEC.md,
+// "Intervals"). A dialect that does not implement it gets x + interval, or
+// DATE_ADD and DATE_SUB through WriteTimestampArithmetic on a search-query
+// dialect.
+type IntervalArithmeticWriter interface {
+	// WriteIntervalArithmetic writes writeValue op writeInterval, with op "+"
+	// or "-". valueType is the type of the value: "DATE", "TIME", "DATETIME"
+	// or "TIMESTAMP". The interval is always the second operand.
+	WriteIntervalArithmetic(w *strings.Builder, op, valueType string, writeValue, writeInterval func() error) error
 }
 
 // TypedBytesLiteralWriter is an optional interface for a dialect whose bytes

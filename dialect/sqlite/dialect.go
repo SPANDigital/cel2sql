@@ -340,13 +340,76 @@ func (d *Dialect) WriteDuration(w *strings.Builder, value int64, unit string) {
 	fmt.Fprintf(w, "'%+d %s'", value, strings.ToLower(unit)+"s")
 }
 
-// WriteInterval writes a SQLite interval expression.
+// WriteInterval writes a SQLite interval, which is a modifier of date(),
+// datetime() or time() (see WriteIntervalArithmetic): a string such as
+// '+2 days', the unit in lower case with an s.
+//
+// An unsigned integer literal follows '+'||: '+'||2||' days'. Any other
+// quantity, a negative literal, an expression or a parameter, is written in
+// parentheses with no sign of its own, (-2)||' days', as a modifier needs none:
+// '+'||-2||' days' is '+-2 days', which date() rejects, and
+// '+'||age - 19||' days' groups as ('+'||age) - (19||' days'), since || binds
+// more tightly than -.
 func (d *Dialect) WriteInterval(w *strings.Builder, writeValue func() error, unit string) error {
-	w.WriteString("'+'||")
+	start := w.Len()
 	if err := writeValue(); err != nil {
 		return err
 	}
+	all := w.String()
+	quantity := all[start:]
+	w.Reset()
+	w.WriteString(all[:start])
+	if isUnsignedInteger(quantity) {
+		w.WriteString("'+'||")
+		w.WriteString(quantity)
+	} else {
+		w.WriteString("(")
+		w.WriteString(quantity)
+		w.WriteString(")")
+	}
 	fmt.Fprintf(w, "||' %s'", strings.ToLower(unit)+"s")
+	return nil
+}
+
+// isUnsignedInteger reports whether s is a non-empty run of decimal digits.
+func isUnsignedInteger(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// WriteIntervalArithmetic writes a DATE, TIME, DATETIME or timestamp value
+// plus or minus an interval, implementing dialect.IntervalArithmeticWriter.
+// SQLite has no interval type: the interval is a modifier of date() for a
+// date, time() for a time and datetime() for a datetime or a timestamp, and a
+// subtraction takes the negated modifier.
+func (d *Dialect) WriteIntervalArithmetic(w *strings.Builder, op, valueType string, writeValue, writeInterval func() error) error {
+	switch valueType {
+	case "DATE":
+		w.WriteString("date(")
+	case "TIME":
+		w.WriteString("time(")
+	default:
+		w.WriteString("datetime(")
+	}
+	if err := writeValue(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	start := w.Len()
+	if err := writeInterval(); err != nil {
+		return err
+	}
+	if op == "-" {
+		negateModifier(w, start)
+	}
+	w.WriteString(")")
 	return nil
 }
 
@@ -402,9 +465,12 @@ func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeT
 	return nil
 }
 
-// negateModifier flips the sign of the datetime() modifier that begins at
-// offset start in w. Modifiers are written by WriteDuration and WriteInterval,
-// which both open with a quote followed by an explicit sign.
+// negateModifier negates the datetime() modifier that begins at offset start
+// in w. Modifiers are written by WriteDuration and WriteInterval. One that
+// opens with a quote followed by an explicit sign has the sign flipped:
+// '+'||1||' months' becomes '-'||1||' months'. One whose quantity is in
+// parentheses, (-2)||' days', has the quantity negated, -(-2)||' days', as
+// flipping a sign in front of it would give '--2 days'.
 func negateModifier(w *strings.Builder, start int) {
 	all := w.String()
 	modifier := all[start:]
@@ -414,6 +480,8 @@ func negateModifier(w *strings.Builder, start int) {
 		flipped = "'-" + modifier[2:]
 	case strings.HasPrefix(modifier, "'-"):
 		flipped = "'+" + modifier[2:]
+	case strings.HasPrefix(modifier, "("):
+		flipped = "-" + modifier
 	default:
 		return
 	}
