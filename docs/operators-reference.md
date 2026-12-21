@@ -363,13 +363,17 @@ int(metadata.count) > 10
 
 | CEL Expression | Description | Generated SQL |
 |----------------|-------------|---------------|
-| `condition ? true_val : false_val` | If-then-else | `CASE WHEN condition THEN true_val ELSE false_val END` |
+| `condition ? true_val : false_val` | If-then-else | `CASE condition WHEN TRUE THEN true_val WHEN FALSE THEN false_val END` |
 
 ```go
 // Ternary operator
 age >= 18 ? "adult" : "minor"
-// SQL: CASE WHEN age >= 18 THEN 'adult' ELSE 'minor' END
+// SQL: CASE age >= 18 WHEN TRUE THEN 'adult' WHEN FALSE THEN 'minor' END
 ```
+
+The simple `CASE` is NULL where the condition is NULL (a NULL column, a
+missing JSON key), as CEL fails there; `CASE WHEN c THEN a ELSE b END` would
+take the `ELSE`. The condition is written once, on every dialect.
 
 ### List Construction
 

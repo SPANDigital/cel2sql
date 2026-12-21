@@ -190,7 +190,7 @@ func TestConvertParameterized(t *testing.T) {
 		{
 			name:           "ternary with parameters",
 			celExpr:        `age > 18 ? "adult" : "minor"`,
-			wantSQL:        "CASE WHEN age > $1 THEN $2 ELSE $3 END",
+			wantSQL:        "CASE age > $1 WHEN TRUE THEN $2 WHEN FALSE THEN $3 END",
 			wantParamCount: 3,
 			wantParams:     []any{int64(18), "adult", "minor"},
 		},

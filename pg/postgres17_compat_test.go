@@ -100,21 +100,21 @@ func TestPostgreSQL17Compatibility(t *testing.T) {
 		{
 			name:          "case_when_ternary_true",
 			celExpr:       `(test_compat.age > 30 ? "senior" : "junior") == "senior"`,
-			expectedSQL:   `(CASE WHEN test_compat.age > 30 THEN 'senior' ELSE 'junior' END) = 'senior'`,
+			expectedSQL:   `(CASE test_compat.age > 30 WHEN TRUE THEN 'senior' WHEN FALSE THEN 'junior' END) = 'senior'`,
 			expectedCount: 1, // Charlie (35)
 			description:   "Test CASE WHEN for ternary operator (true case)",
 		},
 		{
 			name:          "case_when_ternary_false",
 			celExpr:       `(test_compat.age > 30 ? "senior" : "junior") == "junior"`,
-			expectedSQL:   `(CASE WHEN test_compat.age > 30 THEN 'senior' ELSE 'junior' END) = 'junior'`,
+			expectedSQL:   `(CASE test_compat.age > 30 WHEN TRUE THEN 'senior' WHEN FALSE THEN 'junior' END) = 'junior'`,
 			expectedCount: 3, // Alice (25), Bob (30), David (28)
 			description:   "Test CASE WHEN for ternary operator (false case)",
 		},
 		{
 			name:          "case_when_nested",
 			celExpr:       `(test_compat.active ? (test_compat.age > 30 ? "senior_active" : "junior_active") : "inactive") == "junior_active"`,
-			expectedSQL:   `(CASE WHEN test_compat.active THEN CASE WHEN test_compat.age > 30 THEN 'senior_active' ELSE 'junior_active' END ELSE 'inactive' END) = 'junior_active'`,
+			expectedSQL:   `(CASE test_compat.active WHEN TRUE THEN CASE test_compat.age > 30 WHEN TRUE THEN 'senior_active' WHEN FALSE THEN 'junior_active' END WHEN FALSE THEN 'inactive' END) = 'junior_active'`,
 			expectedCount: 1, // Alice (25, active)
 			description:   "Test nested CASE WHEN",
 		},
@@ -194,14 +194,14 @@ func TestPostgreSQL17Compatibility(t *testing.T) {
 		{
 			name:          "complex_case_when_with_cast",
 			celExpr:       `(test_compat.active ? string(test_compat.age) : "0") == "25"`,
-			expectedSQL:   `(CASE WHEN test_compat.active THEN CAST(test_compat.age AS TEXT) ELSE '0' END) = '25'`,
+			expectedSQL:   `(CASE test_compat.active WHEN TRUE THEN CAST(test_compat.age AS TEXT) WHEN FALSE THEN '0' END) = '25'`,
 			expectedCount: 1, // Alice
 			description:   "Test complex expression combining CASE WHEN and type casting",
 		},
 		{
 			name:          "epoch_with_conditional",
 			celExpr:       `(int(test_compat.created_at) > 1720000000 ? "recent" : "old") == "recent"`,
-			expectedSQL:   `(CASE WHEN EXTRACT(EPOCH FROM test_compat.created_at)::bigint > 1720000000 THEN 'recent' ELSE 'old' END) = 'recent'`,
+			expectedSQL:   `(CASE EXTRACT(EPOCH FROM test_compat.created_at)::bigint > 1720000000 WHEN TRUE THEN 'recent' WHEN FALSE THEN 'old' END) = 'recent'`,
 			expectedCount: 1, // David (Sept 2024)
 			description:   "Test EXTRACT EPOCH combined with CASE WHEN",
 		},

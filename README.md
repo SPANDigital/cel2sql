@@ -271,6 +271,10 @@ Anything else returns `ErrUnsupportedDialectFeature`:
   of a `dyn` JSON value, or its `==` or `in` below the top of the condition, are
   rejected. `!(page.title in [])`, for a value of a map variable, is
   `page.title IS NOT NULL`.
+- An `exists()` over a list held in a field is a query, and has no value in
+  the script that a conditional or a comparison runs as: as the condition of a
+  `? :`, or as an operand of a comparison (`items.exists(...) == true`), it is
+  rejected.
 - `startsWith`/`endsWith` are `LOCATE(p, s) = 1` and
   `LOCATE(REVERSE(q), REVERSE(s)) = 1`: `LIKE` ignores case on OpenSearch.
 - `matches()` becomes `(col REGEXP '[\s\S]*(?:p)[\s\S]*') = 1`: the plugin's
@@ -584,7 +588,7 @@ provider.LoadTableSchema(ctx, "products")  // Dimensions detected from schema
 | JSON | `data.key == "value"` | `data->>'key' = 'value'` |
 | Regex | `email.matches(r".*@test\.com")` | `email ~ '.*@test\.com'` |
 | Dates | `created_at.getFullYear() == 2024` | `EXTRACT(YEAR FROM created_at) = 2024` |
-| Conditionals | `age > 30 ? "senior" : "junior"` | `CASE WHEN age > 30 THEN 'senior' ELSE 'junior' END` |
+| Conditionals | `age > 30 ? "senior" : "junior"` | `CASE age > 30 WHEN TRUE THEN 'senior' WHEN FALSE THEN 'junior' END` |
 
 ### Regex Matching Limitations
 

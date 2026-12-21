@@ -217,14 +217,15 @@ func TestDuckDBJSONArrayMembershipComparesText(t *testing.T) {
 }
 
 // productEnv is the conformance suite's product environment: a variable typed
-// as a row of the product table, whose metadata is a JSON object and whose
-// tags are a JSON array of text.
+// as a row of the product table, whose metadata is a JSON object, whose tags
+// are a JSON array of text and whose items a JSON array of objects.
 func productEnv(t *testing.T) (*cel.Env, []cel2sql.ConvertOption) {
 	t.Helper()
 	schemas := map[string]schema.Schema{"product": schema.NewSchema([]schema.FieldSchema{
 		{Name: "name", Type: "text"},
 		{Name: "metadata", Type: "jsonb", IsJSON: true, IsJSONB: true},
 		{Name: "tags", Type: "jsonb", IsJSON: true, IsJSONB: true, Repeated: true, ElementType: "text"},
+		{Name: "items", Type: "jsonb", IsJSON: true, IsJSONB: true, Repeated: true},
 	})}
 	env, err := cel.NewEnv(
 		cel.CustomTypeProvider(pg.NewTypeProvider(schemas)),
@@ -252,7 +253,7 @@ func TestDuckDBJSONAccessOperandIsParenthesized(t *testing.T) {
 			sql: "NOT (CASE WHEN json_type(doc->'brand') = 'NULL' THEN FALSE ELSE (doc->>'brand') = 'Acme' END)",
 		}},
 		`doc.brand == "Acme" ? name == "a" : name == "b"`: {duck: {
-			sql: "CASE WHEN CASE WHEN json_type(doc->'brand') = 'NULL' THEN FALSE ELSE (doc->>'brand') = 'Acme' END THEN name = 'a' ELSE name = 'b' END",
+			sql: "CASE CASE WHEN json_type(doc->'brand') = 'NULL' THEN FALSE ELSE (doc->>'brand') = 'Acme' END WHEN TRUE THEN name = 'a' WHEN FALSE THEN name = 'b' END",
 		}},
 		// Parenthesized: something stands, or may stand, to its left.
 		`name == "a" && doc.brand == "Acme"`: {

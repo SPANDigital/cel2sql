@@ -200,6 +200,12 @@ var productChecks = []struct {
 	// to a struct.
 	{cel: `product.tags.exists(t, t.startsWith("elec"))`, ids: []int64{1, 3}},
 	{cel: `product.tags.all(t, t != "toys")`, ids: []int64{1, 3}},
+	// Conformance suite v0.14.0 (SPEC.md, "Missing keys and JSON null",
+	// MySQL). MySQL 8.0 and 8.4: under a NOT that is not at the top,
+	// NOT NOT (TRUE IN (SELECT ... FROM JSON_TABLE(...))) selected nothing.
+	// Row 3's item has no qty, so CEL fails there.
+	{cel: `!(!product.items.exists(i, i.qty > 5))`, ids: []int64{1}},
+	{cel: `!(product.name == "x" || !product.items.exists(i, i.qty > 5))`, ids: []int64{1}},
 }
 
 func runProductChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {
@@ -270,9 +276,9 @@ func loadFixesRows(ctx context.Context, t *testing.T, conn *sql.Conn, s fixesSch
 	}
 	exec(s.product)
 	for _, stmt := range []string{
-		`INSERT INTO product (id, name, metadata, tags) VALUES (1, 'Widget', '{"specs":{"color":"red"}}', '["electronics","sale"]')`,
-		`INSERT INTO product (id, name, metadata, tags) VALUES (2, 'Gadget', '{"specs":{"color":"blue"}}', '["toys"]')`,
-		`INSERT INTO product (id, name, metadata, tags) VALUES (3, 'Thing', '{}', '["electronics"]')`,
+		`INSERT INTO product (id, name, metadata, tags, items) VALUES (1, 'Widget', '{"specs":{"color":"red"}}', '["electronics","sale"]', '[{"qty":10}]')`,
+		`INSERT INTO product (id, name, metadata, tags, items) VALUES (2, 'Gadget', '{"specs":{"color":"blue"}}', '["toys"]', '[{"qty":1}]')`,
+		`INSERT INTO product (id, name, metadata, tags, items) VALUES (3, 'Thing', '{}', '["electronics"]', '[{}]')`,
 	} {
 		exec(stmt)
 	}
@@ -309,7 +315,7 @@ func TestDialectFixesOnPostgreSQL(t *testing.T) {
 			require.NoError(t, err)
 			loadFixesRows(ctx, t, conn, fixesSchema{
 				people:  `CREATE TABLE people (id BIGINT PRIMARY KEY, name TEXT, tags TEXT[], doc JSONB, lists JSONB, pattern TEXT, created_at TIMESTAMPTZ)`,
-				product: `CREATE TABLE product (id BIGINT PRIMARY KEY, name TEXT, metadata JSONB, tags JSONB)`,
+				product: `CREATE TABLE product (id BIGINT PRIMARY KEY, name TEXT, metadata JSONB, tags JSONB, items JSONB)`,
 				list: func(jsonArray string) string {
 					return "ARRAY(SELECT jsonb_array_elements_text('" + jsonArray + "'))"
 				},
@@ -344,7 +350,7 @@ func TestDialectFixesOnMySQL(t *testing.T) {
 			loadFixesRows(ctx, t, conn, fixesSchema{
 				people: `CREATE TABLE people (id BIGINT PRIMARY KEY, name VARCHAR(255) COLLATE utf8mb4_0900_as_cs, ` +
 					`tags JSON, doc JSON, lists JSON, pattern VARCHAR(255) COLLATE utf8mb4_0900_as_cs, created_at DATETIME(6))`,
-				product: `CREATE TABLE product (id BIGINT PRIMARY KEY, name VARCHAR(255) COLLATE utf8mb4_0900_as_cs, metadata JSON, tags JSON)`,
+				product: `CREATE TABLE product (id BIGINT PRIMARY KEY, name VARCHAR(255) COLLATE utf8mb4_0900_as_cs, metadata JSON, tags JSON, items JSON)`,
 				list:    jsonListAsIs,
 			})
 			runFixesChecks(ctx, t, conn, mysql.New())
@@ -363,7 +369,7 @@ func TestDialectFixesOnSQLite(t *testing.T) {
 	conn := singleConn(ctx, t, "sqlite", ":memory:")
 	loadFixesRows(ctx, t, conn, fixesSchema{
 		people:  `CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, tags TEXT, doc TEXT, lists TEXT, pattern TEXT, created_at TEXT)`,
-		product: `CREATE TABLE product (id INTEGER PRIMARY KEY, name TEXT, metadata TEXT, tags TEXT)`,
+		product: `CREATE TABLE product (id INTEGER PRIMARY KEY, name TEXT, metadata TEXT, tags TEXT, items TEXT)`,
 		list:    jsonListAsIs,
 	})
 	runFixesChecks(ctx, t, conn, sqlite.New())
