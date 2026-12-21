@@ -180,7 +180,7 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 | Regex, pattern from a column | `x ~ col` | `x REGEXP col` | unsupported | `regexp_matches(x, col)` | `REGEXP_CONTAINS(x, col)` | `x RLIKE col` | `(x REGEXP CONCAT('[\\s\\S]*(?:', col, ')[\\s\\S]*')) = 1` |
 | JSON access | `->>'f'` | `->>'$.f'`, nested `->>'$.a.f'` | `json_extract()` | `->>'f'`, nested `(x->'a'->>'f')`; parenthesized as an operand&nbsp;[^dj] | `JSON_VALUE()` | `get_json_object()` | dot path `a.b.f` |
 | List concatenation | `\|\|` | `JSON_MERGE_PRESERVE()` | unsupported (no function joins two JSON arrays) | `\|\|` | `\|\|` | `\|\|` | n/a (no list values) |
-| `split()` | `STRING_TO_ARRAY()` | unsupported | unsupported | `STRING_SPLIT()` | `SPLIT()` | `split()` | unsupported |
+| `split()` | `regexp_split_to_array(s, '***=' \|\| d)` | unsupported | unsupported | `STRING_SPLIT()` | `SPLIT()` | `split()` | unsupported |
 | `indexOf()` | `POSITION(x IN s)` | `POSITION(x IN s)` | `INSTR(s, x)` | `POSITION(x IN s)` | `STRPOS(s, x)` | `POSITION(x IN s)` | `POSITION(x IN s)` |
 | `indexOf(x, offset)` | `CASE WHEN POSITION(x IN SUBSTRING(s, offset + 1)) > 0 THEN … + offset - 1 ELSE -1 END`; a literal offset is folded into the position (`SUBSTRING(s, 4)`), one that is not a literal is `CAST(… AS INTEGER)`; an offset at or past the end is -1; a negative literal offset is an error | same, without the cast | same, with `INSTR`, without the cast | same, without the cast | same, with `STRPOS`, without the cast | same, without the cast | same, with `CAST(… AS INT)`, in the sum as well |
 | `reverse()`, `lastIndexOf()` | `REVERSE()` | `REVERSE()` | unsupported | `REVERSE()` | `REVERSE()` | `REVERSE()` | `REVERSE()` |
@@ -193,6 +193,8 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 | UNNEST | `UNNEST(x)` | `JSON_TABLE(... COLUMNS(value TEXT PATH '$'))`; `JSON PATH` for elements read as JSON, such as objects | `json_each(x)` | `UNNEST(x) AS _t(v)`; a JSON array `UNNEST(CAST(x AS VARCHAR[])) AS _t(v)` | `UNNEST(x)` | `EXPLODE(x)` | none: `exists()` only, as a comparison on the field (see the notes below) |
 | Param placeholder&nbsp;[^ph] | `$1, $2` | `?, ?` | `?, ?` | `$1, $2` | `@p1, @p2` | `?, ?` | `?, ?` |
 | Timestamp cast | `TIMESTAMP WITH TIME ZONE` | `DATETIME` | `datetime()` | `TIMESTAMPTZ` | `TIMESTAMP` | `TIMESTAMP` | `TIMESTAMP` |
+| `time(s)` (SQL `TIME`) | `CAST(s AS TIME)` | `CAST(s AS TIME)` | `TIME(s)` | `CAST(s AS TIME)` | `CAST(s AS TIME)` | `CAST(s AS TIME)` (Spark 4.1+) | `CAST(s AS TIME)` |
+| `TIME` ± `interval()` | `x + INTERVAL '1 HOUR'` | `x + INTERVAL 1 HOUR` | `time(x, m)` | `x + INTERVAL 1 HOUR` | `TIME_ADD(x, INTERVAL 1 HOUR)` | `x + INTERVAL 1 HOUR` | `CAST(DATE_ADD(x, INTERVAL 1 HOUR) AS TIME)` |
 | Contains | `POSITION()` | `LOCATE()` | `INSTR()` | `CONTAINS()` | `STRPOS()` | `LOCATE()` | `LOCATE()` |
 | String `size()` | `LENGTH()` | `CHAR_LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | unsupported (`LENGTH` counts bytes) |
 | Bytes `size()` | `LENGTH()` | `LENGTH()` | `LENGTH()` | `octet_length()` | `LENGTH()` | `LENGTH()` | `LENGTH()` |
@@ -226,6 +228,35 @@ its membership is NULL there and its negation selects nothing, as CEL, which fai
 [^ph]: The default. `WithPlaceholderStyle(PlaceholderQuestion)` emits `?` for any
 dialect — see [Placeholder Style](#placeholder-style).
 
+#### NULL columns
+
+A NULL column is CEL's `null`, and so is a NULL element of a list of scalars:
+`null != "a"` is true, `null == "a"` false and `null in ["a"]` false, where
+SQL's `!=`, `=` and `IN` give NULL. Following the conformance suite's SPEC.md
+("NULL columns", "NULL list columns", "Comparisons with true and false"):
+
+- `!=` of a column (a variable, a field of a row-typed variable, or the element
+  of a comprehension over a list of scalars) and a literal, a parameter or
+  another column is null-safe wherever it is: `age != 20` is
+  `age IS DISTINCT FROM 20` on PostgreSQL, DuckDB and BigQuery,
+  `NOT (age <=> 20)` on MySQL and Spark, `age IS NOT 20` on SQLite and
+  `NOT age = 20` on OpenSearch. `==` keeps `=` at the top of the condition,
+  where FALSE and NULL select the same rows, and is null-safe below it
+  (`IS NOT DISTINCT FROM`, `<=>`, `IS`): `!(name == "a")` is
+  `NOT (name IS NOT DISTINCT FROM 'a')`. Below the top, `name in ["a", "b"]` is
+  `CASE WHEN name IS NULL THEN FALSE ELSE <membership> END` (MySQL's
+  `JSON_OVERLAPS` is false for NULL already). Any other operand, such as
+  `size(name)` or a JSON value, keeps the plain operators.
+- A list column that is NULL fails every operation in CEL: `size(list)` has no
+  `COALESCE` (`CARDINALITY(list)` on PostgreSQL), `all()` is
+  `CASE WHEN list IS NOT NULL THEN ... END` wherever it is, `exists()` and
+  `exists_one()` are guarded below the top, and membership below the top is
+  guarded on SQLite and DuckDB. BigQuery stores no NULL array and is never
+  guarded.
+- A boolean expression that is not a column compared with `true` or `false` is
+  `(e) != TRUE` wherever it is and `(e) = TRUE` below the top; a boolean column
+  keeps `IS TRUE`, `IS NOT TRUE` and so on.
+
 #### OpenSearch SQL notes
 
 OpenSearch is a search engine, so its SQL plugin has no array values, no JSON
@@ -242,13 +273,23 @@ Anything else returns `ErrUnsupportedDialectFeature`:
   null value cannot be told from a missing key.
 - `NOT c` is a `must_not` query, which also selects a document whose field is
   missing, so negation is pushed down to the leaves: `!(a && b)` →
-  `NOT a OR NOT b` (each pushed further), `!(x == 1)` → `x != 1`, `!(x < 1)` →
-  `x >= 1`, `!(x in ["a", "b"])` → `x != 'a' AND x != 'b'`, `!has(f)` →
-  `f IS NULL`, `!s.startsWith("a")` → `LOCATE('a', s) != 1`. Any other operand
-  of `!` is rejected.
+  `NOT a OR NOT b` (each pushed further), `!(x < 1)` → `x >= 1`,
+  `!has(f)` → `f IS NULL`, `!s.startsWith("a")` → `LOCATE('a', s) != 1`. For a
+  column `x`, `x = v` and `NOT x = v` are each other's negation, as CEL's
+  `null != v` is true: `x != 1` and `!(x == 1)` → `NOT x = 1`,
+  `!(x in ["a", "b"])` → `NOT x = 'a' AND NOT x = 'b'`; a JSON value takes the
+  inverse operator, `!(page.title == "a")` → `page.title != 'a'`. In the
+  condition of a conditional, which runs as a script, `x == v` is
+  `x IS NOT NULL AND x = v`. Any other operand of `!` is rejected.
 - Booleans: `b` → `b = true`, `!b` → `b = false`, `b == true` → `b = true`,
   `b != true` → `NOT b = true` (which, like `IS NOT TRUE`, selects a missing
-  `b`). `IS TRUE` and `IS FALSE` run on the legacy engine only.
+  `b`). `IS TRUE` and `IS FALSE` run on the legacy engine only. A condition
+  that is not a column compared with `true` or `false` is `(e) != true`, and
+  its negation takes the inverse operator: `!((x > 1) == false)` →
+  `(x > 1) != false`.
+- An integer literal branch of a conditional next to a branch that is not one
+  is `CAST(n AS LONG)`: the plugin requires one type for every branch, and an
+  int column is a `LONG`.
 - A boolean literal that is a condition is `1 = 0` or `1 = 1`: `x > 1 && false`
   → `x > 1 AND 1 = 0`, `!false` → `1 = 1`. The plugin drops a bare `TRUE` or
   `FALSE` in a condition.
@@ -256,7 +297,6 @@ Anything else returns `ErrUnsupportedDialectFeature`:
   - over a multi-valued field, one comparison of the element with a constant
     (`==`, `<`, `<=`, `>`, `>=`) is that comparison on the field, written on the
     left: `p.tags.exists(t, t == "sale")` → `p.tags = 'sale'`;
-    `!p.tags.exists(t, t == "sale")` → `NOT p.tags = 'sale'`;
   - over a literal list, the OR of the predicate for each element:
     `["a", "b"].exists(n, p.name == n)` → `(p.name = 'a' OR p.name = 'b')`;
   - over a `nested` field or a JSON list of objects, one comparison of a field
@@ -265,7 +305,8 @@ Anything else returns `ErrUnsupportedDialectFeature`:
 
   `all()`, `exists_one()`, `map()`, `filter()`, a comprehension inside another,
   and any other predicate (`!=`, two comparisons, a column or string function in
-  the predicate) are rejected, as is `!` of an `exists()` over objects.
+  the predicate) are rejected, as is `!` of any `exists()`: its `must_not`
+  also selects a document whose list is empty, missing or NULL.
 - A missing list cannot be told from an empty one, nor a JSON null from a
   missing key: `!` of an `exists()` over a list read from a JSON key, and `!=`
   of a `dyn` JSON value, or its `==` or `in` below the top of the condition, are

@@ -779,3 +779,29 @@ func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func()
 	w.WriteString(") = 'NULL'")
 	return nil
 }
+
+// WriteNullSafeComparison writes x IS NOT DISTINCT FROM v, or with negate
+// x IS DISTINCT FROM v, which compare a NULL as a value. It implements
+// dialect.NullSafeComparisonWriter.
+func (d *Dialect) WriteNullSafeComparison(w *strings.Builder, negate bool, writeLHS, writeRHS func() error) error {
+	if err := writeLHS(); err != nil {
+		return err
+	}
+	if negate {
+		w.WriteString(" IS DISTINCT FROM ")
+	} else {
+		w.WriteString(" IS NOT DISTINCT FROM ")
+	}
+	return writeRHS()
+}
+
+// WriteListLength writes array_length(expr), the length of a list column, which is
+// NULL for a NULL list. It implements dialect.ListLengthWriter.
+func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("array_length(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}

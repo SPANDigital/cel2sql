@@ -215,8 +215,23 @@ func TestOpenSearchIntegration(t *testing.T) {
 		{"negated comparison", `!(p.dims.width > 5.0)`, "p.dims.width <= 5.0", []string{"Doohickey", "Widget"}},
 		{"negated conjunction", `!(p.active && p.stock > 0)`, "p.active = false OR p.stock <= 0", []string{"Gadget", "Gizmo"}},
 		{"negated disjunction under AND", `p.price > 5.0 && !(p.name == "Gadget" || p.stock == 1)`,
-			"p.price > 5.0 AND p.name != 'Gadget' AND p.stock != 1", []string{"Widget"}},
-		{"negated in", `!(p.name in ["Widget", "Gadget"])`, "p.name != 'Widget' AND p.name != 'Gadget'", []string{"Doohickey", "Gizmo"}},
+			"p.price > 5.0 AND NOT p.name = 'Gadget' AND NOT p.stock = 1", []string{"Widget"}},
+		{"negated in", `!(p.name in ["Widget", "Gadget"])`, "NOT p.name = 'Widget' AND NOT p.name = 'Gadget'", []string{"Doohickey", "Gizmo"}},
+		// != of a column is a must_not query, which also selects a document
+		// with no value, as CEL's null != v is true.
+		{"inequality of a column", `p.name != "Widget"`, "NOT p.name = 'Widget'", []string{"Doohickey", "Gadget", "Gizmo"}},
+		{"negated equality", `!(p.stock == 0)`, "NOT p.stock = 0", []string{"Doohickey", "Gizmo", "Widget"}},
+		// In a conditional, which runs as a script, == of a column is NULL
+		// for a missing value, and is written x IS NOT NULL AND x = v.
+		{"ternary on an equality", `(p.name == "Gizmo" ? "y" : "n") == "y"`,
+			"(CASE p.name IS NOT NULL AND p.name = 'Gizmo' WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'y'", []string{"Gizmo"}},
+		// A comparison compared with true or false is (e) != true; its
+		// negation takes the inverse operator.
+		{"comparison not equal to true", `(p.stock > 1) != true`, "(p.stock > 1) != true", []string{"Gadget", "Gizmo"}},
+		{"negated comparison equal to false", `!((p.stock > 1) == false)`, "(p.stock > 1) != false", []string{"Doohickey", "Widget"}},
+		// An integer literal next to a LONG branch is cast to LONG.
+		{"ternary with an int column and a literal", `(p.stock > 1 ? p.stock : 100) > 50`,
+			"(CASE p.stock > 1 WHEN TRUE THEN p.stock WHEN FALSE THEN CAST(100 AS LONG) END) > 50", []string{"Doohickey", "Gadget", "Gizmo"}},
 		{"ternary on bare boolean", `(p.active ? "y" : "n") == "n"`, "", []string{"Gizmo"}},
 		{"startsWith", `p.name.startsWith("Wid")`, "LOCATE('Wid', p.name) = 1", []string{"Widget"}},
 		{"startsWith is case-sensitive", `p.name.startsWith("wid")`, "", []string{}},

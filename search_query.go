@@ -573,12 +573,13 @@ func (con *converter) writeSearchExistsComparison(iterRange *exprpb.Expr, shape 
 	return con.visit(shape.constant)
 }
 
-// visitSearchNegatedComprehension writes the negation of an exists() over a
-// list of scalars as NOT before its comparison: a document with no values has
-// an empty list, whose exists() is false, and the must_not of NOT selects it.
-// Over a list of objects the must_not would also select a document with an
-// element that lacks the field, and over a literal list there is no single
-// comparison, so those fail.
+// visitSearchNegatedComprehension rejects the negation of an exists(), whose
+// must_not has no form that selects what CEL's negation does: over a list of
+// objects it also selects a document with an element that lacks the field,
+// over a literal list there is no single comparison, and over a list of
+// scalars it selects a document with no values, whose list may be empty
+// (exists() false), missing from the JSON document or a NULL column (CEL
+// fails). An exists() that has no form at all fails with its own error.
 func (con *converter) visitSearchNegatedComprehension(expr *exprpb.Expr) error {
 	_, shape, err := con.searchExistsShapeOf(expr)
 	if err != nil {
@@ -587,14 +588,9 @@ func (con *converter) visitSearchNegatedComprehension(expr *exprpb.Expr) error {
 	if shape.literalList || shape.path != nil {
 		return errUnsupportedNegation("exists() over a list literal or a list of objects")
 	}
-	// A list read from a JSON key, missing or empty, has no values either
-	// way, and the must_not selects both, where CEL fails on a missing one
-	// (conformance SPEC.md, "Missing keys and JSON null").
-	if con.isJSONListAccess(expr.GetComprehensionExpr().GetIterRange()) {
-		return errUnsupportedNegation("exists() over a list read from a JSON key (a missing list cannot be told from an empty one)")
-	}
-	con.str.WriteString("NOT ")
-	return con.writeSearchExistsComparison(expr.GetComprehensionExpr().GetIterRange(), shape)
+	// Conformance SPEC.md, "Missing keys and JSON null" and "NULL list
+	// columns".
+	return errUnsupportedNegation("exists() over a list of scalars (a NULL or missing list cannot be told from an empty one)")
 }
 
 // isSQLDateTimeType reports whether typ is one of the SQL date and time types

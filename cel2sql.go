@@ -546,6 +546,12 @@ type converter struct {
 	// plugin runs them as a script, in which an exists() over a list held in
 	// a field has no value (conformance SPEC.md, "Conditionals").
 	searchValueDepth int
+	// inListColumnGuard is set while writeCallBinary writes a membership in
+	// a list column inside the guard it has written for it.
+	inListColumnGuard bool
+	// foldIterVars counts, by name, the iteration variables of the
+	// comprehensions foldEmptyLists is inside.
+	foldIterVars map[string]int
 	// foldedJSONValueIn holds, by the id of the literal that foldEmptyLists
 	// put in its place, the element of each membership in an empty list
 	// whose element is a JSON value that may be missing. The literal is
@@ -869,6 +875,9 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		if w, ok := con.dialect.(dialect.IntervalArithmeticWriter); ok {
 			return con.writeIntervalArithmetic(w, fun, lhs, rhs, lhsType)
 		}
+		if w, ok := con.dialect.(dialect.TimeIntervalArithmeticWriter); ok && intervalOperandType(lhsType, rhsType) == "TIME" {
+			return con.writeIntervalArithmetic(timeIntervalArithmetic{w}, fun, lhs, rhs, lhsType)
+		}
 	}
 	if (isTimestampRelatedType(lhsType) && isDurationRelatedType(rhsType)) ||
 		(isTimestampRelatedType(rhsType) && isDurationRelatedType(lhsType)) {
@@ -952,6 +961,20 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 	// fundamentally different pattern (e.g., SQLite's
 	// "EXISTS (SELECT 1 FROM json_each(array) WHERE value = elem)") instead of
 	// the caller emitting "elem = ANY(array)".
+	if fun == operators.In && isEmptyListLiteral(rhs) {
+		return con.writeEmptyListMembership(lhs, top)
+	}
+	// Below the top of the condition, membership in a list column that may
+	// be NULL is guarded where the dialect's membership is false for a NULL
+	// list (SPEC.md, "NULL list columns").
+	if fun == operators.In && !top && !searchQuery && !con.inListColumnGuard && con.guardsListColumn(rhs, true) {
+		return con.writeListColumnGuarded(rhs, true, func() error {
+			con.inListColumnGuard = true
+			defer func() { con.inListColumnGuard = false }()
+			return con.writeCallBinary(expr, whole, top)
+		})
+	}
+	con.inListColumnGuard = false
 	if fun == operators.In && (isListType(rhsType) || isFieldAccessExpression(rhs)) {
 		// JSON array membership: the dialect emits both the element and array.
 		if isFieldAccessExpression(rhs) && con.isJSONArrayField(rhs) {
@@ -992,9 +1015,34 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 					)
 				}
 			}
-			return con.dialect.WriteArrayMembership(&con.str, writeElem,
-				func() error { return con.visitMaybeNested(rhs, rhsParen) },
-			)
+			writeMembership := func() error {
+				return con.dialect.WriteArrayMembership(&con.str, writeElem,
+					func() error { return con.visitMaybeNested(rhs, rhsParen) },
+				)
+			}
+			// A NULL column is CEL's null, which is in no list, where its
+			// membership is NULL; below the top that matters (SPEC.md,
+			// "NULL columns").
+			if !top && !searchQuery && rhs.GetListExpr() != nil && con.isNullableColumn(lhs) {
+				return con.writeNullSafeMembership(lhs, writeMembership)
+			}
+			return writeMembership()
+		}
+	}
+
+	if fun == operators.Equals || fun == operators.NotEquals {
+		// A boolean expression that is not a column, compared with true or
+		// false (SPEC.md, "Comparisons with true and false").
+		if done, err := con.writeBoolLiteralComparison(fun, lhs, rhs, top); done || err != nil {
+			return err
+		}
+		// A column compared with a literal, a parameter or a column: !=
+		// wherever it is and == below the top are null-safe (SPEC.md,
+		// "NULL columns").
+		if (fun == operators.NotEquals || !top || searchQuery) && con.isNullSafeComparison(lhs, rhs) {
+			if done, err := con.writeNullSafeComparison(fun, lhs, rhs, lhsParen, rhsParen); done || err != nil {
+				return err
+			}
 		}
 	}
 
@@ -1093,15 +1141,46 @@ func (con *converter) visitCallConditional(expr *exprpb.Expr) error {
 		return err
 	}
 	con.str.WriteString(" WHEN TRUE THEN ")
-	if err := con.visit(args[1]); err != nil {
+	if err := con.writeConditionalBranch(args[1], args[2]); err != nil {
 		return err
 	}
 	con.str.WriteString(" WHEN FALSE THEN ")
-	if err := con.visit(args[2]); err != nil {
+	if err := con.writeConditionalBranch(args[2], args[1]); err != nil {
 		return err
 	}
 	con.str.WriteString(" END")
 	return nil
+}
+
+// writeConditionalBranch writes branch, one branch of a conditional whose
+// other branch is other. On a dialect whose CASE branches must have one type
+// (dialect.UniformCaseTypesDialect) an integer literal is an INTEGER and an
+// int column or arithmetic on one a LONG, so an integer literal next to a
+// branch that is not one is cast to the dialect's int type:
+// CAST(100 AS LONG) on OpenSearch (conformance SPEC.md, "Conditionals",
+// Branch types on OpenSearch).
+func (con *converter) writeConditionalBranch(branch, other *exprpb.Expr) error {
+	if u, ok := con.dialect.(dialect.UniformCaseTypesDialect); ok && u.UniformCaseTypes() &&
+		isIntLiteral(branch) && !isIntLiteral(other) {
+		con.str.WriteString("CAST(")
+		if err := con.visit(branch); err != nil {
+			return err
+		}
+		con.str.WriteString(" AS ")
+		con.dialect.WriteTypeName(&con.str, "int")
+		con.str.WriteString(")")
+		return nil
+	}
+	return con.visit(branch)
+}
+
+// isIntLiteral reports whether expr is an int or uint literal.
+func isIntLiteral(expr *exprpb.Expr) bool {
+	switch expr.GetConstExpr().GetConstantKind().(type) {
+	case *exprpb.Constant_Int64Value, *exprpb.Constant_Uint64Value:
+		return true
+	}
+	return false
 }
 
 func (con *converter) callContains(target *exprpb.Expr, args []*exprpb.Expr) error {
@@ -2018,7 +2097,7 @@ func (con *converter) callReverse(target *exprpb.Expr, args []*exprpb.Expr) erro
 func (con *converter) callSplit(target *exprpb.Expr, args []*exprpb.Expr) error {
 	// CEL split function: string.split(delimiter) or string.split(delimiter, limit)
 	// Without a limit, or with a negative one: the dialect's WriteSplit
-	// (STRING_TO_ARRAY(string, delimiter) on PostgreSQL).
+	// (regexp_split_to_array(string, '***=' || delimiter) on PostgreSQL).
 	//   limit = 0: CASE WHEN string IS NOT NULL THEN <empty list> END
 	//   limit = 1: CASE WHEN string IS NOT NULL THEN <list of string> END
 	//   limit >= 2: the dialect's WriteSplitWithLimit
@@ -2316,6 +2395,10 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 		return con.callInterval(target, args)
 	case "timestamp":
 		return con.callTimestampFromString(target, args)
+	case "time":
+		if target == nil && len(args) == 1 && intervalValueType(con.getType(expr)) == "TIME" {
+			return con.callTimeFromString(args[0])
+		}
 	case overloads.TimeGetFullYear,
 		overloads.TimeGetMonth,
 		overloads.TimeGetDate,
@@ -2434,6 +2517,14 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 				}
 				// For native arrays, use dialect-specific array length
 				dimension := con.getArrayDimension(argExpr)
+				// The length of a list column is NULL for a NULL column, as
+				// CEL fails on size(null) (conformance SPEC.md, "NULL list
+				// columns").
+				if lw, ok := con.dialect.(dialect.ListLengthWriter); ok && dimension == 1 && con.isListColumn(argExpr) {
+					return lw.WriteListLength(&con.str, func() error {
+						return con.visit(argExpr)
+					})
+				}
 				return con.dialect.WriteArrayLength(&con.str, dimension, func() error {
 					nested := isBinaryOrTernaryOperator(argExpr)
 					return con.visitMaybeNested(argExpr, nested)
@@ -2663,7 +2754,7 @@ func (con *converter) visitComprehension(expr *exprpb.Expr) error {
 	case ComprehensionExists:
 		return con.visitExistsComprehension(expr, info, top, underNot)
 	case ComprehensionExistsOne:
-		return con.visitExistsOneComprehension(expr, info)
+		return con.visitExistsOneComprehension(expr, info, top)
 	case ComprehensionMap:
 		return con.visitMapComprehension(expr, info)
 	case ComprehensionFilter:
@@ -2708,10 +2799,10 @@ func (con *converter) visitAllComprehension(expr *exprpb.Expr, info *Comprehensi
 	// counts an element that lacks the field as true, and all() is
 	// FALSE NOT IN (SELECT p ...) (conformance SPEC.md, "Missing keys and
 	// JSON null").
-	return con.writeJSONListGuarded(iterRange, form.guard, func() error {
+	return con.writeComprehensionGuarded(iterRange, form, func() error {
 		if form.anyOf {
 			// At the top, FALSE NOT IN runs as written on every engine.
-			compare := !top && !form.guard
+			compare := !top && !form.guarded()
 			if err := con.writeComprehensionAnyOf("FALSE NOT IN", iterRange, info, compare); err != nil {
 				return wrapConversionError(err, "visiting ALL comprehension")
 			}
@@ -2760,10 +2851,10 @@ func (con *converter) visitExistsComprehension(expr *exprpb.Expr, info *Comprehe
 	// false; and over a list of objects whose predicate reads a field it is
 	// TRUE IN (SELECT p ...), which is NULL where no element is true and one
 	// lacks the field (conformance SPEC.md, "Missing keys and JSON null").
-	return con.writeJSONListGuarded(iterRange, form.guard, func() error {
+	return con.writeComprehensionGuarded(iterRange, form, func() error {
 		if form.anyOf {
 			// Directly under NOT, TRUE IN runs as written on every engine.
-			compare := !underNot && !form.guard
+			compare := !underNot && !form.guarded()
 			if err := con.writeComprehensionAnyOf("TRUE IN", iterRange, info, compare); err != nil {
 				return wrapConversionError(err, "visiting EXISTS comprehension")
 			}
@@ -2787,7 +2878,7 @@ func (con *converter) visitExistsComprehension(expr *exprpb.Expr, info *Comprehe
 	})
 }
 
-func (con *converter) visitExistsOneComprehension(expr *exprpb.Expr, info *ComprehensionInfo) error {
+func (con *converter) visitExistsOneComprehension(expr *exprpb.Expr, info *ComprehensionInfo, top bool) error {
 	if !con.dialect.SupportsSubqueryExpressions() {
 		return fmt.Errorf("%w: exists_one comprehension requires a subquery expression, which the %s dialect does not support", ErrUnsupportedDialectFeature, con.dialect.Name())
 	}
@@ -2795,6 +2886,10 @@ func (con *converter) visitExistsOneComprehension(expr *exprpb.Expr, info *Compr
 	if comprehension == nil {
 		return newConversionError(errMsgUnsupportedComprehension, "expression is not a comprehension (EXISTS_ONE)")
 	}
+
+	// The form is worked out before the name is bound: the range is read in
+	// the scope outside the comprehension.
+	form := con.comprehensionFormOf(expr, info, top)
 
 	// Every reference to the iteration variable is written by the dialect,
 	// which knows whether its own comprehension source binds the alias to a
@@ -2807,20 +2902,55 @@ func (con *converter) visitExistsOneComprehension(expr *exprpb.Expr, info *Compr
 
 	iterRange := comprehension.GetIterRange()
 
-	con.str.WriteString("(SELECT COUNT(*) FROM ")
+	// Below the top of the condition, exists_one() over a list read from a
+	// JSON key or over a list column is guarded, as exists() is. Over a list
+	// of objects whose predicate reads a field it is
+	// (SELECT CASE WHEN COUNT(*) = COUNT(p) THEN COUNT(CASE WHEN p THEN 1 END)
+	// = 1 END FROM ...) wherever it is: CEL fails if p fails on any element,
+	// even where it is true of one other, and COUNT(*) ... WHERE p passes over
+	// it (conformance SPEC.md, "Missing keys and JSON null").
+	return con.writeComprehensionGuarded(iterRange, form, func() error {
+		if form.anyOf && info.Predicate != nil {
+			return con.writeExistsOneAnyOf(iterRange, info)
+		}
+		con.str.WriteString("(SELECT COUNT(*) FROM ")
+		if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
+			return wrapConversionError(err, "visiting iter range in EXISTS_ONE comprehension")
+		}
+
+		if info.Predicate != nil {
+			con.str.WriteString(" WHERE ")
+			con.nextAtTop = true
+			if err := con.visitCondition(info.Predicate); err != nil {
+				return wrapConversionError(err, "visiting predicate in EXISTS_ONE comprehension")
+			}
+		}
+
+		con.str.WriteString(") = 1")
+		return nil
+	})
+}
+
+// writeExistsOneAnyOf writes exists_one() over a list of objects whose
+// predicate p reads a field of the element:
+// (SELECT CASE WHEN COUNT(*) = COUNT(p) THEN COUNT(CASE WHEN p THEN 1 END) = 1
+// END FROM <elements>). It is NULL unless p is not NULL on every element, and
+// false over no elements. p is a value, below the top of the condition, and
+// is written twice, its parameters bound twice.
+func (con *converter) writeExistsOneAnyOf(iterRange *exprpb.Expr, info *ComprehensionInfo) error {
+	con.str.WriteString("(SELECT CASE WHEN COUNT(*) = COUNT(")
+	if err := con.visitCondition(info.Predicate); err != nil {
+		return wrapConversionError(err, "visiting predicate in EXISTS_ONE comprehension")
+	}
+	con.str.WriteString(") THEN COUNT(CASE WHEN ")
+	if err := con.visitCondition(info.Predicate); err != nil {
+		return wrapConversionError(err, "visiting predicate in EXISTS_ONE comprehension")
+	}
+	con.str.WriteString(" THEN 1 END) = 1 END FROM ")
 	if err := con.writeComprehensionSource(iterRange, info.IterVar); err != nil {
 		return wrapConversionError(err, "visiting iter range in EXISTS_ONE comprehension")
 	}
-
-	if info.Predicate != nil {
-		con.str.WriteString(" WHERE ")
-		con.nextAtTop = true
-		if err := con.visitCondition(info.Predicate); err != nil {
-			return wrapConversionError(err, "visiting predicate in EXISTS_ONE comprehension")
-		}
-	}
-
-	con.str.WriteString(") = 1")
+	con.str.WriteString(")")
 	return nil
 }
 

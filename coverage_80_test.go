@@ -139,7 +139,7 @@ func TestVisitExistsOneComprehension_EdgeCases(t *testing.T) {
 		{
 			name:     "exists_one with negation in predicate",
 			expr:     "data.numbers.exists_one(x, x != 0 && x < 5)",
-			expected: "(SELECT COUNT(*) FROM UNNEST(data.numbers) AS x WHERE x != 0 AND x < 5) = 1",
+			expected: "(SELECT COUNT(*) FROM UNNEST(data.numbers) AS x WHERE x IS DISTINCT FROM 0 AND x < 5) = 1",
 		},
 		{
 			name:     "exists_one used in larger expression",
@@ -438,7 +438,7 @@ func TestVisitAllComprehension_EdgeCases(t *testing.T) {
 		{
 			name:     "all with nested parentheses",
 			expr:     "data.numbers.all(x, ((x > 5) && (x < 50)) || (x == 100))",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 5 AND x < 50 OR x = 100))",
+			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 5 AND x < 50 OR x IS NOT DISTINCT FROM 100))",
 		},
 		{
 			name:     "all with string operations",
@@ -463,7 +463,7 @@ func TestVisitAllComprehension_EdgeCases(t *testing.T) {
 		{
 			name:     "all with inequality",
 			expr:     "data.numbers.all(x, x != 0)",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x != 0))",
+			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x IS DISTINCT FROM 0))",
 		},
 		{
 			name:     "all in ternary expression",

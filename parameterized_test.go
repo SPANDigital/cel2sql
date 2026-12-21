@@ -132,7 +132,7 @@ func TestConvertParameterized(t *testing.T) {
 		{
 			name:           "parameter ordering matches placeholders",
 			celExpr:        `name == "First" && age == 1 && salary == 100.0 && name != "Second"`,
-			wantSQL:        "name = $1 AND age = $2 AND salary = $3 AND name != $4",
+			wantSQL:        "name = $1 AND age = $2 AND salary = $3 AND name IS DISTINCT FROM $4",
 			wantParamCount: 4,
 			wantParams:     []any{"First", int64(1), 100.0, "Second"},
 		},
@@ -323,7 +323,7 @@ func TestConvertParameterized_Comprehensions(t *testing.T) {
 		{
 			name:           "all() with parameterized predicate",
 			celExpr:        `scores.all(x, x > 50)`,
-			wantSQL:        "NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS x WHERE NOT (x > $1))",
+			wantSQL:        "CASE WHEN scores IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS x WHERE NOT (x > $1)) END",
 			wantParamCount: 1,
 			wantParams:     []any{int64(50)},
 		},

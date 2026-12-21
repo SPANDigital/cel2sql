@@ -140,7 +140,7 @@ func TestComprehensionWithComplexNestedExpressions(t *testing.T) {
 		{
 			name:     "all with nested parentheses",
 			cel:      `data.numbers.all(x, ((x > 0) && (x < 100)) || (x == 0))`,
-			expected: `NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0 AND x < 100 OR x = 0))`,
+			expected: `NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0 AND x < 100 OR x IS NOT DISTINCT FROM 0))`,
 		},
 	}
 
@@ -197,7 +197,7 @@ func TestComprehensionEdgeCasesWithEmptyLists(t *testing.T) {
 		{
 			name:     "filter on potentially empty list",
 			cel:      `data.numbers.filter(x, x != 0)`,
-			expected: `ARRAY(SELECT x FROM UNNEST(data.numbers) AS x WHERE x != 0)`,
+			expected: `ARRAY(SELECT x FROM UNNEST(data.numbers) AS x WHERE x IS DISTINCT FROM 0)`,
 		},
 		{
 			name:     "map on potentially empty list",

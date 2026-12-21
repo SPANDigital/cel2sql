@@ -129,7 +129,7 @@ func TestConvert(t *testing.T) {
 		{
 			name:    "time",
 			args:    args{source: `fixed_time == time("18:00:00")`},
-			want:    "fixed_time = TIME('18:00:00')",
+			want:    "fixed_time = CAST('18:00:00' AS TIME)",
 			wantErr: false,
 		},
 		{
@@ -159,13 +159,13 @@ func TestConvert(t *testing.T) {
 		{
 			name:    "time_add",
 			args:    args{source: `time("09:00:00") + interval(1, MINUTE)`},
-			want:    "TIME('09:00:00') + INTERVAL '1 MINUTE'",
+			want:    "CAST('09:00:00' AS TIME) + INTERVAL '1 MINUTE'",
 			wantErr: false,
 		},
 		{
 			name:    "time_sub",
 			args:    args{source: `time("09:00:00") - interval(1, MINUTE)`},
-			want:    "TIME('09:00:00') - INTERVAL '1 MINUTE'",
+			want:    "CAST('09:00:00' AS TIME) - INTERVAL '1 MINUTE'",
 			wantErr: false,
 		},
 		{

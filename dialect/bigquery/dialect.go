@@ -712,3 +712,49 @@ func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func()
 	w.WriteString(") = 'null'")
 	return nil
 }
+
+// WriteTimeIntervalArithmetic writes TIME_ADD(x, interval) or
+// TIME_SUB(x, interval): BigQuery's interval operators take a DATE, a
+// DATETIME or a TIMESTAMP, not a TIME. It implements
+// dialect.TimeIntervalArithmeticWriter.
+func (d *Dialect) WriteTimeIntervalArithmetic(w *strings.Builder, op string, writeTime, writeInterval func() error) error {
+	if op == "+" {
+		w.WriteString("TIME_ADD(")
+	} else {
+		w.WriteString("TIME_SUB(")
+	}
+	if err := writeTime(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	if err := writeInterval(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteNullSafeComparison writes x IS NOT DISTINCT FROM v, or with negate
+// x IS DISTINCT FROM v, which compare a NULL as a value. It implements
+// dialect.NullSafeComparisonWriter.
+func (d *Dialect) WriteNullSafeComparison(w *strings.Builder, negate bool, writeLHS, writeRHS func() error) error {
+	if err := writeLHS(); err != nil {
+		return err
+	}
+	if negate {
+		w.WriteString(" IS DISTINCT FROM ")
+	} else {
+		w.WriteString(" IS NOT DISTINCT FROM ")
+	}
+	return writeRHS()
+}
+
+// CoalesceJSONListMembership returns true: membership in a list that holds a
+// null and not the value is NULL, where CEL's in is false. It implements
+// dialect.JSONListMembershipCoalescer.
+func (d *Dialect) CoalesceJSONListMembership() bool { return true }
+
+// ListColumnsAreNeverNull returns true: BigQuery stores no NULL array, and a
+// NULL written to an ARRAY column is read back as an empty one. It implements
+// dialect.NonNullListColumnsDialect.
+func (d *Dialect) ListColumnsAreNeverNull() bool { return true }

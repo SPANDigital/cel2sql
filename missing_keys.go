@@ -130,7 +130,11 @@ func (con *converter) jsonListMembershipPropagatesNull() bool {
 // THEN ... END, the elem tested where it is a JSON value that may be missing,
 // unless the dialect's membership is NULL there already. A JSON value sought
 // is written through dialect.JSONValueMembershipWriter where the dialect has
-// it: on MySQL v MEMBER OF(list), which is NULL for a NULL v.
+// it: on MySQL v MEMBER OF(list), which is NULL for a NULL v. On a dialect
+// whose membership is NULL for a list that holds a null and not the value
+// (dialect.JSONListMembershipCoalescer) the guarded form is
+// COALESCE(<membership>, FALSE), guarded even where the dialect's membership
+// is NULL for a NULL list, since the COALESCE would make that FALSE.
 func (con *converter) writeJSONListMembership(elem, list *exprpb.Expr, elemParen, top bool) error {
 	writeElem := func() error { return con.visitMaybeNested(elem, elemParen) }
 	writeList := func() error { return con.visitNestedJSONForArray(list) }
@@ -143,8 +147,23 @@ func (con *converter) writeJSONListMembership(elem, list *exprpb.Expr, elemParen
 		}
 		return con.writeNestedJSONArrayMembership(list, writeElem, writeList)
 	}
-	if top || con.jsonListMembershipPropagatesNull() {
+	cw, ok := con.dialect.(dialect.JSONListMembershipCoalescer)
+	coalesce := ok && cw.CoalesceJSONListMembership()
+	if top || (con.jsonListMembershipPropagatesNull() && !coalesce) {
 		return writeForm()
+	}
+	if coalesce {
+		// The list may hold a null and not the value, for which the form is
+		// NULL and CEL's in false (SPEC.md, "NULL columns").
+		inner := writeForm
+		writeForm = func() error {
+			con.str.WriteString("COALESCE(")
+			if err := inner(); err != nil {
+				return err
+			}
+			con.str.WriteString(", FALSE)")
+			return nil
+		}
 	}
 	con.str.WriteString("CASE WHEN ")
 	if elemIsJSONValue {
@@ -228,38 +247,72 @@ func (con *converter) isJSONNumberInList(elem *exprpb.Expr, listType *exprpb.Typ
 	return isNumericType(con.getType(elem)) || isNumericType(listType.GetListType().GetElemType())
 }
 
-// comprehensionForm is how an all() or exists() is written, by
+// comprehensionForm is how an all(), exists() or exists_one() is written, by
 // comprehensionFormOf.
 type comprehensionForm struct {
 	// guard: the range is a list read from a JSON key, which is NULL where
 	// the key is missing, and the comprehension is guarded,
 	// CASE WHEN <list> IS NOT NULL THEN ... END.
 	guard bool
+	// columnGuard: the range is a list column that may be NULL, and the
+	// comprehension is guarded, CASE WHEN <column> IS NOT NULL THEN ... END
+	// (conformance SPEC.md, "NULL list columns").
+	columnGuard bool
 	// anyOf: the range is a list of JSON objects and the predicate reads a
 	// field of the element, which is NULL where the element lacks it. exists()
 	// is then TRUE IN (SELECT <predicate> FROM <elements>) and all()
 	// FALSE NOT IN (...), SQL's own any-of, which is NULL where no element
-	// decides and one is NULL, as CEL's fails.
+	// decides and one is NULL, as CEL's fails. exists_one() is
+	// (SELECT CASE WHEN COUNT(*) = COUNT(p) THEN COUNT(CASE WHEN p THEN 1 END)
+	// = 1 END FROM <elements>), NULL unless p is not NULL on every element.
 	anyOf bool
+}
+
+// guarded reports whether the form is in a CASE that guards its range.
+func (f comprehensionForm) guarded() bool {
+	return f.guard || f.columnGuard
 }
 
 // comprehensionFormOf works out how the comprehension expr, of the type info
 // names, is written at the top of a condition or below it. all() is guarded
 // and written as an any-of wherever it is; exists() only below the top, since
 // at the top EXISTS (... WHERE p), which passes over an element whose p is
-// NULL, selects the same rows. Other comprehensions keep their forms.
+// NULL, selects the same rows. exists_one() is guarded below the top only,
+// and written as an any-of wherever it is: COUNT(*) ... WHERE p passes over
+// an element whose p is NULL, which is wrong at the top too. Other
+// comprehensions keep their forms.
 func (con *converter) comprehensionFormOf(expr *exprpb.Expr, info *ComprehensionInfo, top bool) comprehensionForm {
-	if info.Type != ComprehensionAll && (info.Type != ComprehensionExists || top) {
+	guardHere := !top
+	switch info.Type {
+	case ComprehensionAll:
+		guardHere = true
+	case ComprehensionExists:
+		if top {
+			return comprehensionForm{}
+		}
+	case ComprehensionExistsOne:
+	default:
 		return comprehensionForm{}
 	}
 	comprehension := expr.GetComprehensionExpr()
 	iterRange := comprehension.GetIterRange()
 	objectUse := usesFieldsOf(comprehension.GetLoopStep(), info.IterVar)
 	return comprehensionForm{
-		guard: con.isJSONListAccess(iterRange),
+		guard:       guardHere && con.isJSONListAccess(iterRange),
+		columnGuard: guardHere && con.guardsListColumn(iterRange, false),
 		anyOf: info.Predicate != nil && usesFieldsOf(info.Predicate, info.IterVar) &&
 			con.iterRangeYieldsJSON(iterRange, objectUse),
 	}
+}
+
+// writeComprehensionGuarded writes what write writes, guarded as form says:
+// by a list read from a JSON key (writeJSONListGuarded) or by a list column
+// (writeListColumnGuarded).
+func (con *converter) writeComprehensionGuarded(iterRange *exprpb.Expr, form comprehensionForm, write func() error) error {
+	if form.columnGuard {
+		return con.writeListColumnGuarded(iterRange, true, write)
+	}
+	return con.writeJSONListGuarded(iterRange, form.guard, write)
 }
 
 // writeComprehensionAnyOf writes <prefix> (SELECT <predicate> FROM <source>),
@@ -301,7 +354,8 @@ func (con *converter) notOperandIsCase(expr *exprpb.Expr) bool {
 		return false
 	}
 	form := con.comprehensionFormOf(expr, info, false)
-	return form.guard || form.anyOf
+	// exists_one()'s any-of is a scalar subquery, in parentheses already.
+	return form.guarded() || (form.anyOf && info.Type != ComprehensionExistsOne)
 }
 
 // writeFoldedJSONValueIn writes, below the top of the condition, the literal
