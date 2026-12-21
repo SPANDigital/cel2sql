@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.12.0] - 2026-12-21
 ### Fixed
 - **`size()` of a `split()` takes no `COALESCE(..., 0)`** (conformance suite v0.14.1, SPEC.md, "Splitting a string"): `name.split(" ").size() == 3` is `CARDINALITY(STRING_TO_ARRAY(name, ' ')) = 3` on PostgreSQL, `array_length(STRING_SPLIT(name, ' ')) = 3` on DuckDB and `size(split(name, ' ')) = 3` on Spark, and so with a limit (`CARDINALITY((STRING_TO_ARRAY(name, ' '))[1:2])`). The split of a NULL string is NULL, and CEL fails on `null.split(...)`, but `COALESCE` made its length 0, so `pattern.split(" ").size() < 1` selected every row whose `pattern` is NULL (PostgreSQL 16 and 17, DuckDB 1.4.5, 1.5.6, 2.0.0 and 2.0.1). On PostgreSQL the length is `CARDINALITY`, as `ARRAY_LENGTH(a, 1)` is NULL for an empty array. BigQuery already wrote `ARRAY_LENGTH(SPLIT(...))`; MySQL, SQLite and OpenSearch are unchanged. The size of a native array column keeps its form. The choice goes through a new optional interface, `dialect.SplitLengthWriter`, which PostgreSQL, DuckDB and Spark implement; `dialect.Dialect` does not change. **Who is affected:** callers comparing the SQL text, and those relying on the size of a NULL string's split being 0.
 
