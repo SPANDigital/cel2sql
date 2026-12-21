@@ -214,7 +214,7 @@ func TestEndToEndConversion(t *testing.T) {
 			`nested(p.variants.attrs.color, p.variants) = 'red'`},
 		{`!p.active || p.stock == 0`, `p.active = false OR p.stock = 0`},
 		{`!(p.active && p.stock > 0)`, `p.active = false OR p.stock <= 0`},
-		{`!(p.name in ["a", "b"])`, `p.name != 'a' AND p.name != 'b'`},
+		{`!(p.name in ["a", "b"])`, `NOT p.name = 'a' AND NOT p.name = 'b'`},
 		{`p.name in ["a", "b"] && p.created_at < timestamp("2024-06-01T00:00:00Z")`,
 			`p.name IN ('a', 'b') AND p.created_at < CAST('2024-06-01T00:00:00Z' AS TIMESTAMP)`},
 		{`has(p.dims.height)`, `p.dims.height IS NOT NULL`},

@@ -80,7 +80,7 @@
     opensearch: 1 + 2 = 3
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 - id: operators/modulo
   cel: 5 % 3 == 2
@@ -95,7 +95,7 @@
     opensearch: MOD(5, 3) = 2
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 - id: operators/string_concat
   cel: |-
@@ -118,7 +118,7 @@
       CONCAT('a', 'b') = 'ab'
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 - id: operators/list_concat_in
   note: |-
@@ -136,7 +136,7 @@
     dialects: [sqlite, opensearch]
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 - id: operators/list_concat_literals_membership
   note: |-
@@ -212,7 +212,7 @@
     opensearch: salary < 100000.0 * 100000.0
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 - id: operators/double_literal_product_with_fraction
   note: |-
@@ -229,7 +229,7 @@
     opensearch: salary < 123456789.5 * 123456789.5
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
     except:
       duckdb: |-
         A product of two DECIMAL literals whose digits together do not fit in 64 bits fails on 1.4.5, 1.5.6 and 2.0.0 ("Overflow in multiplication of DECIMAL(18) (1234567895 * 1234567895)"). The suite accepts this to keep the literal readable; see SPEC.md, "Double literals". Written 1.234567895e8, each literal would be a DOUBLE.
@@ -249,7 +249,7 @@
     opensearch: salary < 1e16 * 1e16
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 - id: operators/double_literal_product_small
   note: |-
@@ -266,7 +266,7 @@
     opensearch: salary >= 1e-10 * 1e-10 * 1e-10 * 1e-10
   rows:
     dataset: people
-    ids: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 - id: operators/double_literal_large_magnitudes
   note: |-
@@ -300,7 +300,7 @@
     opensearch: salary > 0.0 AND salary * 0.001 > 0.0001 AND salary * 1e-5 < 9.999e-5
   rows:
     dataset: people
-    ids: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 - id: operators/double_literal_extremes
   note: |-
@@ -317,7 +317,7 @@
     opensearch: salary >= 5e-324 AND salary < 1.7976931348623157e308
   rows:
     dataset: people
-    ids: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 - id: operators/double_literal_negative
   note: |-
@@ -334,7 +334,7 @@
     opensearch: height > -0.0 AND salary > -1.5e16
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 - id: operators/not_and_pushed_down
   note: |-
@@ -360,11 +360,11 @@
       age <= 30 OR page.title != 'about'
   rows:
     dataset: people
-    ids: [1, 2, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 17, 23, 24, 25, 26]
+    ids: [1, 2, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 17, 23, 24, 25, 26, 27, 28]
 
 - id: operators/not_or_pushed_down
   note: |-
-    A negated disjunction is a conjunction of the negations. On OpenSearch the negation is pushed down: age >= 18 AND page.title != 'home'. NOT (age < 18 OR page.title = 'home') selects every row of 18 and over with no title, where CEL fails (SPEC.md, "OpenSearch", "Negation"). Only rows 3 (about) and 17 (test) have a title other than home.
+    A negated disjunction is a conjunction of the negations. On OpenSearch the negation is pushed down: age >= 18 AND page.title != 'home'. NOT (age < 18 OR page.title = 'home') selects every row of 18 and over with no title, where CEL fails (SPEC.md, "OpenSearch", "Negation"). Only rows 3 (about) and 17 (test) have a title other than home. From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     !(age < 18 || page.title == "home")
   env: default
@@ -386,33 +386,33 @@
       age >= 18 AND page.title != 'home'
   rows:
     dataset: people
-    ids: [3, 17]
+    ids: [3, 17, 27]
 
 - id: operators/not_and_operand_of_and
   note: |-
-    A negated conjunction as an operand of AND. On OpenSearch the negation pushed down is a disjunction, which is written in parentheses: (age < 18 OR page.title != 'home') AND name != 'Bob'. Without them AND binds first, and age < 18 OR (page.title != 'home' AND name != 'Bob') selects row 2, Bob, who is 17 (SPEC.md, "OpenSearch", "Negation").
+    A negated conjunction as an operand of AND. On OpenSearch the negation pushed down is a disjunction, which is written in parentheses: (age < 18 OR page.title != 'home') AND NOT name = 'Bob'. Without them AND binds first, and age < 18 OR (page.title != 'home' AND name != 'Bob') selects row 2, Bob, who is 17 (SPEC.md, "OpenSearch", "Negation"). From v0.16.0 row 27's title is the empty string, which is another title too, and is selected. From v0.16.0 name != "Bob" is null-safe, as != of a column is wherever it is, and NOT name = 'Bob' on OpenSearch (SPEC.md, "NULL columns"). Row 29's name and age are NULL; age >= 18 fails there in CEL. Before v0.16.0 it was name != 'Bob'.
   cel: |-
     !(age >= 18 && page.title == "home") && name != "Bob"
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      NOT (age >= 18 AND page->>'title' = 'home') AND name != 'Bob'
+      NOT (age >= 18 AND page->>'title' = 'home') AND name IS DISTINCT FROM 'Bob'
     mysql: |-
-      NOT (age >= 18 AND page->>'$.title' = 'home') AND name != 'Bob'
+      NOT (age >= 18 AND page->>'$.title' = 'home') AND NOT (name <=> 'Bob')
     sqlite: |-
-      NOT (age >= 18 AND json_extract(page, '$.title') = 'home') AND name != 'Bob'
+      NOT (age >= 18 AND json_extract(page, '$.title') = 'home') AND name IS NOT 'Bob'
     duckdb: |-
-      NOT (age >= 18 AND (page->>'title') = 'home') AND name != 'Bob'
+      NOT (age >= 18 AND (page->>'title') = 'home') AND name IS DISTINCT FROM 'Bob'
     bigquery: |-
-      NOT (age >= 18 AND JSON_VALUE(page, '$.title') = 'home') AND name != 'Bob'
+      NOT (age >= 18 AND JSON_VALUE(page, '$.title') = 'home') AND name IS DISTINCT FROM 'Bob'
     spark: |-
-      NOT (age >= 18 AND get_json_object(page, '$.title') = 'home') AND name != 'Bob'
+      NOT (age >= 18 AND get_json_object(page, '$.title') = 'home') AND NOT (name <=> 'Bob')
     opensearch: |-
-      (age < 18 OR page.title != 'home') AND name != 'Bob'
+      (age < 18 OR page.title != 'home') AND NOT name = 'Bob'
   rows:
     dataset: people
-    ids: [3, 12, 13, 17]
+    ids: [3, 12, 13, 17, 27]
 
 - id: operators/not_of_not
   note: |-
@@ -458,3 +458,33 @@
   rows:
     dataset: people
     ids: [2]
+
+- id: operators/conditional_int_column_and_literal
+  note: |-
+    A conditional whose branches are an int column and an int literal. Rows whose age is 30 or less take 100, which is more than 40; of the others only row 3, 45, is more than 40. On OpenSearch the column is a LONG and the literal an INTEGER, and a CASE whose branches differ in type is refused ("All result types of CASE clause must be the same, but found [LONG, INTEGER]"); the literal is written CAST(100 AS LONG) there (SPEC.md, "Conditionals").
+  cel: '(age > 30 ? age : 100) > 40'
+  env: default
+  sql:
+    postgresql: (CASE age > 30 WHEN TRUE THEN age WHEN FALSE THEN 100 END) > 40
+    mysql: (CASE age > 30 WHEN TRUE THEN age WHEN FALSE THEN 100 END) > 40
+    sqlite: (CASE age > 30 WHEN TRUE THEN age WHEN FALSE THEN 100 END) > 40
+    duckdb: (CASE age > 30 WHEN TRUE THEN age WHEN FALSE THEN 100 END) > 40
+    bigquery: (CASE age > 30 WHEN TRUE THEN age WHEN FALSE THEN 100 END) > 40
+    spark: (CASE age > 30 WHEN TRUE THEN age WHEN FALSE THEN 100 END) > 40
+    opensearch: (CASE age > 30 WHEN TRUE THEN age WHEN FALSE THEN CAST(100 AS LONG) END) > 40
+  params:
+    sql:
+      postgresql: (CASE age > $1 WHEN TRUE THEN age WHEN FALSE THEN $2 END) > $3
+      mysql: (CASE age > ? WHEN TRUE THEN age WHEN FALSE THEN ? END) > ?
+      sqlite: (CASE age > ? WHEN TRUE THEN age WHEN FALSE THEN ? END) > ?
+      duckdb: (CASE age > $1 WHEN TRUE THEN age WHEN FALSE THEN $2 END) > $3
+      bigquery: (CASE age > @p1 WHEN TRUE THEN age WHEN FALSE THEN @p2 END) > @p3
+      spark: (CASE age > ? WHEN TRUE THEN age WHEN FALSE THEN ? END) > ?
+      opensearch: (CASE age > ? WHEN TRUE THEN age WHEN FALSE THEN CAST(? AS LONG) END) > ?
+    values:
+      - {int: 30}
+      - {int: 100}
+      - {int: 40}
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 23, 24, 25, 26, 27, 28]

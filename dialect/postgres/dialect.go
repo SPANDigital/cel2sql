@@ -558,13 +558,20 @@ func (d *Dialect) WriteContains(w *strings.Builder, writeHaystack, writeNeedle f
 	return nil
 }
 
-// WriteSplit writes STRING_TO_ARRAY(string, delimiter) for PostgreSQL.
+// WriteSplit writes regexp_split_to_array(string, '***=' || delimiter) for
+// PostgreSQL. The director ***= makes the rest of the pattern a literal
+// string, so no character of the delimiter is special. Unlike
+// STRING_TO_ARRAY, which gives {} for an empty string and {s} for an empty
+// delimiter, it splits as CEL does: [""] and the characters of s. The
+// delimiter is concatenated rather than folded into the pattern, so that it is
+// written, and bound, as it is elsewhere (conformance SPEC.md, "Splitting a
+// string").
 func (d *Dialect) WriteSplit(w *strings.Builder, writeStr, writeDelim func() error) error {
-	w.WriteString("STRING_TO_ARRAY(")
+	w.WriteString("regexp_split_to_array(")
 	if err := writeStr(); err != nil {
 		return err
 	}
-	w.WriteString(", ")
+	w.WriteString(", '***=' || ")
 	if err := writeDelim(); err != nil {
 		return err
 	}
@@ -574,7 +581,7 @@ func (d *Dialect) WriteSplit(w *strings.Builder, writeStr, writeDelim func() err
 
 // WriteSplitWithLimit writes CEL's split with a limit of 2 or more for
 // PostgreSQL: at most limit pieces, the last holding the rest of the string.
-// STRING_TO_ARRAY has no limit, so where the full split A has more than limit
+// regexp_split_to_array has no limit, so where the full split A has more than limit
 // pieces the first limit - 1 are kept and the rest joined back with the
 // delimiter as the last one:
 //
@@ -778,3 +785,38 @@ func (d *Dialect) WriteJSONNullTest(w *strings.Builder, isJSONB bool, writeBase 
 	w.WriteString(") = 'null'")
 	return nil
 }
+
+// WriteNullSafeComparison writes x IS NOT DISTINCT FROM v, or with negate
+// x IS DISTINCT FROM v, which compare a NULL as a value. It implements
+// dialect.NullSafeComparisonWriter.
+func (d *Dialect) WriteNullSafeComparison(w *strings.Builder, negate bool, writeLHS, writeRHS func() error) error {
+	if err := writeLHS(); err != nil {
+		return err
+	}
+	if negate {
+		w.WriteString(" IS DISTINCT FROM ")
+	} else {
+		w.WriteString(" IS NOT DISTINCT FROM ")
+	}
+	return writeRHS()
+}
+
+// CoalesceJSONListMembership returns true: membership in a list that holds a
+// null and not the value is NULL, where CEL's in is false. It implements
+// dialect.JSONListMembershipCoalescer.
+func (d *Dialect) CoalesceJSONListMembership() bool { return true }
+
+// WriteListLength writes CARDINALITY(expr), the length of a list column, which is
+// NULL for a NULL list and 0 for an empty one, where ARRAY_LENGTH(expr, 1) is NULL. It implements dialect.ListLengthWriter.
+func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("CARDINALITY(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// ListMembershipPropagatesNull returns true: membership in a NULL list column
+// is NULL. It implements dialect.ListMembershipNullPropagator.
+func (d *Dialect) ListMembershipPropagatesNull() bool { return true }

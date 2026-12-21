@@ -197,7 +197,7 @@ type Dialect interface {
 	WriteContains(w *strings.Builder, writeHaystack, writeNeedle func() error) error
 
 	// WriteSplit writes a string split expression.
-	// For PostgreSQL: STRING_TO_ARRAY(string, delimiter).
+	// For PostgreSQL: regexp_split_to_array(string, '***=' || delimiter).
 	WriteSplit(w *strings.Builder, writeStr, writeDelim func() error) error
 
 	// WriteSplitWithLimit writes a string split expression with a limit of 2
@@ -207,7 +207,7 @@ type Dialect interface {
 	// are written by the converter (conformance SPEC.md, "Splitting a string").
 	// For PostgreSQL: CASE WHEN CARDINALITY(A) > n THEN (A)[1:n-1] ||
 	// ARRAY_TO_STRING((A)[n:], delimiter) ELSE A END, with A the
-	// STRING_TO_ARRAY of the string.
+	// regexp_split_to_array of the string (see WriteSplit).
 	WriteSplitWithLimit(w *strings.Builder, writeStr, writeDelim func() error, limit int64) error
 
 	// WriteJoin writes an array join expression.
@@ -684,8 +684,10 @@ type JSONListMembershipNullPropagator interface {
 //     missing or null, so a negation is pushed down to the leaves of c: De
 //     Morgan's laws, the inverse comparison operator, x != a AND x != b for
 //     NOT (x IN (a, b)), IS NULL and IS NOT NULL swapped, and b = false for a
-//     boolean column b. NOT is kept only before exists() over a multi-valued
-//     field. Any other operand of ! fails with ErrUnsupportedFeature.
+//     boolean column b. For a column x, x = v and NOT x = v are each other's
+//     negation, and x != v is NOT x = v, which like CEL's null != v selects a
+//     document with no x. ! of an exists() and any other operand of ! fail
+//     with ErrUnsupportedFeature.
 //   - A comparison with a boolean literal is written x = true, x = false,
 //     NOT x = true and NOT x = false, never IS TRUE or IS FALSE, which run on
 //     the legacy engine only.
@@ -741,4 +743,110 @@ type UniformCaseTypesDialect interface {
 	// UniformCaseTypes reports whether every branch of a CASE must have the
 	// same type.
 	UniformCaseTypes() bool
+}
+
+// TimeFromStringWriter is an optional interface for a dialect without a TIME
+// type, on which time(s), the SQL TIME of a string, is not CAST(s AS TIME),
+// the form every other dialect gets. On SQLite CAST('08:30:00' AS TIME) is the
+// number 8, and the time is TIME(s), the text of the time.
+type TimeFromStringWriter interface {
+	// WriteTimeFromString writes the TIME of the string writeExpr writes.
+	// For SQLite: TIME(s).
+	WriteTimeFromString(w *strings.Builder, writeExpr func() error) error
+}
+
+// TimeIntervalArithmeticWriter is an optional interface for a dialect whose
+// sum or difference of a SQL TIME and an interval is not x + interval or
+// x - interval (nor, on a search-query dialect, DATE_ADD and DATE_SUB).
+// BigQuery's interval operators do not take a TIME; OpenSearch's DATE_ADD of a
+// TIME is a TIMESTAMP on the current day (conformance SPEC.md, "Intervals",
+// Times). A dialect that implements IntervalArithmeticWriter is not asked.
+type TimeIntervalArithmeticWriter interface {
+	// WriteTimeIntervalArithmetic writes writeTime op writeInterval, with op
+	// "+" or "-". For BigQuery: TIME_ADD(x, interval) and TIME_SUB(x,
+	// interval).
+	WriteTimeIntervalArithmetic(w *strings.Builder, op string, writeTime, writeInterval func() error) error
+}
+
+// NullSafeComparisonWriter is an optional interface for a dialect with a
+// null-safe comparison. A NULL column is CEL's null, and null != "a" is true
+// and null == "a" false, where SQL's != and = give NULL. The converter writes
+// != of a column (a variable, a field of a row-typed variable, or an element
+// of a list of scalars) and a literal, a parameter or another column through
+// it wherever it is, and == below the top of the condition, where FALSE and
+// NULL do not select the same rows (conformance SPEC.md, "NULL columns"). A
+// dialect that does not implement it gets the plain operators.
+type NullSafeComparisonWriter interface {
+	// WriteNullSafeComparison writes writeLHS == writeRHS, or with negate
+	// writeLHS != writeRHS, true or false where either side is NULL. For
+	// PostgreSQL: x IS NOT DISTINCT FROM v and x IS DISTINCT FROM v; for
+	// MySQL: x <=> v and NOT (x <=> v); for SQLite: x IS v and x IS NOT v.
+	WriteNullSafeComparison(w *strings.Builder, negate bool, writeLHS, writeRHS func() error) error
+}
+
+// NullSafeArrayMembershipDialect is an optional interface for a dialect whose
+// membership in a list literal (WriteArrayMembership) is already false for a
+// NULL element, as CEL's null in ["a"] is. Below the top of a condition the
+// converter otherwise writes the membership of a column as
+// CASE WHEN x IS NULL THEN FALSE ELSE <membership> END (conformance SPEC.md,
+// "NULL columns"). MySQL's JSON_OVERLAPS(JSON_ARRAY(x), ...) is false for a
+// NULL x.
+type NullSafeArrayMembershipDialect interface {
+	// ArrayMembershipIsNullSafe reports whether membership of a NULL element
+	// in a list literal is false.
+	ArrayMembershipIsNullSafe() bool
+}
+
+// JSONListMembershipCoalescer is an optional interface for a dialect whose
+// membership in a JSON list is NULL where the list holds a null and not the
+// value sought: PostgreSQL's = ANY, BigQuery's IN UNNEST and Spark's
+// array_contains. CEL's "a" in [null, "b"] is false. Where
+// CoalesceJSONListMembership returns true, membership in a list read from a
+// JSON key, below the top of a condition, is written
+// CASE WHEN <list> IS NOT NULL THEN COALESCE(<membership>, FALSE) END, guarded
+// also on a dialect that implements JSONListMembershipNullPropagator
+// (conformance SPEC.md, "NULL columns").
+type JSONListMembershipCoalescer interface {
+	// CoalesceJSONListMembership reports whether membership in a JSON list
+	// is wrapped in COALESCE(..., FALSE) inside its guard.
+	CoalesceJSONListMembership() bool
+}
+
+// ListLengthWriter is an optional interface for a dialect whose length of a
+// list column is not what WriteArrayLength writes. A NULL list column is CEL's
+// null, on which size() fails, so its length must stay NULL: WriteArrayLength's
+// COALESCE(..., 0) made it 0, and size(list) == 0 selected a row whose list is
+// NULL (conformance SPEC.md, "NULL list columns"). The converter uses it for
+// size() of a variable declared as a list of one dimension; a dialect that
+// does not implement it gets WriteArrayLength, which is right where that
+// writes no COALESCE (BigQuery's ARRAY_LENGTH).
+type ListLengthWriter interface {
+	// WriteListLength writes the length of the list column writeExpr writes:
+	// NULL for a NULL list and 0 for an empty one. For PostgreSQL:
+	// CARDINALITY(expr), as ARRAY_LENGTH(expr, 1) is NULL for an empty array.
+	WriteListLength(w *strings.Builder, writeExpr func() error) error
+}
+
+// NonNullListColumnsDialect is an optional interface for a dialect on which a
+// list column is never NULL. BigQuery stores no NULL array: a NULL written to
+// an ARRAY column is read back as an empty one. Where ListColumnsAreNeverNull
+// returns true the converter does not guard all(), exists(), exists_one() or
+// membership over a list column (conformance SPEC.md, "NULL list columns").
+type NonNullListColumnsDialect interface {
+	// ListColumnsAreNeverNull reports whether a list column is never NULL.
+	ListColumnsAreNeverNull() bool
+}
+
+// ListMembershipNullPropagator is an optional interface for a dialect whose
+// membership in a list column (WriteArrayMembership, or a JSON array
+// membership on a dialect that holds a list as JSON) is already NULL for a
+// NULL list. Below the top of a condition the converter otherwise guards it,
+// CASE WHEN <column> IS NOT NULL THEN ... END, as SQLite's
+// x IN (SELECT value FROM json_each(NULL)) and DuckDB's x = ANY(NULL) are
+// false (conformance SPEC.md, "NULL list columns"). True for PostgreSQL's
+// = ANY, MySQL's JSON_OVERLAPS and Spark's array_contains.
+type ListMembershipNullPropagator interface {
+	// ListMembershipPropagatesNull reports whether membership in a NULL list
+	// column is NULL.
+	ListMembershipPropagatesNull() bool
 }

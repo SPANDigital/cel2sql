@@ -84,8 +84,8 @@ status == "active" || status == "pending"
 | `+` | String concatenation | `first + " " + last` | `first \|\| ' ' \|\| last` |
 | `size()` | String length in characters | `size(name)` | `LENGTH(name)` (MySQL: `CHAR_LENGTH(name)`, because `LENGTH` counts bytes there) |
 | `size()` | Bytes length in bytes | `size(data)`, `size(b"\xc3\xab")` | `LENGTH(data)`, `LENGTH('\xc3ab'::bytea)` (DuckDB: `octet_length(data)`, `octet_length('\xC3\xAB'::BLOB)`, since DuckDB has no `LENGTH` for a BLOB; MySQL, SQLite and Spark: `LENGTH(X'c3ab')`) |
-| `split()` | Split string to array | `"a,b,c".split(",")` | `STRING_TO_ARRAY('a,b,c', ',')` |
-| `split(limit)` | Split with a literal limit | `text.split(",", 3)` | `CASE WHEN CARDINALITY(STRING_TO_ARRAY(text, ',')) > 3 THEN (STRING_TO_ARRAY(text, ','))[1:2] \|\| ARRAY_TO_STRING((STRING_TO_ARRAY(text, ','))[3:], ',') ELSE STRING_TO_ARRAY(text, ',') END` |
+| `split()` | Split string to array | `"a,b,c".split(",")` | `regexp_split_to_array('a,b,c', '***=' \|\| ',')` |
+| `split(limit)` | Split with a literal limit | `text.split(",", 3)` | `CASE WHEN CARDINALITY(regexp_split_to_array(text, '***=' \|\| ',')) > 3 THEN (regexp_split_to_array(text, '***=' \|\| ','))[1:2] \|\| ARRAY_TO_STRING((regexp_split_to_array(text, '***=' \|\| ','))[3:], ',') ELSE regexp_split_to_array(text, '***=' \|\| ',') END` |
 | `join()` | Join array to string | `tags.join(",")` | `ARRAY_TO_STRING(tags, ',', '')` |
 | `format()` | Format string | `"%s: %d".format([name, age])` | `FORMAT('%s: %s', name, age)` |
 
@@ -114,11 +114,11 @@ first_name + " " + last_name
 
 // Split string to array
 "a,b,c".split(",")
-// SQL: STRING_TO_ARRAY('a,b,c', ',')
+// SQL: regexp_split_to_array('a,b,c', '***=' || ',')
 
 // Split with limit: at most 3 pieces, the last holding the rest
 text.split(",", 3)
-// SQL: CASE WHEN CARDINALITY(STRING_TO_ARRAY(text, ',')) > 3 THEN (STRING_TO_ARRAY(text, ','))[1:2] || ARRAY_TO_STRING((STRING_TO_ARRAY(text, ','))[3:], ',') ELSE STRING_TO_ARRAY(text, ',') END
+// SQL: CASE WHEN CARDINALITY(regexp_split_to_array(text, '***=' || ',')) > 3 THEN (regexp_split_to_array(text, '***=' || ','))[1:2] || ARRAY_TO_STRING((regexp_split_to_array(text, '***=' || ','))[3:], ',') ELSE regexp_split_to_array(text, '***=' || ',') END
 
 // Join array to string
 tags.join(",")
@@ -140,27 +140,27 @@ Splits a string into an array using a delimiter.
 ```go
 // Basic split (unlimited)
 "a,b,c".split(",")
-// SQL: STRING_TO_ARRAY('a,b,c', ',')
+// SQL: regexp_split_to_array('a,b,c', '***=' || ',')
 
 // Split with limit: at most 2 pieces, the last holding the rest of the
 // string, as CEL's "a,b,c,d".split(",", 2) is ["a", "b,c,d"]
 name.split(",", 2)
-// SQL: CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, ',')) > 2 THEN (STRING_TO_ARRAY(name, ','))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, ','))[2:], ',') ELSE STRING_TO_ARRAY(name, ',') END
+// SQL: CASE WHEN CARDINALITY(regexp_split_to_array(name, '***=' || ',')) > 2 THEN (regexp_split_to_array(name, '***=' || ','))[1:1] || ARRAY_TO_STRING((regexp_split_to_array(name, '***=' || ','))[2:], ',') ELSE regexp_split_to_array(name, '***=' || ',') END
 
 // Special cases
 name.split(",", 0)  // CASE WHEN name IS NOT NULL THEN ARRAY[]::text[] END (empty list)
 name.split(",", 1)  // CASE WHEN name IS NOT NULL THEN ARRAY[name] END (no split)
-name.split(",", -2) // STRING_TO_ARRAY(name, ',') (every negative limit is no limit)
+name.split(",", -2) // regexp_split_to_array(name, '***=' || ',') (every negative limit is no limit)
 ```
 
 The limit must be an integer literal: it decides the form, so it is written into the SQL as a number and never bound as a parameter, and a limit that is not a literal is an `ErrUnsupportedOperation` error. The `CASE` for a limit of 0 or 1 makes the list NULL where the string is, as CEL fails on `null.split(d, n)`. A limit of 2 or more is `CASE WHEN array_length(A) > n THEN A[1:n-1] || [array_to_string(A[n:], d)] ELSE A END` on DuckDB, `CASE WHEN ARRAY_LENGTH(A) > n THEN ARRAY_CONCAT(ARRAY_SLICE(A, 0, n-2), [ARRAY_TO_STRING(ARRAY_SLICE(A, n-1, -1), d)]) ELSE A END` on BigQuery and `split(s, d, n)` on Spark, with `A` the split without a limit; an index puts a `CASE` in parentheses, `(CASE ... END)[2]`. In the parameterized conversion the delimiter is bound each time it is written. MySQL, SQLite and OpenSearch have no split, with or without a limit (conformance SPEC.md, "Splitting a string").
 
-**`size()` of a split** is the length of the array with no `COALESCE(..., 0)`, so it is NULL for a NULL string, on which CEL fails: `name.split(" ").size() == 3` is `CARDINALITY(STRING_TO_ARRAY(name, ' ')) = 3` on PostgreSQL (`ARRAY_LENGTH(a, 1)` is NULL for an empty array), `array_length(STRING_SPLIT(name, ' ')) = 3` on DuckDB, `ARRAY_LENGTH(SPLIT(name, ' ')) = 3` on BigQuery and `size(split(name, ' ')) = 3` on Spark. MySQL and SQLite have no split.
+**`size()` of a split** is the length of the array with no `COALESCE(..., 0)`, so it is NULL for a NULL string, on which CEL fails: `name.split(" ").size() == 3` is `CARDINALITY(regexp_split_to_array(name, '***=' || ' ')) = 3` on PostgreSQL (`ARRAY_LENGTH(a, 1)` is NULL for an empty array), `array_length(STRING_SPLIT(name, ' ')) = 3` on DuckDB, `ARRAY_LENGTH(SPLIT(name, ' ')) = 3` on BigQuery and `size(split(name, ' ')) = 3` on Spark. MySQL and SQLite have no split.
 
 **Supported in comprehensions:**
 ```go
 person.csv.split(',').exists(x, x == 'target')
-// SQL: EXISTS (SELECT 1 FROM UNNEST(STRING_TO_ARRAY(person.csv, ',')) AS x WHERE x = 'target')
+// SQL: EXISTS (SELECT 1 FROM UNNEST(regexp_split_to_array(person.csv, '***=' || ',')) AS x WHERE x = 'target')
 ```
 
 **Limitations:**

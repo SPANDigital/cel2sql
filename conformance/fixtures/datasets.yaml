@@ -128,6 +128,19 @@ people:
     # getMilliseconds() is 250, and the microseconds are 250400.
     - { id: 26, name: Hugo, age: 20, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00.2504Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+    # A string that is empty, which is not NULL: the title is "". CEL splits it
+    # into one empty string, [""], where PostgreSQL's STRING_TO_ARRAY gives no
+    # elements at all.
+    - { id: 27, name: Jade, age: 20, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: { title: "" }, string_int_map: {} }
+    # Lists that are NULL: string_list, tags and scores are left out. A NULL
+    # column is CEL's null, and every operation on a null list fails.
+    - { id: 28, name: Ivan, age: 20, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-06-01T12:00:00Z", page: {}, string_int_map: {} }
+    # A name and an age that are NULL, which is CEL's null: null == "a" is
+    # false and null != "a" true, where SQL's = and != give NULL.
+    - { id: 29, age: null, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
 
 # The table behind the `product` environment, whose one variable is a row of
 # it. `metadata`, `tags`, `items` and `keywords` are JSONB on PostgreSQL, and
@@ -183,3 +196,11 @@ product:
     - { id: 5, name: Shell, price: 2.0, metadata: { delta: -1, specs: { color: null, finishes: [] }, labels: [], variants: [] },
         attributes: { specs: { finishes: [] }, labels: [], variants: [{ color: Red, sku: { code: null }, qty: 3 }] }, tags: [],
         items: [{ sku: {}, qty: 9 }], parts: [{ sku: {}, qty: 9 }], keywords: [], aliases: [] }
+    # One item over 5 and one with no qty: CEL's exists() is true, and its
+    # exists_one() and all() fail.
+    - { id: 6, name: Mixed, price: 4.0, metadata: {}, attributes: {}, tags: [],
+        items: [{ qty: 7 }, { other: 2 }], parts: [{ qty: 7 }, { other: 2 }], keywords: [], aliases: [] }
+    # JSON lists that hold a JSON null as an element, which is CEL's null:
+    # null == "new" is false and null != "new" true.
+    - { id: 7, name: Odd, price: 6.0, metadata: { labels: [null, new] }, attributes: {}, tags: [null, toys],
+        items: [], parts: [], keywords: [], aliases: [] }

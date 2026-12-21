@@ -725,3 +725,41 @@ func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func()
 	w.WriteString("') = 'null'")
 	return nil
 }
+
+// WriteTimeFromString writes TIME(s), the text of the time: SQLite has no TIME
+// type, and CAST(s AS TIME) is a number there. It implements
+// dialect.TimeFromStringWriter.
+func (d *Dialect) WriteTimeFromString(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("TIME(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteNullSafeComparison writes x IS v, or with negate x IS NOT v: SQLite's
+// IS and IS NOT compare a NULL as a value. It implements
+// dialect.NullSafeComparisonWriter.
+func (d *Dialect) WriteNullSafeComparison(w *strings.Builder, negate bool, writeLHS, writeRHS func() error) error {
+	if err := writeLHS(); err != nil {
+		return err
+	}
+	if negate {
+		w.WriteString(" IS NOT ")
+	} else {
+		w.WriteString(" IS ")
+	}
+	return writeRHS()
+}
+
+// WriteListLength writes json_array_length(expr), the length of a list column, which is
+// NULL for a NULL list. It implements dialect.ListLengthWriter.
+func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("json_array_length(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}

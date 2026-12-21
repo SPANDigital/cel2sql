@@ -56,9 +56,14 @@ func (con *converter) foldEmptyLists(expr *exprpb.Expr) *exprpb.Expr {
 		c := k.ComprehensionExpr
 		c.IterRange = con.foldEmptyLists(c.GetIterRange())
 		c.AccuInit = con.foldEmptyLists(c.GetAccuInit())
+		if con.foldIterVars == nil {
+			con.foldIterVars = map[string]int{}
+		}
+		con.foldIterVars[c.GetIterVar()]++
 		c.LoopCondition = con.foldEmptyLists(c.GetLoopCondition())
 		c.LoopStep = con.foldEmptyLists(c.GetLoopStep())
 		c.Result = con.foldEmptyLists(c.GetResult())
+		con.foldIterVars[c.GetIterVar()]--
 		if con.isListOfEmptyList(expr) {
 			return &exprpb.Expr{Id: expr.GetId(), ExprKind: &exprpb.Expr_ListExpr{ListExpr: &exprpb.Expr_CreateList{}}}
 		}
@@ -108,7 +113,10 @@ func (con *converter) emptyListValue(expr *exprpb.Expr) (value bool, ok bool) {
 	if c := expr.GetCallExpr(); c != nil {
 		args := c.GetArgs()
 		if c.GetFunction() == operators.In && len(args) == 2 && isEmptyListLiteral(args[1]) {
-			return false, true
+			// A field of an iteration variable may be missing, which is
+			// known only once the variable is bound: such a membership is
+			// written by writeCallBinary (SPEC.md, "Empty lists").
+			return false, !con.isFoldIterVarField(args[0])
 		}
 		return false, false
 	}
@@ -133,4 +141,37 @@ func (con *converter) emptyListValue(expr *exprpb.Expr) (value bool, ok bool) {
 func isEmptyListLiteral(expr *exprpb.Expr) bool {
 	list := expr.GetListExpr()
 	return list != nil && len(list.GetElements()) == 0
+}
+
+// isFoldIterVarField reports whether expr is a field of the iteration
+// variable of a comprehension that foldEmptyLists is inside (i.qty in
+// product.items.exists(i, i.qty in [])).
+func (con *converter) isFoldIterVarField(expr *exprpb.Expr) bool {
+	sel := expr.GetSelectExpr()
+	if sel == nil {
+		return false
+	}
+	for sel != nil {
+		expr = sel.GetOperand()
+		sel = expr.GetSelectExpr()
+	}
+	ident := expr.GetIdentExpr()
+	return ident != nil && con.foldIterVars[ident.GetName()] > 0
+}
+
+// writeEmptyListMembership writes x in [], x a field of an iteration variable,
+// which foldEmptyLists leaves in place. It is false, written as the literal
+// false is, at the top of the condition; below it, where x is a JSON value
+// that may be missing, it is CASE WHEN x IS NOT NULL THEN FALSE END, NULL where
+// CEL fails on x. visitCallBinary has tested a dyn x for JSON null already.
+func (con *converter) writeEmptyListMembership(elem *exprpb.Expr, top bool) error {
+	switch {
+	case !top && !con.searchQuery() && con.mayBeMissingJSONValue(elem):
+		return con.writeFoldedJSONValueGuard(elem)
+	case con.searchQuery():
+		con.writeSearchConstantCondition(false)
+	default:
+		con.str.WriteString("FALSE")
+	}
+	return nil
 }

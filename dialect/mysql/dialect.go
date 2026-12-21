@@ -774,3 +774,43 @@ func (d *Dialect) JSONListMembershipPropagatesNull() bool { return true }
 // semijoin that selects nothing, where ((FALSE NOT IN (...)) = TRUE) does
 // not.
 func (d *Dialect) CompareAnyOfSubquery() bool { return true }
+
+// WriteNullSafeComparison writes x <=> v, or with negate NOT (x <=> v): <=>
+// is the null-safe equality, true where both sides are NULL and false where
+// one is. It implements dialect.NullSafeComparisonWriter.
+func (d *Dialect) WriteNullSafeComparison(w *strings.Builder, negate bool, writeLHS, writeRHS func() error) error {
+	if negate {
+		w.WriteString("NOT (")
+	}
+	if err := writeLHS(); err != nil {
+		return err
+	}
+	w.WriteString(" <=> ")
+	if err := writeRHS(); err != nil {
+		return err
+	}
+	if negate {
+		w.WriteString(")")
+	}
+	return nil
+}
+
+// ArrayMembershipIsNullSafe returns true: JSON_OVERLAPS(JSON_ARRAY(x), list)
+// is false for a NULL x, as CEL's null in [...] is. It implements
+// dialect.NullSafeArrayMembershipDialect.
+func (d *Dialect) ArrayMembershipIsNullSafe() bool { return true }
+
+// WriteListLength writes JSON_LENGTH(expr), the length of a list column, which is
+// NULL for a NULL list. It implements dialect.ListLengthWriter.
+func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("JSON_LENGTH(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// ListMembershipPropagatesNull returns true: membership in a NULL list column
+// is NULL. It implements dialect.ListMembershipNullPropagator.
+func (d *Dialect) ListMembershipPropagatesNull() bool { return true }

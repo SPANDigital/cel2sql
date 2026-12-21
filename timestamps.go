@@ -2,6 +2,7 @@ package cel2sql
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"cel.dev/cel-go/common/operators"
@@ -318,4 +319,42 @@ func (con *converter) writeIntervalArithmetic(w dialect.IntervalArithmeticWriter
 		func() error { return con.visit(value) },
 		func() error { return con.visit(interval) },
 	)
+}
+
+// callTimeFromString writes time(s), the SQL TIME of a string, as
+// CAST(s AS TIME), or through the dialect's dialect.TimeFromStringWriter.
+// TIME(s) does not parse on PostgreSQL, where TIME(p) is a type with a
+// precision, nor on DuckDB, and BigQuery's TIME() does not take a string
+// (conformance SPEC.md, "Intervals", Times).
+func (con *converter) callTimeFromString(arg *exprpb.Expr) error {
+	writeExpr := func() error { return con.visit(arg) }
+	if tw, ok := con.dialect.(dialect.TimeFromStringWriter); ok {
+		return tw.WriteTimeFromString(&con.str, writeExpr)
+	}
+	con.str.WriteString("CAST(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	con.str.WriteString(" AS TIME)")
+	return nil
+}
+
+// intervalOperandType is intervalValueType of the operand of interval
+// arithmetic that is not the interval.
+func intervalOperandType(lhsType, rhsType *exprpb.Type) string {
+	if isSQLIntervalType(lhsType) {
+		return intervalValueType(rhsType)
+	}
+	return intervalValueType(lhsType)
+}
+
+// timeIntervalArithmetic adapts a dialect.TimeIntervalArithmeticWriter, which
+// writes a time plus or minus an interval, to the interface
+// writeIntervalArithmetic takes.
+type timeIntervalArithmetic struct {
+	w dialect.TimeIntervalArithmeticWriter
+}
+
+func (t timeIntervalArithmetic) WriteIntervalArithmetic(w *strings.Builder, op, _ string, writeValue, writeInterval func() error) error {
+	return t.w.WriteTimeIntervalArithmetic(w, op, writeValue, writeInterval)
 }

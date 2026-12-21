@@ -44,30 +44,28 @@ func convertSearch(t *testing.T, expr string) (string, error) {
 // these cover the combinations.
 func TestSearchQueryNegationPushdown(t *testing.T) {
 	tests := map[string]string{
-		`!(age > 30)`:                              "age <= 30",
-		`!(age >= 30)`:                             "age < 30",
-		`!(age < 30)`:                              "age >= 30",
-		`!(age <= 30)`:                             "age > 30",
-		`!(name != "a")`:                           "name = 'a'",
-		`!!(age > 30)`:                             "age > 30",
-		`!(age > 30 && name == "a")`:               "age <= 30 OR name != 'a'",
-		`!(age > 30 || name == "a")`:               "age <= 30 AND name != 'a'",
-		`!(age > 30 || (name == "a" && adult))`:    "age <= 30 AND (name != 'a' OR adult = false)",
-		`height > 1.0 && !(age > 30 && adult)`:     "height > 1.0 AND (age <= 30 OR adult = false)",
-		`height > 1.0 || !(age > 30 && adult)`:     "height > 1.0 OR age <= 30 OR adult = false",
-		`!(name in ["a", "b", "c"])`:               "name != 'a' AND name != 'b' AND name != 'c'",
-		`!adult`:                                   "adult = false",
-		`!!adult`:                                  "adult = true",
-		`!(adult == true)`:                         "NOT adult = true",
-		`!(adult != true)`:                         "adult = true",
-		`!(adult == false)`:                        "NOT adult = false",
-		`adult != false`:                           "NOT adult = false",
-		`!name.startsWith("a")`:                    "LOCATE('a', name) != 1",
-		`!name.endsWith("z")`:                      "LOCATE(REVERSE('z'), REVERSE(name)) != 1",
-		`!name.contains("b")`:                      "LOCATE('b', name) <= 0",
-		`!name.matches("^a")`:                      `(name REGEXP '[\\s\\S]*(?:^a)[\\s\\S]*') != 1`,
-		`!tags.exists(t, t == "x")`:                "NOT tags = 'x'",
-		`!(age > 30) && !tags.exists(t, t == "x")`: "age <= 30 AND NOT tags = 'x'",
+		`!(age > 30)`:                           "age <= 30",
+		`!(age >= 30)`:                          "age < 30",
+		`!(age < 30)`:                           "age >= 30",
+		`!(age <= 30)`:                          "age > 30",
+		`!(name != "a")`:                        "name = 'a'",
+		`!!(age > 30)`:                          "age > 30",
+		`!(age > 30 && name == "a")`:            "age <= 30 OR NOT name = 'a'",
+		`!(age > 30 || name == "a")`:            "age <= 30 AND NOT name = 'a'",
+		`!(age > 30 || (name == "a" && adult))`: "age <= 30 AND (NOT name = 'a' OR adult = false)",
+		`height > 1.0 && !(age > 30 && adult)`:  "height > 1.0 AND (age <= 30 OR adult = false)",
+		`height > 1.0 || !(age > 30 && adult)`:  "height > 1.0 OR age <= 30 OR adult = false",
+		`!(name in ["a", "b", "c"])`:            "NOT name = 'a' AND NOT name = 'b' AND NOT name = 'c'",
+		`!adult`:                                "adult = false",
+		`!!adult`:                               "adult = true",
+		`!(adult == true)`:                      "NOT adult = true",
+		`!(adult != true)`:                      "adult = true",
+		`!(adult == false)`:                     "NOT adult = false",
+		`adult != false`:                        "NOT adult = false",
+		`!name.startsWith("a")`:                 "LOCATE('a', name) != 1",
+		`!name.endsWith("z")`:                   "LOCATE(REVERSE('z'), REVERSE(name)) != 1",
+		`!name.contains("b")`:                   "LOCATE('b', name) <= 0",
+		`!name.matches("^a")`:                   `(name REGEXP '[\\s\\S]*(?:^a)[\\s\\S]*') != 1`,
 	}
 	for expr, want := range tests {
 		t.Run(expr, func(t *testing.T) {
@@ -86,6 +84,10 @@ func TestSearchQueryUnsupportedNegation(t *testing.T) {
 		`!(name in tags)`,
 		`![1, 2].exists(x, x == age)`,
 		`!scores.exists(s, s > age)`,
+		// A list with no values may be empty, missing or NULL (SPEC.md,
+		// "NULL list columns").
+		`!tags.exists(t, t == "x")`,
+		`!(age > 30) && !tags.exists(t, t == "x")`,
 	} {
 		t.Run(expr, func(t *testing.T) {
 			_, err := convertSearch(t, expr)

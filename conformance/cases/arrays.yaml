@@ -11,7 +11,7 @@
     dialects: [opensearch]
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 - id: arrays/list_var_index
   note: A row whose list is empty has no element 0. CEL fails there and SQL gives NULL; either way the row is not selected.
@@ -34,25 +34,29 @@
     ids: [1]
 
 - id: arrays/size_list
+  note: |-
+    The length of a NULL list is NULL, as CEL fails on size(null): COALESCE(..., 0) made it 0. On PostgreSQL it is CARDINALITY, which is 0 for an empty array, where ARRAY_LENGTH(a, 1) is NULL. Before v0.16.0 the case expected COALESCE around the length on PostgreSQL, DuckDB and Spark, with ARRAY_LENGTH(..., 1) on PostgreSQL (SPEC.md, "NULL list columns").
   cel: size(string_list)
   env: default
   sql:
-    postgresql: COALESCE(ARRAY_LENGTH(string_list, 1), 0)
-    duckdb: COALESCE(array_length(string_list), 0)
+    postgresql: CARDINALITY(string_list)
+    duckdb: array_length(string_list)
     bigquery: ARRAY_LENGTH(string_list)
-    spark: COALESCE(size(string_list), 0)
+    spark: size(string_list)
   error:
     dialects: [opensearch]
   unexecuted: 'Not a condition: the expression is an int, so it cannot be a WHERE clause. arrays/size_list_comparison runs the same SQL inside a comparison.'
 
 - id: arrays/size_list_comparison
+  note: |-
+    The length of a NULL list is NULL, as CEL fails on size(null): COALESCE(..., 0) made it 0. On PostgreSQL it is CARDINALITY, which is 0 for an empty array, where ARRAY_LENGTH(a, 1) is NULL. Before v0.16.0 the case expected COALESCE around the length on PostgreSQL, DuckDB and Spark, with ARRAY_LENGTH(..., 1) on PostgreSQL (SPEC.md, "NULL list columns").
   cel: size(string_list) > 0
   env: default
   sql:
-    postgresql: COALESCE(ARRAY_LENGTH(string_list, 1), 0) > 0
-    duckdb: COALESCE(array_length(string_list), 0) > 0
+    postgresql: CARDINALITY(string_list) > 0
+    duckdb: array_length(string_list) > 0
     bigquery: ARRAY_LENGTH(string_list) > 0
-    spark: COALESCE(size(string_list), 0) > 0
+    spark: size(string_list) > 0
   error:
     dialects: [opensearch]
   rows:
@@ -103,4 +107,48 @@
     opensearch: 1 = 1
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: arrays/size_list_zero
+  note: |-
+    size() of a list column compared with 0. Row 28's string_list is NULL, which is CEL's null, and CEL fails on size(null), so the row is not selected; COALESCE(..., 0) made its length 0 and selected it. The length is CARDINALITY on PostgreSQL, which is 0 for an empty array where ARRAY_LENGTH(a, 1) is NULL, and on the others the length function alone, which is NULL for a NULL list (SPEC.md, "NULL list columns"). On Spark size(NULL) is NULL with ANSI mode and -1 with spark.sql.legacy.sizeOfNull, which equals no size CEL gives. BigQuery stores no NULL array. OpenSearch has no length of a multi-valued field.
+  cel: size(string_list) == 0
+  env: default
+  sql:
+    postgresql: CARDINALITY(string_list) = 0
+    mysql: JSON_LENGTH(string_list) = 0
+    sqlite: json_array_length(string_list) = 0
+    duckdb: array_length(string_list) = 0
+    bigquery: ARRAY_LENGTH(string_list) = 0
+    spark: size(string_list) = 0
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29]
+
+- id: arrays/in_list_column_negated
+  note: |-
+    Negated membership in a list column. Row 28's string_list is NULL, which is CEL's null, and CEL fails on "a" in null; only row 1 holds a. Away from the top membership must be NULL for a NULL list. PostgreSQL's = ANY, MySQL's JSON_OVERLAPS and Spark's array_contains are NULL for a NULL array, and are not guarded; SQLite's IN (SELECT value FROM json_each(NULL)) and DuckDB's = ANY(NULL) are false (1.4.5, 1.5.6, 2.0.0), and their NOT selected row 28, so there the membership is guarded, CASE WHEN string_list IS NOT NULL THEN ... END. BigQuery stores no NULL array. On OpenSearch the negation of membership in a list that is not a literal fails, as before (SPEC.md, "NULL list columns").
+  cel: |-
+    !("a" in string_list)
+  env: default
+  sql:
+    postgresql: |-
+      NOT ('a' = ANY(string_list))
+    mysql: |-
+      NOT (JSON_OVERLAPS(JSON_ARRAY('a'), string_list))
+    sqlite: |-
+      NOT (CASE WHEN string_list IS NOT NULL THEN 'a' IN (SELECT value FROM json_each(string_list)) END)
+    duckdb: |-
+      NOT (CASE WHEN string_list IS NOT NULL THEN 'a' = ANY(string_list) END)
+    bigquery: |-
+      NOT ('a' IN UNNEST(string_list))
+    spark: |-
+      NOT (array_contains(string_list, 'a'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29]

@@ -671,3 +671,15 @@ func (d *Dialect) SupportsIndexAnalysis() bool { return false }
 // SupportsSubqueryExpressions returns false: the plugin only allows a subquery
 // inside an EXISTS or IN predicate, never as a value.
 func (d *Dialect) SupportsSubqueryExpressions() bool { return false }
+
+// WriteTimeIntervalArithmetic writes CAST(DATE_ADD(x, interval) AS TIME), or
+// DATE_SUB: DATE_ADD of a TIME is a TIMESTAMP on the current day, which
+// equals no TIME. It implements dialect.TimeIntervalArithmeticWriter.
+func (d *Dialect) WriteTimeIntervalArithmetic(w *strings.Builder, op string, writeTime, writeInterval func() error) error {
+	w.WriteString("CAST(")
+	if err := d.WriteTimestampArithmetic(w, op, writeTime, writeInterval); err != nil {
+		return err
+	}
+	w.WriteString(" AS TIME)")
+	return nil
+}

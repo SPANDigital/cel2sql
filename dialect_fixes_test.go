@@ -119,7 +119,7 @@ func TestPostgreSQLIndexedListIsParenthesized(t *testing.T) {
 		},
 		`[name, "z"][1] == "z"`: {pg: {sql: "(ARRAY[name, 'z'])[2] = 'z'"}},
 		`name.split(",")[1] == "b"`: {
-			pg:   {sql: "(STRING_TO_ARRAY(name, ','))[2] = 'b'"},
+			pg:   {sql: "(regexp_split_to_array(name, '***=' || ','))[2] = 'b'"},
 			duck: {sql: "STRING_SPLIT(name, ',')[2] = 'b'"},
 		},
 		// A variable is subscripted as it stands.
@@ -149,9 +149,9 @@ func TestDuckDBUnnestAliasNamesTheColumn(t *testing.T) {
 			duck: {sql: "EXISTS (SELECT 1 FROM UNNEST(tags) AS _t(t) WHERE t = 'x')", params: "EXISTS (SELECT 1 FROM UNNEST(tags) AS _t(t) WHERE t = $1)"},
 			pg:   {sql: "EXISTS (SELECT 1 FROM UNNEST(tags) AS t WHERE t = 'x')"},
 		},
-		`tags.all(t, t != "x")`:        {duck: {sql: "NOT EXISTS (SELECT 1 FROM UNNEST(tags) AS _t(t) WHERE NOT (t != 'x'))"}},
+		`tags.all(t, t != "x")`:        {duck: {sql: "CASE WHEN tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(tags) AS _t(t) WHERE NOT (t IS DISTINCT FROM 'x')) END"}},
 		`tags.exists_one(t, t == "x")`: {duck: {sql: "(SELECT COUNT(*) FROM UNNEST(tags) AS _t(t) WHERE t = 'x') = 1"}},
-		`tags.filter(t, t != "x")`:     {duck: {sql: "ARRAY(SELECT t FROM UNNEST(tags) AS _t(t) WHERE t != 'x')"}},
+		`tags.filter(t, t != "x")`:     {duck: {sql: "ARRAY(SELECT t FROM UNNEST(tags) AS _t(t) WHERE t IS DISTINCT FROM 'x')"}},
 		`tags.map(t, t + "_s")`:        {duck: {sql: "ARRAY(SELECT t || '_s' FROM UNNEST(tags) AS _t(t))"}},
 		`tags.exists(a, tags.exists(b, b == a + "!"))`: {duck: {
 			sql: "EXISTS (SELECT 1 FROM UNNEST(tags) AS _t(a) WHERE EXISTS (SELECT 1 FROM UNNEST(tags) AS _t(b) WHERE b = a || '!'))",
@@ -262,7 +262,7 @@ func TestDuckDBJSONAccessOperandIsParenthesized(t *testing.T) {
 			sql: "NOT (CASE WHEN json_type(doc->'brand') = 'NULL' THEN FALSE ELSE (doc->>'brand') = 'Acme' END)",
 		}},
 		`doc.brand == "Acme" ? name == "a" : name == "b"`: {duck: {
-			sql: "CASE CASE WHEN json_type(doc->'brand') = 'NULL' THEN FALSE ELSE (doc->>'brand') = 'Acme' END WHEN TRUE THEN name = 'a' WHEN FALSE THEN name = 'b' END",
+			sql: "CASE CASE WHEN json_type(doc->'brand') = 'NULL' THEN FALSE ELSE (doc->>'brand') = 'Acme' END WHEN TRUE THEN name IS NOT DISTINCT FROM 'a' WHEN FALSE THEN name IS NOT DISTINCT FROM 'b' END",
 		}},
 		// Parenthesized: something stands, or may stand, to its left.
 		`name == "a" && doc.brand == "Acme"`: {
@@ -538,7 +538,7 @@ func TestMySQLLikePatternUsesConcat(t *testing.T) {
 func TestMySQLListComprehensionSourceIsADerivedTable(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`tags.map(t, t != "x", t + "!").exists(y, y == "x!!")`: {
-			mysql.New(): {sql: "(SELECT COUNT(*) FROM (SELECT CONCAT(t.value, '!') AS value FROM JSON_TABLE(tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE t.value != 'x') AS y WHERE y.value = 'x!!') > 0"},
+			mysql.New(): {sql: "(SELECT COUNT(*) FROM (SELECT CONCAT(t.value, '!') AS value FROM JSON_TABLE(tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE NOT (t.value <=> 'x')) AS y WHERE y.value = 'x!!') > 0"},
 		},
 	})
 	// Three levels: exists, map, exists. A fourth is over the limit, as it is
@@ -573,12 +573,12 @@ func TestPostgreSQLJSONAccessRightOfConcatOrRegexIsParenthesized(t *testing.T) {
 // size() of a split() takes no COALESCE(..., 0), which made the length of a
 // NULL string's split 0, where CEL fails on null.split(); on PostgreSQL it is
 // CARDINALITY, as ARRAY_LENGTH(a, 1) is NULL for an empty array. The size() of
-// a native array column keeps its form. (Conformance suite v0.14.1, SPEC.md,
+// a list column has no COALESCE either (SPEC.md, "NULL list columns"). (Conformance suite v0.14.1, SPEC.md,
 // "Splitting a string"; the suite has no split with a limit.)
 func TestSplitSizeTakesNoCoalesce(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`name.split(" ", 2).size() == 2`: {
-			postgres.New(): {sql: "CARDINALITY(CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, ' ')) > 2 THEN (STRING_TO_ARRAY(name, ' '))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, ' '))[2:], ' ') ELSE STRING_TO_ARRAY(name, ' ') END) = 2"},
+			postgres.New(): {sql: "CARDINALITY(CASE WHEN CARDINALITY(regexp_split_to_array(name, '***=' || ' ')) > 2 THEN (regexp_split_to_array(name, '***=' || ' '))[1:1] || ARRAY_TO_STRING((regexp_split_to_array(name, '***=' || ' '))[2:], ' ') ELSE regexp_split_to_array(name, '***=' || ' ') END) = 2"},
 			duckdb.New():   {sql: "array_length(CASE WHEN array_length(STRING_SPLIT(name, ' ')) > 2 THEN STRING_SPLIT(name, ' ')[1:1] || [array_to_string(STRING_SPLIT(name, ' ')[2:], ' ')] ELSE STRING_SPLIT(name, ' ') END) = 2"},
 			bigquery.New(): {sql: "ARRAY_LENGTH(CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END) = 2"},
 			spark.New():    {sql: "size(split(name, ' ', 2)) = 2"},
@@ -587,10 +587,10 @@ func TestSplitSizeTakesNoCoalesce(t *testing.T) {
 			postgres.New(): {sql: "CARDINALITY(CASE WHEN name IS NOT NULL THEN ARRAY[]::text[] END) = 0"},
 		},
 		`size(tags) == 2`: {
-			postgres.New(): {sql: "COALESCE(ARRAY_LENGTH(tags, 1), 0) = 2"},
-			duckdb.New():   {sql: "COALESCE(array_length(tags), 0) = 2"},
+			postgres.New(): {sql: "CARDINALITY(tags) = 2"},
+			duckdb.New():   {sql: "array_length(tags) = 2"},
 			bigquery.New(): {sql: "ARRAY_LENGTH(tags) = 2"},
-			spark.New():    {sql: "COALESCE(size(tags), 0) = 2"},
+			spark.New():    {sql: "size(tags) = 2"},
 		},
 	})
 }
@@ -604,8 +604,8 @@ func TestSplitWithLimitIndexed(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`name.split(" ", 2)[age] == "x"`: {
 			postgres.New(): {
-				sql:    "(CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, ' ')) > 2 THEN (STRING_TO_ARRAY(name, ' '))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, ' '))[2:], ' ') ELSE STRING_TO_ARRAY(name, ' ') END)[age + 1] = 'x'",
-				params: "(CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, $1)) > 2 THEN (STRING_TO_ARRAY(name, $2))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, $3))[2:], $4) ELSE STRING_TO_ARRAY(name, $5) END)[age + 1] = $6",
+				sql:    "(CASE WHEN CARDINALITY(regexp_split_to_array(name, '***=' || ' ')) > 2 THEN (regexp_split_to_array(name, '***=' || ' '))[1:1] || ARRAY_TO_STRING((regexp_split_to_array(name, '***=' || ' '))[2:], ' ') ELSE regexp_split_to_array(name, '***=' || ' ') END)[age + 1] = 'x'",
+				params: "(CASE WHEN CARDINALITY(regexp_split_to_array(name, '***=' || $1)) > 2 THEN (regexp_split_to_array(name, '***=' || $2))[1:1] || ARRAY_TO_STRING((regexp_split_to_array(name, '***=' || $3))[2:], $4) ELSE regexp_split_to_array(name, '***=' || $5) END)[age + 1] = $6",
 			},
 			duckdb.New(): {
 				sql: "(CASE WHEN array_length(STRING_SPLIT(name, ' ')) > 2 THEN STRING_SPLIT(name, ' ')[1:1] || [array_to_string(STRING_SPLIT(name, ' ')[2:], ' ')] ELSE STRING_SPLIT(name, ' ') END)[age + 1] = 'x'",

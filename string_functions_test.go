@@ -507,22 +507,22 @@ func TestStringFunctions_Split(t *testing.T) {
 		{
 			name:     "method call - basic split",
 			expr:     "'a,b,c'.split(',') == ['a', 'b', 'c']",
-			expected: "STRING_TO_ARRAY('a,b,c', ',') = ARRAY['a', 'b', 'c']",
+			expected: "regexp_split_to_array('a,b,c', '***=' || ',') = ARRAY['a', 'b', 'c']",
 		},
 		{
 			name:     "field split",
 			expr:     "person.csv.split(',').size() > 0",
-			expected: "CARDINALITY(STRING_TO_ARRAY(person.csv, ',')) > 0",
+			expected: "CARDINALITY(regexp_split_to_array(person.csv, '***=' || ',')) > 0",
 		},
 		{
 			name:     "split with limit -1 (unlimited)",
 			expr:     "'a,b,c,d'.split(',', -1) == ['a', 'b', 'c', 'd']",
-			expected: "STRING_TO_ARRAY('a,b,c,d', ',') = ARRAY['a', 'b', 'c', 'd']",
+			expected: "regexp_split_to_array('a,b,c,d', '***=' || ',') = ARRAY['a', 'b', 'c', 'd']",
 		},
 		{
 			name:     "split with limit -2 (unlimited, as every negative limit)",
 			expr:     "'a,b,c,d'.split(',', -2) == ['a', 'b', 'c', 'd']",
-			expected: "STRING_TO_ARRAY('a,b,c,d', ',') = ARRAY['a', 'b', 'c', 'd']",
+			expected: "regexp_split_to_array('a,b,c,d', '***=' || ',') = ARRAY['a', 'b', 'c', 'd']",
 		},
 		{
 			name:     "split with limit 0 (empty array)",
@@ -537,17 +537,17 @@ func TestStringFunctions_Split(t *testing.T) {
 		{
 			name:     "split with limit 2",
 			expr:     "'a,b,c,d'.split(',', 2).size() == 2",
-			expected: "CARDINALITY(CASE WHEN CARDINALITY(STRING_TO_ARRAY('a,b,c,d', ',')) > 2 THEN (STRING_TO_ARRAY('a,b,c,d', ','))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY('a,b,c,d', ','))[2:], ',') ELSE STRING_TO_ARRAY('a,b,c,d', ',') END) = 2",
+			expected: "CARDINALITY(CASE WHEN CARDINALITY(regexp_split_to_array('a,b,c,d', '***=' || ',')) > 2 THEN (regexp_split_to_array('a,b,c,d', '***=' || ','))[1:1] || ARRAY_TO_STRING((regexp_split_to_array('a,b,c,d', '***=' || ','))[2:], ',') ELSE regexp_split_to_array('a,b,c,d', '***=' || ',') END) = 2",
 		},
 		{
 			name:     "split with limit 3",
 			expr:     "'one;two;three;four'.split(';', 3) == ['one', 'two', 'three;four']",
-			expected: "CASE WHEN CARDINALITY(STRING_TO_ARRAY('one;two;three;four', ';')) > 3 THEN (STRING_TO_ARRAY('one;two;three;four', ';'))[1:2] || ARRAY_TO_STRING((STRING_TO_ARRAY('one;two;three;four', ';'))[3:], ';') ELSE STRING_TO_ARRAY('one;two;three;four', ';') END = ARRAY['one', 'two', 'three;four']",
+			expected: "CASE WHEN CARDINALITY(regexp_split_to_array('one;two;three;four', '***=' || ';')) > 3 THEN (regexp_split_to_array('one;two;three;four', '***=' || ';'))[1:2] || ARRAY_TO_STRING((regexp_split_to_array('one;two;three;four', '***=' || ';'))[3:], ';') ELSE regexp_split_to_array('one;two;three;four', '***=' || ';') END = ARRAY['one', 'two', 'three;four']",
 		},
 		{
 			name:     "split with space delimiter",
 			expr:     "'hello world'.split(' ') == ['hello', 'world']",
-			expected: "STRING_TO_ARRAY('hello world', ' ') = ARRAY['hello', 'world']",
+			expected: "regexp_split_to_array('hello world', '***=' || ' ') = ARRAY['hello', 'world']",
 		},
 	}
 
@@ -584,22 +584,22 @@ func TestStringFunctions_Split_InComprehensions(t *testing.T) {
 		{
 			name:     "split in exists comprehension",
 			expr:     "person.csv.split(',').exists(x, x == 'target')",
-			expected: "EXISTS (SELECT 1 FROM UNNEST(STRING_TO_ARRAY(person.csv, ',')) AS x WHERE x = 'target')",
+			expected: "EXISTS (SELECT 1 FROM UNNEST(regexp_split_to_array(person.csv, '***=' || ',')) AS x WHERE x = 'target')",
 		},
 		{
 			name:     "split in all comprehension",
 			expr:     "person.csv.split(',').all(x, x.size() > 0)",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(STRING_TO_ARRAY(person.csv, ',')) AS x WHERE NOT (LENGTH(x) > 0))",
+			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(regexp_split_to_array(person.csv, '***=' || ',')) AS x WHERE NOT (LENGTH(x) > 0))",
 		},
 		{
 			name:     "split in filter comprehension",
 			expr:     "person.csv.split(',').filter(x, x.startsWith('a')).size() > 0",
-			expected: "COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(STRING_TO_ARRAY(person.csv, ',')) AS x WHERE x LIKE 'a%' ESCAPE E'\\\\'), 1), 0) > 0",
+			expected: "COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(regexp_split_to_array(person.csv, '***=' || ',')) AS x WHERE x LIKE 'a%' ESCAPE E'\\\\'), 1), 0) > 0",
 		},
 		{
 			name:     "split in map comprehension",
 			expr:     "person.csv.split(',').map(x, x.upperAscii())",
-			expected: "ARRAY(SELECT UPPER(x) FROM UNNEST(STRING_TO_ARRAY(person.csv, ',')) AS x)",
+			expected: "ARRAY(SELECT UPPER(x) FROM UNNEST(regexp_split_to_array(person.csv, '***=' || ',')) AS x)",
 		},
 	}
 

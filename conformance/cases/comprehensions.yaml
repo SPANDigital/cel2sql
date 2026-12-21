@@ -1,26 +1,27 @@
 - id: comprehensions/all
-  note: On DuckDB before 2.0, UNNEST(list) AS x names the row, a struct, and not the element. AS _t(x) names the element on every version.
+  note: |-
+    On DuckDB before 2.0, UNNEST(list) AS x names the row, a struct, and not the element. AS _t(x) names the element on every version. Row 28's string_list is NULL, which is CEL's null, and CEL fails on its all(); NOT EXISTS is true over the no rows a NULL list gives, so all() over a list column is guarded wherever it stands, CASE WHEN <list> IS NOT NULL THEN ... END, as a list read from a JSON key is. BigQuery stores no NULL array, and is not guarded. Before v0.16.0 the case expected the bare NOT EXISTS (SPEC.md, "NULL list columns"). From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=.
   cel: |-
     string_list.all(x, x != "bad")
   env: default
   sql:
     postgresql: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE NOT (x != 'bad'))
+      CASE WHEN string_list IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE NOT (x IS DISTINCT FROM 'bad')) END
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value != 'bad')) = 0
+      CASE WHEN string_list IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (NOT (x.value <=> 'bad'))) = 0 END
     sqlite: |-
-      NOT EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE NOT (x.value != 'bad'))
+      CASE WHEN string_list IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE NOT (x.value IS NOT 'bad')) END
     duckdb: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE NOT (x != 'bad'))
+      CASE WHEN string_list IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE NOT (x IS DISTINCT FROM 'bad')) END
     bigquery: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE NOT (x != 'bad'))
+      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE NOT (x IS DISTINCT FROM 'bad'))
     spark: |-
-      NOT EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE NOT (x != 'bad'))
+      CASE WHEN string_list IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE NOT (NOT (x <=> 'bad'))) END
   error:
     dialects: [opensearch]
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29]
 
 - id: comprehensions/exists
   note: |-
@@ -71,41 +72,45 @@
     ids: [3]
 
 - id: comprehensions/filter
+  note: |-
+    From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=.
   cel: |-
     string_list.filter(x, x != "bad")
   env: default
   sql:
     postgresql: |-
-      ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')
+      ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'bad')
     sqlite: |-
-      (SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value != 'bad')
+      (SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value IS NOT 'bad')
     duckdb: |-
-      ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x != 'bad')
+      ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x IS DISTINCT FROM 'bad')
     bigquery: |-
-      ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')
+      ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'bad')
     spark: |-
-      (SELECT collect_list(x) FROM EXPLODE(string_list) AS x WHERE x != 'bad')
+      (SELECT collect_list(x) FROM EXPLODE(string_list) AS x WHERE NOT (x <=> 'bad'))
   error:
     dialects: [opensearch]
   unexecuted: 'Not a condition: the expression is a list, so it cannot be a WHERE clause. comprehensions/filter_size runs the same SQL inside a comparison.'
 
 - id: comprehensions/filter_size
+  note: |-
+    From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=.
   cel: |-
     size(string_list.filter(x, x != "bad")) == 1
   env: default
   sql:
     postgresql: |-
-      COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad'), 1), 0) = 1
+      COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'bad'), 1), 0) = 1
     mysql: |-
-      COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value != 'bad')), 0) = 1
+      COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> 'bad'))), 0) = 1
     sqlite: |-
-      COALESCE(json_array_length((SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value != 'bad')), 0) = 1
+      COALESCE(json_array_length((SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value IS NOT 'bad')), 0) = 1
     duckdb: |-
-      COALESCE(array_length(ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x != 'bad')), 0) = 1
+      COALESCE(array_length(ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x IS DISTINCT FROM 'bad')), 0) = 1
     bigquery: |-
-      ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')) = 1
+      ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'bad')) = 1
     spark: |-
-      COALESCE(size((SELECT collect_list(x) FROM EXPLODE(string_list) AS x WHERE x != 'bad')), 0) = 1
+      COALESCE(size((SELECT collect_list(x) FROM EXPLODE(string_list) AS x WHERE NOT (x <=> 'bad'))), 0) = 1
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -159,23 +164,23 @@
 
 - id: comprehensions/all_int_list
   note: |-
-    all() over a list of ints. Only row 2's scores hold a value under 60; an empty list satisfies all(). On MySQL the element is TEXT from JSON_TABLE, and the comparison with an integer is numeric.
+    all() over a list of ints. Only row 2's scores hold a value under 60; an empty list satisfies all(). On MySQL the element is TEXT from JSON_TABLE, and the comparison with an integer is numeric. Row 28's string_list is NULL, which is CEL's null, and CEL fails on its all(); NOT EXISTS is true over the no rows a NULL list gives, so all() over a list column is guarded wherever it stands, CASE WHEN <list> IS NOT NULL THEN ... END, as a list read from a JSON key is. BigQuery stores no NULL array, and is not guarded. Before v0.16.0 the case expected the bare NOT EXISTS (SPEC.md, "NULL list columns").
   cel: scores.all(s, s >= 60)
   env: default
   sql:
-    postgresql: NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS s WHERE NOT (s >= 60))
+    postgresql: CASE WHEN scores IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS s WHERE NOT (s >= 60)) END
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(scores, '$[*]' COLUMNS(value TEXT PATH '$')) AS s WHERE NOT (s.value >= 60)) = 0
-    sqlite: NOT EXISTS (SELECT 1 FROM json_each(scores) AS s WHERE NOT (s.value >= 60))
-    duckdb: NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS _t(s) WHERE NOT (s >= 60))
+      CASE WHEN scores IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(scores, '$[*]' COLUMNS(value TEXT PATH '$')) AS s WHERE NOT (s.value >= 60)) = 0 END
+    sqlite: CASE WHEN scores IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(scores) AS s WHERE NOT (s.value >= 60)) END
+    duckdb: CASE WHEN scores IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS _t(s) WHERE NOT (s >= 60)) END
     bigquery: NOT EXISTS (SELECT 1 FROM UNNEST(scores) AS s WHERE NOT (s >= 60))
-    spark: NOT EXISTS (SELECT 1 FROM EXPLODE(scores) AS s WHERE NOT (s >= 60))
+    spark: CASE WHEN scores IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM EXPLODE(scores) AS s WHERE NOT (s >= 60)) END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
   rows:
     dataset: people
-    ids: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29]
 
 - id: comprehensions/exists_outer_column
   note: |-
@@ -232,32 +237,33 @@
     dialects: [opensearch]
   rows:
     dataset: people
-    ids: [4, 5, 6, 7, 8, 9, 10, 23, 24, 25, 26]
+    ids: [4, 5, 6, 7, 8, 9, 10, 23, 24, 25, 26, 27, 28]
 
 - id: comprehensions/all_literal_list_string_column
-  note: all() over a literal list of strings, compared with a string column. Rows 11, 12 and 13 are named a or b.
+  note: |-
+    all() over a literal list of strings, compared with a string column. Rows 11, 12 and 13 are named a or b. From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=.
   cel: |-
     ["a", "b"].all(x, x != name)
   env: default
   sql:
     postgresql: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(ARRAY['a', 'b']) AS x WHERE NOT (x != name))
+      NOT EXISTS (SELECT 1 FROM UNNEST(ARRAY['a', 'b']) AS x WHERE NOT (x IS DISTINCT FROM name))
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY('a', 'b'), '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value != name)) = 0
+      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY('a', 'b'), '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (NOT (x.value <=> name))) = 0
     sqlite: |-
-      NOT EXISTS (SELECT 1 FROM json_each(json_array('a', 'b')) AS x WHERE NOT (x.value != name))
+      NOT EXISTS (SELECT 1 FROM json_each(json_array('a', 'b')) AS x WHERE NOT (x.value IS NOT name))
     duckdb: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(['a', 'b']) AS _t(x) WHERE NOT (x != name))
+      NOT EXISTS (SELECT 1 FROM UNNEST(['a', 'b']) AS _t(x) WHERE NOT (x IS DISTINCT FROM name))
     bigquery: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(['a', 'b']) AS x WHERE NOT (x != name))
+      NOT EXISTS (SELECT 1 FROM UNNEST(['a', 'b']) AS x WHERE NOT (x IS DISTINCT FROM name))
     spark: |-
-      NOT EXISTS (SELECT 1 FROM EXPLODE(array('a', 'b')) AS x WHERE NOT (x != name))
+      NOT EXISTS (SELECT 1 FROM EXPLODE(array('a', 'b')) AS x WHERE NOT (NOT (x <=> name)))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
   rows:
     dataset: people
-    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
     except:
       mysql: |-
         The fixtures declare name utf8mb4_0900_as_cs (SPEC.md, "Tested engines"), and a JSON_TABLE column has the connection's default collation, so comparing the two fails on 8.0 and 8.4 ("Illegal mix of collations"). With the default collation on both sides the expected text selects these rows. See SPEC.md, "Tested engines".
@@ -317,23 +323,24 @@
     ids: [15]
 
 - id: comprehensions/filter_then_exists
-  note: exists() over the result of filter(). On MySQL the filtered elements are a derived table, for the reason given in comprehensions/map_then_exists. Row 15 holds good and bad.
+  note: |-
+    exists() over the result of filter(). On MySQL the filtered elements are a derived table, for the reason given in comprehensions/map_then_exists. Row 15 holds good and bad. From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=.
   cel: |-
     string_list.filter(x, x != "bad").exists(y, y == "good")
   env: default
   sql:
     postgresql: |-
-      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')) AS y WHERE y = 'good')
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'bad')) AS y WHERE y = 'good')
     mysql: |-
-      (SELECT COUNT(*) FROM (SELECT x.value AS value FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value != 'bad') AS y WHERE y.value = 'good') > 0
+      (SELECT COUNT(*) FROM (SELECT x.value AS value FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> 'bad')) AS y WHERE y.value = 'good') > 0
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each((SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value != 'bad')) AS y WHERE y.value = 'good')
+      EXISTS (SELECT 1 FROM json_each((SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value IS NOT 'bad')) AS y WHERE y.value = 'good')
     duckdb: |-
-      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x != 'bad')) AS _t(y) WHERE y = 'good')
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x IS DISTINCT FROM 'bad')) AS _t(y) WHERE y = 'good')
     bigquery: |-
-      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x != 'bad')) AS y WHERE y = 'good')
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM 'bad')) AS y WHERE y = 'good')
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE((SELECT collect_list(x) FROM EXPLODE(string_list) AS x WHERE x != 'bad')) AS y WHERE y = 'good')
+      EXISTS (SELECT 1 FROM EXPLODE((SELECT collect_list(x) FROM EXPLODE(string_list) AS x WHERE NOT (x <=> 'bad'))) AS y WHERE y = 'good')
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -343,17 +350,17 @@
 
 - id: comprehensions/nested_exists
   note: |-
-    A comprehension inside another, over the same column, whose predicate uses both iteration variables. Rows 1 and 15 hold two different strings; row 16 holds unique twice. From v0.11.0 conversion must fail on OpenSearch: the inner predicate uses the outer iteration variable, which no query over a multi-valued field can express (SPEC.md, "OpenSearch").
+    A comprehension inside another, over the same column, whose predicate uses both iteration variables. Rows 1 and 15 hold two different strings; row 16 holds unique twice. From v0.11.0 conversion must fail on OpenSearch: the inner predicate uses the outer iteration variable, which no query over a multi-valued field can express (SPEC.md, "OpenSearch"). From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=.
   cel: string_list.exists(x, string_list.exists(y, x != y))
   env: default
   sql:
-    postgresql: EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS y WHERE x != y))
+    postgresql: EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS y WHERE x IS DISTINCT FROM y))
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS y WHERE x.value != y.value) > 0) > 0
-    sqlite: EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE EXISTS (SELECT 1 FROM json_each(string_list) AS y WHERE x.value != y.value))
-    duckdb: EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(y) WHERE x != y))
-    bigquery: EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS y WHERE x != y))
-    spark: EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE EXISTS (SELECT 1 FROM EXPLODE(string_list) AS y WHERE x != y))
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS y WHERE NOT (x.value <=> y.value)) > 0) > 0
+    sqlite: EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE EXISTS (SELECT 1 FROM json_each(string_list) AS y WHERE x.value IS NOT y.value))
+    duckdb: EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(y) WHERE x IS DISTINCT FROM y))
+    bigquery: EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS y WHERE x IS DISTINCT FROM y))
+    spark: EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE EXISTS (SELECT 1 FROM EXPLODE(string_list) AS y WHERE NOT (x <=> y)))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -363,17 +370,17 @@
 
 - id: comprehensions/nesting_at_limit
   note: |-
-    Three comprehensions nested, the most a port converts by default (see SPEC.md, "Limits"). The innermost refers to the outermost variable. From v0.11.0 conversion must fail on OpenSearch: the inner predicate uses an outer iteration variable, which no query over a multi-valued field can express (SPEC.md, "OpenSearch").
+    Three comprehensions nested, the most a port converts by default (see SPEC.md, "Limits"). The innermost refers to the outermost variable. From v0.11.0 conversion must fail on OpenSearch: the inner predicate uses an outer iteration variable, which no query over a multi-valued field can express (SPEC.md, "OpenSearch"). From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=.
   cel: string_list.exists(a, string_list.exists(b, string_list.exists(c, a != c)))
   env: default
   sql:
-    postgresql: EXISTS (SELECT 1 FROM UNNEST(string_list) AS a WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS b WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS c WHERE a != c)))
+    postgresql: EXISTS (SELECT 1 FROM UNNEST(string_list) AS a WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS b WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS c WHERE a IS DISTINCT FROM c)))
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS a WHERE (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS b WHERE (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS c WHERE a.value != c.value) > 0) > 0) > 0
-    sqlite: EXISTS (SELECT 1 FROM json_each(string_list) AS a WHERE EXISTS (SELECT 1 FROM json_each(string_list) AS b WHERE EXISTS (SELECT 1 FROM json_each(string_list) AS c WHERE a.value != c.value)))
-    duckdb: EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(a) WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(b) WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(c) WHERE a != c)))
-    bigquery: EXISTS (SELECT 1 FROM UNNEST(string_list) AS a WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS b WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS c WHERE a != c)))
-    spark: EXISTS (SELECT 1 FROM EXPLODE(string_list) AS a WHERE EXISTS (SELECT 1 FROM EXPLODE(string_list) AS b WHERE EXISTS (SELECT 1 FROM EXPLODE(string_list) AS c WHERE a != c)))
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS a WHERE (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS b WHERE (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS c WHERE NOT (a.value <=> c.value)) > 0) > 0) > 0
+    sqlite: EXISTS (SELECT 1 FROM json_each(string_list) AS a WHERE EXISTS (SELECT 1 FROM json_each(string_list) AS b WHERE EXISTS (SELECT 1 FROM json_each(string_list) AS c WHERE a.value IS NOT c.value)))
+    duckdb: EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(a) WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(b) WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(c) WHERE a IS DISTINCT FROM c)))
+    bigquery: EXISTS (SELECT 1 FROM UNNEST(string_list) AS a WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS b WHERE EXISTS (SELECT 1 FROM UNNEST(string_list) AS c WHERE a IS DISTINCT FROM c)))
+    spark: EXISTS (SELECT 1 FROM EXPLODE(string_list) AS a WHERE EXISTS (SELECT 1 FROM EXPLODE(string_list) AS b WHERE EXISTS (SELECT 1 FROM EXPLODE(string_list) AS c WHERE NOT (a <=> c))))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -394,28 +401,29 @@
 
 - id: comprehensions/exists_negated
   note: |-
-    NOT before exists(). On MySQL exists() is a COUNT(*) comparison, and NOT binds more loosely than >, so NOT (SELECT COUNT(*) ...) > 0 is NOT ((...) > 0). Only row 1 holds a. On OpenSearch a list of scalars is a multi-valued field: exists() with an equality is that equality, and NOT selects a document with an empty or missing list, which is CEL's !exists() on an empty list (SPEC.md, "OpenSearch").
+    NOT before exists(). On MySQL exists() is a COUNT(*) comparison, and NOT binds more loosely than >, so NOT (SELECT COUNT(*) ...) > 0 is NOT ((...) > 0). Only row 1 holds a. Row 28's string_list is NULL, which is CEL's null, and CEL fails on its exists(). EXISTS is false over the no rows a NULL list gives, and its NOT selected row 28; away from the top exists() over a list column is guarded, NOT (CASE WHEN string_list IS NOT NULL THEN EXISTS (...) END). BigQuery stores no NULL array, and is not guarded. OpenSearch cannot tell a NULL list from an empty one, both having no values, and from v0.16.0 conversion must fail there. Before v0.16.0 the case expected NOT EXISTS (...), and NOT string_list = 'a' on OpenSearch (SPEC.md, "NULL list columns").
   cel: |-
     !string_list.exists(x, x == "a")
   env: default
   sql:
     postgresql: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'a')
+      NOT (CASE WHEN string_list IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'a') END)
     mysql: |-
-      NOT (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'a') > 0
+      NOT (CASE WHEN string_list IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'a') > 0 END)
     sqlite: |-
-      NOT EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE x.value = 'a')
+      NOT (CASE WHEN string_list IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE x.value = 'a') END)
     duckdb: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE x = 'a')
+      NOT (CASE WHEN string_list IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE x = 'a') END)
     bigquery: |-
       NOT EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'a')
     spark: |-
-      NOT EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE x = 'a')
-    opensearch: |-
-      NOT string_list = 'a'
+      NOT (CASE WHEN string_list IS NOT NULL THEN EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE x = 'a') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
   rows:
     dataset: people
-    ids: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+    ids: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29]
 
 - id: comprehensions/exists_constant_left
   note: |-
@@ -515,26 +523,52 @@
 
 - id: comprehensions/exists_conditional
   note: |-
-    exists() over a list of scalars as the condition of a conditional, which is CASE c WHEN TRUE THEN a WHEN FALSE THEN b END (SPEC.md, "Conditionals"). Only row 1 holds b. On OpenSearch exists() is a comparison of a multi-valued field, which matches a document if any value matches only as a query: inside a CASE it runs as a script, which sees one value of the field, and (CASE string_list = 'b' WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1 selects nothing on 3.5.0. So it fails there (SPEC.md, "OpenSearch", "Comprehensions").
+    exists() over a list of scalars as the condition of a conditional, which is CASE c WHEN TRUE THEN a WHEN FALSE THEN b END (SPEC.md, "Conditionals"). Only row 1 holds b. On OpenSearch exists() is a comparison of a multi-valued field, which matches a document if any value matches only as a query: inside a CASE it runs as a script, which sees one value of the field, and (CASE string_list = 'b' WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1 selects nothing on 3.5.0. So it fails there (SPEC.md, "OpenSearch", "Comprehensions"). The condition of a conditional is not at the top, so the exists() over a list column is guarded, as in comprehensions/exists_negated; on row 28, whose string_list is NULL, the condition is NULL and so is the conditional. Before v0.16.0 the condition was the bare EXISTS (SPEC.md, "NULL list columns").
   cel: |-
     (string_list.exists(x, x == "b") ? 1 : 0) == 1
   env: default
   sql:
     postgresql: |-
-      (CASE EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'b') WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN string_list IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'b') END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     mysql: |-
-      (CASE (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'b') > 0 WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN string_list IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'b') > 0 END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     sqlite: |-
-      (CASE EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE x.value = 'b') WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN string_list IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE x.value = 'b') END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     duckdb: |-
-      (CASE EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE x = 'b') WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN string_list IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE x = 'b') END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     bigquery: |-
       (CASE EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'b') WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     spark: |-
-      (CASE EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE x = 'b') WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN string_list IS NOT NULL THEN EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE x = 'b') END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
   rows:
     dataset: people
     ids: [1]
+
+- id: comprehensions/exists_one_negated
+  note: |-
+    ! of exists_one() over a list column. Only row 3 holds unique exactly once; row 16 holds it twice. Row 28's string_list is NULL, and CEL fails there. exists_one() is a COUNT(*) compared with 1, which is 0 over the no rows a NULL list gives; away from the top it is guarded as exists() is (SPEC.md, "NULL list columns"). BigQuery stores no NULL array. OpenSearch translates no exists_one().
+  cel: |-
+    !string_list.exists_one(x, x == "unique")
+  env: default
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN string_list IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1 END)
+    mysql: |-
+      NOT (CASE WHEN string_list IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'unique') = 1 END)
+    sqlite: |-
+      NOT (CASE WHEN string_list IS NOT NULL THEN (SELECT COUNT(*) FROM json_each(string_list) AS x WHERE x.value = 'unique') = 1 END)
+    duckdb: |-
+      NOT (CASE WHEN string_list IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(string_list) AS _t(x) WHERE x = 'unique') = 1 END)
+    bigquery: |-
+      NOT (SELECT COUNT(*) FROM UNNEST(string_list) AS x WHERE x = 'unique') = 1
+    spark: |-
+      NOT (CASE WHEN string_list IS NOT NULL THEN (SELECT COUNT(*) FROM EXPLODE(string_list) AS x WHERE x = 'unique') = 1 END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29]

@@ -50,3 +50,9 @@
 {"active":true,"adult":true,"age":20,"created_at":"2022-12-31T20:00:00Z","height":1.6,"id":25,"name":"Gwen","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
 {"index":{"_id":"26","_index":"people"}}
 {"active":true,"adult":true,"age":20,"created_at":"2024-06-01T12:00:00.2504Z","height":1.6,"id":26,"name":"Hugo","page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"27","_index":"people"}}
+{"active":true,"adult":true,"age":20,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":27,"name":"Jade","page":{"title":""},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}
+{"index":{"_id":"28","_index":"people"}}
+{"active":true,"adult":true,"age":20,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":28,"name":"Ivan","page":{},"salary":1,"string_int_map":{}}
+{"index":{"_id":"29","_index":"people"}}
+{"active":true,"adult":true,"created_at":"2024-06-01T12:00:00Z","height":1.6,"id":29,"page":{},"salary":1,"scores":[],"string_int_map":{},"string_list":[],"tags":[]}

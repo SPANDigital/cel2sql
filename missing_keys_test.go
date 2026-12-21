@@ -50,7 +50,7 @@ func TestJSONNullTestOfANestedPath(t *testing.T) {
 		},
 		// An element of a list of strings is a string, not a dyn value.
 		`lists.labels.exists(l, l != "x")`: {
-			postgres.New(): {sql: "EXISTS (SELECT 1 FROM jsonb_array_elements_text(lists->'labels') AS l WHERE l != 'x')"},
+			postgres.New(): {sql: "EXISTS (SELECT 1 FROM jsonb_array_elements_text(lists->'labels') AS l WHERE l IS DISTINCT FROM 'x')"},
 		},
 	})
 }
@@ -63,7 +63,7 @@ func TestTopOfConditionIsTracked(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`name == "x" || doc.brand == "Acme"`: {pg: {sql: "name = 'x' OR doc->>'brand' = 'Acme'"}},
 		`!(name == "x" || doc.brand == "Acme")`: {pg: {
-			sql: "NOT (name = 'x' OR CASE WHEN jsonb_typeof(doc->'brand') = 'null' THEN FALSE ELSE doc->>'brand' = 'Acme' END)",
+			sql: "NOT (name IS NOT DISTINCT FROM 'x' OR CASE WHEN jsonb_typeof(doc->'brand') = 'null' THEN FALSE ELSE doc->>'brand' = 'Acme' END)",
 		}},
 		`doc.variants.exists(v, v.color == "red" || name == "x")`: {pg: {
 			sql: "EXISTS (SELECT 1 FROM jsonb_array_elements(doc->'variants') AS v WHERE v->>'color' = 'red' OR name = 'x')",
@@ -149,7 +149,7 @@ func TestMySQLAnyOfIsComparedOutsideTheAssertedShapes(t *testing.T) {
 			pgd: {sql: "NOT (FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i))"},
 		},
 		`!(product.name == "x" || product.items.exists(i, i.qty > 5))`: {my: {
-			sql: "NOT (product.name = 'x' OR (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + ")) = TRUE)",
+			sql: "NOT (product.name <=> 'x' OR (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + ")) = TRUE)",
 		}},
 		// Only a NOT at the top leaves TRUE IN bare. Under the inner NOT of a
 		// double negation, NOT NOT (TRUE IN (...)) selected nothing on MySQL

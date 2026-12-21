@@ -8,3 +8,7 @@
 {"aliases":["newer"],"attributes":{"labels":["newer"],"size":null,"variants":[{"color":null,"qty":10}]},"id":4,"items":[{"other":1}],"keywords":["newer"],"metadata":{"brand":null,"delta":5,"labels":["newer"],"variants":[{"color":"reddish","qty":4}]},"name":"Blank","parts":[{"other":1}],"price":5,"tags":["electronics"]}
 {"index":{"_id":"5","_index":"product"}}
 {"aliases":[],"attributes":{"labels":[],"specs":{"finishes":[]},"variants":[{"color":"Red","qty":3,"sku":{"code":null}}]},"id":5,"items":[{"qty":9,"sku":{}}],"keywords":[],"metadata":{"delta":-1,"labels":[],"specs":{"color":null,"finishes":[]},"variants":[]},"name":"Shell","parts":[{"qty":9,"sku":{}}],"price":2,"tags":[]}
+{"index":{"_id":"6","_index":"product"}}
+{"aliases":[],"attributes":{},"id":6,"items":[{"qty":7},{"other":2}],"keywords":[],"metadata":{},"name":"Mixed","parts":[{"qty":7},{"other":2}],"price":4,"tags":[]}
+{"index":{"_id":"7","_index":"product"}}
+{"aliases":[],"attributes":{},"id":7,"items":[],"keywords":[],"metadata":{"labels":[null,"new"]},"name":"Odd","parts":[],"price":6,"tags":[null,"toys"]}
