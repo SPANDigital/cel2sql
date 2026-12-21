@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.14.0] - 2026-12-21
 ### Fixed
 The real defects that conformance suite v0.16.0 found (its SPEC.md, "NULL columns", "NULL list columns", "Comparisons with true and false", "Missing keys and JSON null", "Empty lists", "Splitting a string" and "Intervals"), each confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6, 2.0.0 and 2.0.1, and OpenSearch 3.5.0:
 - **`!=` of a column is null-safe**: a NULL column is CEL's `null`, and `null != "a"` is true, where SQL's `!=` gives NULL. `name != "a"` is `name IS DISTINCT FROM 'a'` on PostgreSQL, DuckDB and BigQuery, `NOT (name <=> 'a')` on MySQL and Spark, `name IS NOT 'a'` on SQLite and `NOT name = 'a'` on OpenSearch, wherever it is; it missed every row whose `name` is NULL, at the top of the condition too. This holds where an operand is a column (a variable, or a field of a row-typed variable that is not JSON, as `product.name`) or the element of a comprehension over a list of scalars, and the other is a literal, a parameter or another such value: `tags.all(t, t != "x")`, `product.metadata.labels.exists(l, l != "new")`. Any other operand (`size(name)`, a JSON value) keeps `!=`.
