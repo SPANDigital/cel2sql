@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.11.0] - 2026-12-21
 ### Fixed
 The real defects that conformance suite v0.14.0 found, each confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6, 2.0.0 and 2.0.1, and OpenSearch 3.5.0:
 - **A conditional is NULL where its condition is** (the suite's SPEC.md, "Conditionals"): `c ? a : b` is `CASE c WHEN TRUE THEN a WHEN FALSE THEN b END` on every dialect. `CASE WHEN c THEN a ELSE b END` took the `ELSE` for a NULL condition, where CEL fails: `(adult ? "y" : "n") == "n"` selected a row whose `adult` is NULL, `(page.title == "home" ? 1 : 0) == 0` every row without a title, `(product.metadata.brand == "Acme" ? 1 : 0) == 0` a row without a brand, and `(product.items.exists(i, i.qty > 5) ? 1 : 0) == 0` a row whose item has no `qty`. The condition is written as a condition below the top and not as a whole condition, so on DuckDB a JSON access in it is parenthesized, `CASE (page->>'title') = 'home' WHEN ...` (it was bare after `CASE WHEN`).
