@@ -144,48 +144,77 @@
     ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
 
 - id: basic/ternary
+  note: |-
+    A conditional is CASE c WHEN TRUE THEN a WHEN FALSE THEN b END, which is NULL where c is NULL, as CEL fails where its condition does (SPEC.md, "Conditionals"). Up to v0.13.0 the case expected CASE WHEN c THEN a ELSE b END, which takes the ELSE for a NULL condition; no name in the fixtures is NULL (basic/ternary_null_condition).
   cel: |-
     name == "a" ? "a" : "b"
   env: default
   sql:
     postgresql: |-
-      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+      CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END
     mysql: |-
-      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+      CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END
     sqlite: |-
-      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+      CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END
     duckdb: |-
-      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+      CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END
     bigquery: |-
-      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+      CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END
     spark: |-
-      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+      CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END
     opensearch: |-
-      CASE WHEN name = 'a' THEN 'a' ELSE 'b' END
+      CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END
   unexecuted: 'Not a condition: the expression is a string, so it cannot be a WHERE clause. basic/ternary_comparison runs the same SQL inside a comparison.'
 
 - id: basic/ternary_comparison
+  note: |-
+    basic/ternary inside a comparison. Up to v0.13.0 the case expected CASE WHEN c THEN a ELSE b END (SPEC.md, "Conditionals").
   cel: |-
     (name == "a" ? "a" : "b") == "a"
   env: default
   sql:
     postgresql: |-
-      (CASE WHEN name = 'a' THEN 'a' ELSE 'b' END) = 'a'
+      (CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END) = 'a'
     mysql: |-
-      (CASE WHEN name = 'a' THEN 'a' ELSE 'b' END) = 'a'
+      (CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END) = 'a'
     sqlite: |-
-      (CASE WHEN name = 'a' THEN 'a' ELSE 'b' END) = 'a'
+      (CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END) = 'a'
     duckdb: |-
-      (CASE WHEN name = 'a' THEN 'a' ELSE 'b' END) = 'a'
+      (CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END) = 'a'
     bigquery: |-
-      (CASE WHEN name = 'a' THEN 'a' ELSE 'b' END) = 'a'
+      (CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END) = 'a'
     spark: |-
-      (CASE WHEN name = 'a' THEN 'a' ELSE 'b' END) = 'a'
+      (CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END) = 'a'
     opensearch: |-
-      (CASE WHEN name = 'a' THEN 'a' ELSE 'b' END) = 'a'
+      (CASE name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END) = 'a'
   rows:
     dataset: people
     ids: [11, 12]
+
+- id: basic/ternary_null_condition
+  note: |-
+    A conditional whose condition is NULL. Row 24's adult is NULL: CEL cannot take null as a condition, and fails. CASE WHEN adult THEN 'y' ELSE 'n' END takes the ELSE for NULL and selected row 24; CASE adult WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END is NULL there (SPEC.md, "Conditionals"). On OpenSearch the condition is adult = true, as a boolean column is (SPEC.md, "OpenSearch", "Booleans"), which is NULL inside a CASE for a missing value.
+  cel: |-
+    (adult ? "y" : "n") == "n"
+  env: default
+  sql:
+    postgresql: |-
+      (CASE adult WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+    mysql: |-
+      (CASE adult WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+    sqlite: |-
+      (CASE adult WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+    duckdb: |-
+      (CASE adult WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+    bigquery: |-
+      (CASE adult WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+    spark: |-
+      (CASE adult WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+    opensearch: |-
+      (CASE adult = true WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+  rows:
+    dataset: people
+    ids: [2, 12, 13]
 
 - id: basic/field_select
   note: 'page is a map, which the dataset stores as a JSON column, so selecting a key is JSON extraction. The runner names every map variable to the port as a JSON column (see SPEC.md, Environments). Without that the port emits page.title, which no engine can run: there is no table called page.'

@@ -228,7 +228,12 @@ func TestOpenSearchIntegration(t *testing.T) {
 			`(p.name REGEXP '[\\s\\S]*(?:dg)[\\s\\S]*') = 1`, []string{"Gadget", "Widget"}},
 		{"regex case-insensitive", `p.name.matches("(?i)^gadget$")`, "", []string{"Gadget"}},
 		{"contains", `p.name.contains("dg")`, "", []string{"Gadget", "Widget"}},
-		{"ternary", `(p.stock > 0 ? "in" : "out") == "out"`, "", []string{"Gadget"}},
+		{"ternary", `(p.stock > 0 ? "in" : "out") == "out"`,
+			"(CASE p.stock > 0 WHEN TRUE THEN 'in' WHEN FALSE THEN 'out' END) = 'out'", []string{"Gadget"}},
+		// The simple CASE is NULL where the condition is: Gizmo has no height,
+		// and CEL fails there. CASE WHEN ... ELSE 0 END selected it.
+		{"ternary on a missing field", `(p.dims.height > 1.0 ? 1 : 0) == 0`,
+			"(CASE p.dims.height > 1.0 WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0", []string{"Doohickey"}},
 		{"unary minus", `-p.stock < -50`, "0 - p.stock < -50", []string{"Doohickey"}},
 		{"year extract", `p.created_at.getFullYear() == 2023`, "", []string{"Doohickey"}},
 		{"month extract", `p.created_at.getMonth() == 2`, "", []string{"Gadget"}},
@@ -275,6 +280,8 @@ func TestOpenSearchIntegration(t *testing.T) {
 		`p.variants.exists(v, v.sku.startsWith("A"))`,               // string functions of nested()
 		`size(p.name) == 5`,                                         // LENGTH counts bytes
 		`!(p.stock > 0 ? true : false)`,                             // negation of a ternary
+		`(p.variants.exists(v, v.qty > 2) ? 1 : 0) == 1`,            // nested() has no value in a script
+		`p.variants.exists(v, v.qty > 2) == true`,                   // nor as an operand of a comparison
 		`p.variants.map(v, v.qty).exists(q, q > 1)`,                 // no subquery
 		`p.variants.exists(v, p.variants.exists(w, w.qty > v.qty))`, // nested comprehension
 	} {

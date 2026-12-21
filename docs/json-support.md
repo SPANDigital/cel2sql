@@ -171,7 +171,12 @@ size(doc.labels) == 2
 A list reached through a JSON column whose CEL type is `dyn`, such as
 `product.metadata.labels` or `product.metadata.specs.finishes`, is read the
 same way, by membership and by a comprehension: every step of the path as JSON
-and the elements as text.
+and the elements as text. `size()` of such a value is the length of the JSON
+array, read the same way: `jsonb_array_length(product.metadata->'labels')`
+(`JSON_LENGTH(product.metadata->'$.labels')` on MySQL,
+`json_array_length(json_extract(product.metadata, '$.labels'))` on SQLite). A
+missing list has no length (NULL). OpenSearch has no array length and rejects
+it.
 
 ```go
 "new" in product.metadata.labels

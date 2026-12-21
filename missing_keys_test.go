@@ -70,7 +70,7 @@ func TestTopOfConditionIsTracked(t *testing.T) {
 		}},
 		// The condition of a CASE is not at the top.
 		`(lists.labels.exists(l, l == "x") ? 1 : 0) == 1`: {pg: {
-			sql: "(CASE WHEN CASE WHEN lists->'labels' IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(lists->'labels') AS l WHERE l = 'x') END THEN 1 ELSE 0 END) = 1",
+			sql: "(CASE CASE WHEN lists->'labels' IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(lists->'labels') AS l WHERE l = 'x') END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1",
 		}},
 	})
 }
@@ -150,6 +150,17 @@ func TestMySQLAnyOfIsComparedOutsideTheAssertedShapes(t *testing.T) {
 		},
 		`!(product.name == "x" || product.items.exists(i, i.qty > 5))`: {my: {
 			sql: "NOT (product.name = 'x' OR (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + ")) = TRUE)",
+		}},
+		// Only a NOT at the top leaves TRUE IN bare. Under the inner NOT of a
+		// double negation, NOT NOT (TRUE IN (...)) selected nothing on MySQL
+		// 8.0 and 8.4, where CEL selects rows 1 and 5 of the suite's product
+		// fixtures.
+		`!(!product.items.exists(i, i.qty > 5))`: {
+			my:  {sql: "NOT NOT ((TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + ")) = TRUE)"},
+			pgd: {sql: "NOT NOT (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))"},
+		},
+		`product.name == "a" && !product.items.exists(i, i.qty > 5)`: {my: {
+			sql: "product.name = 'a' AND NOT (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + "))",
 		}},
 	})
 }

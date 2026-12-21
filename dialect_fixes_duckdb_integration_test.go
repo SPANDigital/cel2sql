@@ -30,7 +30,7 @@ func TestDialectFixesOnDuckDB(t *testing.T) {
 	require.NoError(t, err)
 	loadFixesRows(ctx, t, conn, fixesSchema{
 		people:  `CREATE TABLE people (id BIGINT PRIMARY KEY, name VARCHAR, tags VARCHAR[], doc JSON, lists JSON, pattern VARCHAR, created_at TIMESTAMPTZ)`,
-		product: `CREATE TABLE product (id BIGINT PRIMARY KEY, name VARCHAR, metadata JSON, tags JSON)`,
+		product: `CREATE TABLE product (id BIGINT PRIMARY KEY, name VARCHAR, metadata JSON, tags JSON, items JSON)`,
 		list: func(jsonArray string) string {
 			return "CAST('" + jsonArray + "' AS JSON)::VARCHAR[]"
 		},

@@ -534,10 +534,18 @@ type converter struct {
 	// (conformance SPEC.md, "Missing keys and JSON null").
 	nextAtTop bool
 	exprAtTop bool
-	// nextUnderNot is set just before visiting the operand of NOT, and moved
-	// to exprUnderNot as nextAtTop is.
+	// nextUnderNot is set just before visiting the operand of a NOT that is
+	// at the top of the condition, and moved to exprUnderNot as nextAtTop is.
+	// On MySQL TRUE IN (...) is written bare only there
+	// (dialect.AnyOfComparisonWriter).
 	nextUnderNot bool
 	exprUnderNot bool
+	// searchValueDepth counts the expressions being written, on a
+	// search-query dialect, whose value is taken rather than run as a query:
+	// a conditional, and an operand of a comparison or of arithmetic. The
+	// plugin runs them as a script, in which an exists() over a list held in
+	// a field has no value (conformance SPEC.md, "Conditionals").
+	searchValueDepth int
 	// foldedJSONValueIn holds, by the id of the literal that foldEmptyLists
 	// put in its place, the element of each membership in an empty list
 	// whose element is a JSON value that may be missing. The literal is
@@ -860,6 +868,13 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		return con.callTimestampOperation(fun, lhs, rhs)
 	}
 	searchQuery := con.searchQuery()
+	// An operand of AND or OR is at the top where the operator is.
+	logical := fun == operators.LogicalAnd || fun == operators.LogicalOr
+	if searchQuery && !logical {
+		// The operands of a comparison or of arithmetic are values.
+		con.searchValueDepth++
+		defer func() { con.searchValueDepth-- }()
+	}
 	if searchQuery {
 		// A search-query dialect has no + or - between a date and an
 		// interval; they are written as a timestamp and a duration are.
@@ -986,8 +1001,6 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		con.str.WriteString("NOT ")
 	}
 
-	// An operand of AND or OR is at the top where the operator is.
-	logical := fun == operators.LogicalAnd || fun == operators.LogicalOr
 	if lhsNumber {
 		if err := con.writeJSONNumber(fun, lhs); err != nil {
 			return err
@@ -1058,18 +1071,27 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 	return nil
 }
 
+// visitCallConditional writes c ? a : b as CASE c WHEN TRUE THEN a WHEN FALSE
+// THEN b END. CEL fails where c fails or is null, and the simple CASE is NULL
+// there, where CASE WHEN c THEN a ELSE b END would take the ELSE. c is written
+// once, as a condition below the top: neither at the top nor the whole of a
+// condition (conformance SPEC.md, "Conditionals").
 func (con *converter) visitCallConditional(expr *exprpb.Expr) error {
 	c := expr.GetCallExpr()
 	args := c.GetArgs()
-	con.str.WriteString("CASE WHEN ")
-	if err := con.visitCondition(args[0]); err != nil {
+	if con.searchQuery() {
+		con.searchValueDepth++
+		defer func() { con.searchValueDepth-- }()
+	}
+	con.str.WriteString("CASE ")
+	if err := con.visitPredicate(args[0]); err != nil {
 		return err
 	}
-	con.str.WriteString(" THEN ")
+	con.str.WriteString(" WHEN TRUE THEN ")
 	if err := con.visit(args[1]); err != nil {
 		return err
 	}
-	con.str.WriteString(" ELSE ")
+	con.str.WriteString(" WHEN FALSE THEN ")
 	if err := con.visit(args[2]); err != nil {
 		return err
 	}
@@ -2397,6 +2419,14 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 					nested := isBinaryOrTernaryOperator(argExpr)
 					return con.visitMaybeNested(argExpr, nested)
 				})
+			case argType.GetDyn() != nil && con.isJSONFieldAccess(argExpr):
+				// A dyn value under a JSON column is taken to be a list, as
+				// membership and comprehensions over it take it: its size is
+				// the length of the JSON array, read as JSON (conformance
+				// SPEC.md, "JSON lists", size()).
+				return con.writeJSONArrayLength(argExpr, func() error {
+					return con.visitNestedJSONForArray(argExpr)
+				})
 			default:
 				return newConversionErrorf(errMsgUnsupportedType, "size() argument type: %s", argType.String())
 			}
@@ -2513,6 +2543,8 @@ func (con *converter) listIndexOperandNeedsParens(l *exprpb.Expr) bool {
 }
 
 func (con *converter) visitCallUnary(expr *exprpb.Expr) error {
+	// Read before the operand is visited, which overwrites it.
+	top := con.exprAtTop
 	c := expr.GetCallExpr()
 	fun := c.GetFunction()
 	args := c.GetArgs()
@@ -2546,7 +2578,10 @@ func (con *converter) visitCallUnary(expr *exprpb.Expr) error {
 	if fun == operators.Negate && con.isJSONNumberOperand(fun, args[0], nil) {
 		return con.writeJSONNumber(fun, args[0])
 	}
-	con.nextUnderNot = fun == operators.LogicalNot
+	// Only the operand of a NOT at the top counts as under NOT: below the
+	// top, NOT NOT (TRUE IN (...)) is FALSE IN to MySQL's optimizer, which
+	// selects nothing.
+	con.nextUnderNot = fun == operators.LogicalNot && top
 	err := con.visitOperand(fun, args[0], nested)
 	con.nextUnderNot = false
 	return err

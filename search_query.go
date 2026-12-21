@@ -425,6 +425,12 @@ func (con *converter) visitSearchComprehension(expr *exprpb.Expr, top bool) erro
 	if shape.literalList {
 		return con.visitSearchExistsLiteralList(comprehension, info, top)
 	}
+	// Over a list held in a field, exists() is a query on a multi-valued or
+	// nested field, and has no value in the script that a conditional or a
+	// comparison runs as (conformance SPEC.md, "Conditionals").
+	if con.searchValueDepth > 0 {
+		return fmt.Errorf("%w: exists() over a list held in a field used as a value", ErrUnsupportedDialectFeature)
+	}
 	return con.writeSearchExistsComparison(comprehension.GetIterRange(), shape)
 }
 

@@ -55,7 +55,7 @@ func TestEmptyListsAndConstantConditions(t *testing.T) {
 		{`age > 40 || true`, "age > 40 OR TRUE", "age > 40 OR 1 = 1"},
 		{`!(age > 40 && false)`, "NOT (age > 40 AND FALSE)", "age <= 40 OR 1 = 1"},
 		{`adult == true`, "adult IS TRUE", "adult = true"},
-		{`(age > 40 ? true : false)`, "CASE WHEN age > 40 THEN TRUE ELSE FALSE END", "CASE WHEN age > 40 THEN TRUE ELSE FALSE END"},
+		{`(age > 40 ? true : false)`, "CASE age > 40 WHEN TRUE THEN TRUE WHEN FALSE THEN FALSE END", "CASE age > 40 WHEN TRUE THEN TRUE WHEN FALSE THEN FALSE END"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.cel, func(t *testing.T) {

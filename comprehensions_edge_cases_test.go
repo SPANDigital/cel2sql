@@ -130,7 +130,7 @@ func TestComprehensionWithComplexNestedExpressions(t *testing.T) {
 		{
 			name:     "map with nested ternary transform",
 			cel:      `data.numbers.map(x, x > 0 ? x * 2 : x)`,
-			expected: `ARRAY(SELECT CASE WHEN x > 0 THEN x * 2 ELSE x END FROM UNNEST(data.numbers) AS x)`,
+			expected: `ARRAY(SELECT CASE x > 0 WHEN TRUE THEN x * 2 WHEN FALSE THEN x END FROM UNNEST(data.numbers) AS x)`,
 		},
 		{
 			name:     "filter with nested logical expression",

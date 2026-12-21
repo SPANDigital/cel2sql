@@ -442,16 +442,16 @@
 
 - id: operators/not_conditional
   note: |-
-    The negation of a conditional. On OpenSearch NOT is a must_not query, which also selects a document for which its operand is NULL; the negation can be pushed down only through AND, OR, NOT, comparisons, membership, IS NULL, boolean columns and exists() over a list of scalars, and any other operand of ! must fail with unsupported-dialect-feature (SPEC.md, "OpenSearch", "Negation"). Every row over 30 is an adult, and only row 2 is inactive.
+    The negation of a conditional. On OpenSearch NOT is a must_not query, which also selects a document for which its operand is NULL; the negation can be pushed down only through AND, OR, NOT, comparisons, membership, IS NULL, boolean columns and exists() over a list of scalars, and any other operand of ! must fail with unsupported-dialect-feature (SPEC.md, "OpenSearch", "Negation"). Every row over 30 is an adult, and only row 2 is inactive. Up to v0.13.0 the case expected CASE WHEN c THEN a ELSE b END, which takes the ELSE where c is NULL and CEL fails; no age in the fixtures is NULL (SPEC.md, "Conditionals").
   cel: '!(age > 30 ? adult : active)'
   env: default
   sql:
-    postgresql: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
-    mysql: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
-    sqlite: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
-    duckdb: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
-    bigquery: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
-    spark: NOT (CASE WHEN age > 30 THEN adult ELSE active END)
+    postgresql: NOT (CASE age > 30 WHEN TRUE THEN adult WHEN FALSE THEN active END)
+    mysql: NOT (CASE age > 30 WHEN TRUE THEN adult WHEN FALSE THEN active END)
+    sqlite: NOT (CASE age > 30 WHEN TRUE THEN adult WHEN FALSE THEN active END)
+    duckdb: NOT (CASE age > 30 WHEN TRUE THEN adult WHEN FALSE THEN active END)
+    bigquery: NOT (CASE age > 30 WHEN TRUE THEN adult WHEN FALSE THEN active END)
+    spark: NOT (CASE age > 30 WHEN TRUE THEN adult WHEN FALSE THEN active END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]

@@ -512,3 +512,29 @@
   rows:
     dataset: people
     ids: [3]
+
+- id: comprehensions/exists_conditional
+  note: |-
+    exists() over a list of scalars as the condition of a conditional, which is CASE c WHEN TRUE THEN a WHEN FALSE THEN b END (SPEC.md, "Conditionals"). Only row 1 holds b. On OpenSearch exists() is a comparison of a multi-valued field, which matches a document if any value matches only as a query: inside a CASE it runs as a script, which sees one value of the field, and (CASE string_list = 'b' WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1 selects nothing on 3.5.0. So it fails there (SPEC.md, "OpenSearch", "Comprehensions").
+  cel: |-
+    (string_list.exists(x, x == "b") ? 1 : 0) == 1
+  env: default
+  sql:
+    postgresql: |-
+      (CASE EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'b') WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    mysql: |-
+      (CASE (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'b') > 0 WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    sqlite: |-
+      (CASE EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE x.value = 'b') WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    duckdb: |-
+      (CASE EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(x) WHERE x = 'b') WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    bigquery: |-
+      (CASE EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x = 'b') WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    spark: |-
+      (CASE EXISTS (SELECT 1 FROM EXPLODE(string_list) AS x WHERE x = 'b') WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
