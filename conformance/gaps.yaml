@@ -18,19 +18,23 @@
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
 
-# Found by the sync to suite v0.4.0. BigQuery is text-only in the suite.
+# Found by the sync to suite v0.14.1, which expects size() of a split() without
+# COALESCE(..., 0). The rows checks pass on PostgreSQL 17 and DuckDB 2.0.1: no
+# name in the fixtures is NULL, so the COALESCE never applies.
 
 - id: strings/split_size
-  dialects: [bigquery]
+  dialects: [postgresql, duckdb, spark]
   reason: >-
-    Observed ARRAY_LENGTH(SPLIT(name, ' ')) = 3, expected
-    COALESCE(ARRAY_LENGTH(SPLIT(name, ' ')), 0) = 3 (not executed).
-    ARRAY_LENGTH is NULL only for a NULL name, which CEL does not select
-    either, so the same rows: text-only.
+    Observed COALESCE(ARRAY_LENGTH(STRING_TO_ARRAY(name, ' '), 1), 0) = 3 on
+    PostgreSQL, COALESCE(array_length(STRING_SPLIT(name, ' ')), 0) = 3 on
+    DuckDB and COALESCE(size(split(name, ' ')), 0) = 3 on Spark (not
+    executed), expected CARDINALITY(STRING_TO_ARRAY(name, ' ')) = 3,
+    array_length(STRING_SPLIT(name, ' ')) = 3 and size(split(name, ' ')) = 3.
+    The same rows on the fixtures: text-only.
 
 - id: strings/split_literal_size
-  dialects: [bigquery]
+  dialects: [postgresql, duckdb, spark]
   reason: >-
-    Observed ARRAY_LENGTH(SPLIT('a,b,c', ',')) = 3, expected the COALESCE
-    form (not executed); the literal is never NULL, so the same rows:
-    text-only.
+    Observed the COALESCE(..., 0) form of strings/split_size around the
+    length of a split of 'a,b,c'; the literal is never NULL, so the same
+    rows: text-only.
