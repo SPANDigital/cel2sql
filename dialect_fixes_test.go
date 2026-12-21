@@ -560,3 +560,28 @@ func TestPostgreSQLJSONAccessRightOfConcatOrRegexIsParenthesized(t *testing.T) {
 		},
 	})
 }
+
+// size() of a split() takes no COALESCE(..., 0), which made the length of a
+// NULL string's split 0, where CEL fails on null.split(); on PostgreSQL it is
+// CARDINALITY, as ARRAY_LENGTH(a, 1) is NULL for an empty array. The size() of
+// a native array column keeps its form. (Conformance suite v0.14.1, SPEC.md,
+// "Splitting a string"; the suite has no split with a limit.)
+func TestSplitSizeTakesNoCoalesce(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`name.split(" ", 2).size() == 2`: {
+			postgres.New(): {sql: "CARDINALITY((STRING_TO_ARRAY(name, ' '))[1:2]) = 2"},
+			duckdb.New():   {sql: "array_length(STRING_SPLIT(name, ' ')[1:2]) = 2"},
+			bigquery.New(): {sql: "ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(SPLIT(name, ' ')) AS x WITH OFFSET WHERE OFFSET < 2)) = 2"},
+			spark.New():    {sql: "size(split(name, ' ', 2)) = 2"},
+		},
+		`name.split(" ", 0).size() == 0`: {
+			postgres.New(): {sql: "CARDINALITY(ARRAY[]::text[]) = 0"},
+		},
+		`size(tags) == 2`: {
+			postgres.New(): {sql: "COALESCE(ARRAY_LENGTH(tags, 1), 0) = 2"},
+			duckdb.New():   {sql: "COALESCE(array_length(tags), 0) = 2"},
+			bigquery.New(): {sql: "ARRAY_LENGTH(tags) = 2"},
+			spark.New():    {sql: "COALESCE(size(tags), 0) = 2"},
+		},
+	})
+}

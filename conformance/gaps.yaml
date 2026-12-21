@@ -18,19 +18,4 @@
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
 
-# Found by the sync to suite v0.4.0. BigQuery is text-only in the suite.
-
-- id: strings/split_size
-  dialects: [bigquery]
-  reason: >-
-    Observed ARRAY_LENGTH(SPLIT(name, ' ')) = 3, expected
-    COALESCE(ARRAY_LENGTH(SPLIT(name, ' ')), 0) = 3 (not executed).
-    ARRAY_LENGTH is NULL only for a NULL name, which CEL does not select
-    either, so the same rows: text-only.
-
-- id: strings/split_literal_size
-  dialects: [bigquery]
-  reason: >-
-    Observed ARRAY_LENGTH(SPLIT('a,b,c', ',')) = 3, expected the COALESCE
-    form (not executed); the literal is never NULL, so the same rows:
-    text-only.
+[]

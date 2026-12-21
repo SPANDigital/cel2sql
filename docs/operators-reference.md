@@ -152,6 +152,8 @@ Splits a string into an array using a delimiter.
 "text".split(",", -1) // Returns: STRING_TO_ARRAY('text', ',') (unlimited, default)
 ```
 
+**`size()` of a split** is the length of the array with no `COALESCE(..., 0)`, so it is NULL for a NULL string, on which CEL fails: `name.split(" ").size() == 3` is `CARDINALITY(STRING_TO_ARRAY(name, ' ')) = 3` on PostgreSQL (`ARRAY_LENGTH(a, 1)` is NULL for an empty array), `array_length(STRING_SPLIT(name, ' ')) = 3` on DuckDB, `ARRAY_LENGTH(SPLIT(name, ' ')) = 3` on BigQuery and `size(split(name, ' ')) = 3` on Spark. MySQL and SQLite have no split.
+
 **Supported in comprehensions:**
 ```go
 person.csv.split(',').exists(x, x == 'target')

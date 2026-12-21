@@ -186,20 +186,20 @@
 
 - id: strings/split_size
   note: |-
-    split() divides the string at each occurrence of the delimiter. Rows 17 and 21 have three words; rows 4 and 9 have five pieces, row 4's last one empty. MySQL has no function that splits a string into an array: JSON_ARRAY(name), which ignores the delimiter, is always one element and selects nothing, and building JSON text by replacing the delimiter breaks when the delimiter occurs inside an escape that JSON_QUOTE writes (n in the \n of row 10). So MySQL, like SQLite, must refuse it. Spark's split takes a Java regular expression (Spark SQL built-in functions, split); a space means itself there. BigQuery's SPLIT takes a literal delimiter (GoogleSQL string functions).
+    split() divides the string at each occurrence of the delimiter. Rows 17 and 21 have three words; rows 4 and 9 have five pieces, row 4's last one empty. MySQL has no function that splits a string into an array: JSON_ARRAY(name), which ignores the delimiter, is always one element and selects nothing, and building JSON text by replacing the delimiter breaks when the delimiter occurs inside an escape that JSON_QUOTE writes (n in the \n of row 10). So MySQL, like SQLite, must refuse it. Spark's split takes a Java regular expression (Spark SQL built-in functions, split); a space means itself there. BigQuery's SPLIT takes a literal delimiter (GoogleSQL string functions). The split of a NULL name is NULL, and so is its length, as CEL fails on null.split(); the length takes no COALESCE(..., 0), which made it 0. On PostgreSQL it is CARDINALITY, not ARRAY_LENGTH(..., 1), which is NULL for an empty array. Up to v0.14.0 the case expected COALESCE around the length on PostgreSQL, DuckDB, BigQuery and Spark (SPEC.md, "Splitting a string").
   cel: |-
     name.split(" ").size() == 3
   env: default
   requires: [strings-ext]
   sql:
     postgresql: |-
-      COALESCE(ARRAY_LENGTH(STRING_TO_ARRAY(name, ' '), 1), 0) = 3
+      CARDINALITY(STRING_TO_ARRAY(name, ' ')) = 3
     duckdb: |-
-      COALESCE(array_length(STRING_SPLIT(name, ' ')), 0) = 3
+      array_length(STRING_SPLIT(name, ' ')) = 3
     bigquery: |-
-      COALESCE(ARRAY_LENGTH(SPLIT(name, ' ')), 0) = 3
+      ARRAY_LENGTH(SPLIT(name, ' ')) = 3
     spark: |-
-      COALESCE(size(split(name, ' ')), 0) = 3
+      size(split(name, ' ')) = 3
   error:
     kind: unsupported-dialect-feature
     dialects: [mysql, sqlite]
@@ -211,20 +211,20 @@
 
 - id: strings/split_literal_size
   note: |-
-    A literal split into three. On MySQL, JSON_LENGTH(JSON_ARRAY('a,b,c')) is 1; see strings/split_size.
+    A literal split into three. On MySQL, JSON_LENGTH(JSON_ARRAY('a,b,c')) is 1; see strings/split_size, also for the length without COALESCE, which up to v0.14.0 the case expected on PostgreSQL, DuckDB, BigQuery and Spark.
   cel: |-
     "a,b,c".split(",").size() == 3
   env: default
   requires: [strings-ext]
   sql:
     postgresql: |-
-      COALESCE(ARRAY_LENGTH(STRING_TO_ARRAY('a,b,c', ','), 1), 0) = 3
+      CARDINALITY(STRING_TO_ARRAY('a,b,c', ',')) = 3
     duckdb: |-
-      COALESCE(array_length(STRING_SPLIT('a,b,c', ',')), 0) = 3
+      array_length(STRING_SPLIT('a,b,c', ',')) = 3
     bigquery: |-
-      COALESCE(ARRAY_LENGTH(SPLIT('a,b,c', ',')), 0) = 3
+      ARRAY_LENGTH(SPLIT('a,b,c', ',')) = 3
     spark: |-
-      COALESCE(size(split('a,b,c', ',')), 0) = 3
+      size(split('a,b,c', ',')) = 3
   error:
     kind: unsupported-dialect-feature
     dialects: [mysql, sqlite]

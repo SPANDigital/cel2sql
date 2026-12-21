@@ -172,6 +172,21 @@ var fixesChecks = []struct {
 	{cel: `!lists.labels.exists(l, l == "x")`, ids: []int64{2, 4}},
 	{cel: `lists.labels.all(l, l != "x")`, ids: []int64{2, 4}},
 	{cel: `size(lists.labels) == 0`, ids: []int64{4}},
+	// Conformance suite v0.14.1 (SPEC.md, "Splitting a string"). The length
+	// of a split was COALESCE(..., 0), which made the length of a NULL
+	// string's split 0 and selected rows 3 and 4, whose pattern is NULL,
+	// where CEL fails on null.split(). The suite has no NULL string and no
+	// split with a limit.
+	{cel: `pattern.split(" ").size() < 1`, ids: []int64{}, skip: splitUnsupported},
+	{cel: `pattern.split(" ", 2).size() < 1`, ids: []int64{}, skip: splitUnsupported},
+	{cel: `name.split(" ", 2).size() == 2`, ids: []int64{3}, skip: splitUnsupported},
+	{cel: `name.split(" ").size() == 1`, ids: []int64{1, 2, 4}, skip: splitUnsupported},
+}
+
+// splitUnsupported skips a check of split() on the engines without it.
+var splitUnsupported = map[string]string{
+	"sqlite": "split() is not supported on SQLite",
+	"mysql":  "split() is not supported on MySQL",
 }
 
 func runFixesChecks(ctx context.Context, t *testing.T, conn *sql.Conn, d dialect.Dialect) {

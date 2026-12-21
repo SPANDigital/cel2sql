@@ -31,6 +31,9 @@ var _ dialect.Dialect = (*Dialect)(nil)
 // Spark writes its own regex match against a pattern expression.
 var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
 
+// Spark writes the length of a split without COALESCE.
+var _ dialect.SplitLengthWriter = (*Dialect)(nil)
+
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.Spark }
 
@@ -244,6 +247,19 @@ func (d *Dialect) WriteArrayLength(w *strings.Builder, dimension int, writeExpr 
 		return err
 	}
 	w.WriteString("), 0)")
+	return nil
+}
+
+// WriteSplitLength writes size(expr) for Spark, implementing
+// dialect.SplitLengthWriter: the length of a NULL split is NULL with ANSI mode
+// (-1 with spark.sql.legacy.sizeOfNull), where the COALESCE of
+// WriteArrayLength would make it 0.
+func (d *Dialect) WriteSplitLength(w *strings.Builder, writeSplit func() error) error {
+	w.WriteString("size(")
+	if err := writeSplit(); err != nil {
+		return err
+	}
+	w.WriteString(")")
 	return nil
 }
 

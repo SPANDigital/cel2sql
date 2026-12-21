@@ -179,6 +179,7 @@ schema := pg.NewSchema([]pg.FieldSchema{
 - `size()` function automatically uses correct dimension in `ARRAY_LENGTH(field, dimension)`
 - Example: `size(matrix)` where `matrix integer[][]` → `COALESCE(ARRAY_LENGTH(matrix, 2), 0)`
 - Dimension lookup uses CEL typeMap for accurate type resolution in `getArrayDimension()`
+- `size()` of a `split()` goes through the optional `dialect.SplitLengthWriter` instead (no `COALESCE`, so NULL for a NULL string; `CARDINALITY` on PostgreSQL, `array_length` on DuckDB, `size` on Spark); BigQuery has no implementation and keeps `ARRAY_LENGTH` (conformance SPEC.md "Splitting a string")
 
 **Backward Compatibility:**
 - Arrays without schema information default to dimension 1

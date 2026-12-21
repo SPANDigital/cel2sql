@@ -2413,6 +2413,14 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 						return con.visitNestedJSONForArray(argExpr)
 					})
 				}
+				// The length of a split is NULL for a NULL string, as CEL
+				// fails on null.split(...) (conformance SPEC.md, "Splitting
+				// a string").
+				if sw, ok := con.dialect.(dialect.SplitLengthWriter); ok && isSplitCall(argExpr) {
+					return sw.WriteSplitLength(&con.str, func() error {
+						return con.visit(argExpr)
+					})
+				}
 				// For native arrays, use dialect-specific array length
 				dimension := con.getArrayDimension(argExpr)
 				return con.dialect.WriteArrayLength(&con.str, dimension, func() error {
@@ -3706,4 +3714,10 @@ func isBinaryOrTernaryOperator(expr *exprpb.Expr) bool {
 	}
 	_, isBinaryOp := operators.FindReverseBinaryOperator(expr.GetCallExpr().GetFunction())
 	return isBinaryOp || isSamePrecedence(operators.Conditional, expr)
+}
+
+// isSplitCall reports whether expr is a call of the strings extension's
+// split(), which the converter writes as the split of a string into an array.
+func isSplitCall(expr *exprpb.Expr) bool {
+	return expr.GetCallExpr().GetFunction() == "split"
 }

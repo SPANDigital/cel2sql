@@ -36,6 +36,7 @@ var (
 	_ dialect.JSONTypeWriter                      = (*Dialect)(nil)
 	_ dialect.SubstringBoundWriter                = (*Dialect)(nil)
 	_ dialect.JSONNullTestWriter                  = (*Dialect)(nil)
+	_ dialect.SplitLengthWriter                   = (*Dialect)(nil)
 )
 
 // WriteSubstringBound writes CAST(expr AS INTEGER), implementing
@@ -243,6 +244,18 @@ func (d *Dialect) WriteArrayLength(w *strings.Builder, dimension int, writeExpr 
 		return err
 	}
 	fmt.Fprintf(w, ", %d), 0)", dimension)
+	return nil
+}
+
+// WriteSplitLength writes CARDINALITY(expr) for PostgreSQL, implementing
+// dialect.SplitLengthWriter: ARRAY_LENGTH(expr, 1) is NULL for an empty array,
+// and the COALESCE of WriteArrayLength would make the length of a NULL split 0.
+func (d *Dialect) WriteSplitLength(w *strings.Builder, writeSplit func() error) error {
+	w.WriteString("CARDINALITY(")
+	if err := writeSplit(); err != nil {
+		return err
+	}
+	w.WriteString(")")
 	return nil
 }
 
