@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.13.0] - 2026-12-21
 ### Fixed
 The real defects that conformance suite v0.15.0 found (its SPEC.md, "Splitting a string" and "Intervals"), each confirmed by running the generated SQL on PostgreSQL 16 and 17, SQLite, DuckDB 1.4.5, 1.5.6, 2.0.0 and 2.0.1, and, for the timestamp forms below, MySQL 8.0 and 8.4 and OpenSearch 3.5.0:
 - **`split(d, n)` keeps the rest of the string in the last piece**: `"run test now".split(" ", 2)` is `["run", "test now"]`. A limit of 2 or more took the first `n` pieces of the whole split, `(STRING_TO_ARRAY(name, ' '))[1:2]`, so the last piece was cut at the next delimiter and `name.split(" ", 2)[1] == "test now"` selected nothing. It is now `CASE WHEN CARDINALITY(A) > n THEN (A)[1:n-1] || ARRAY_TO_STRING((A)[n:], d) ELSE A END` on PostgreSQL, `CASE WHEN array_length(A) > n THEN A[1:n-1] || [array_to_string(A[n:], d)] ELSE A END` on DuckDB and `CASE WHEN ARRAY_LENGTH(A) > n THEN ARRAY_CONCAT(ARRAY_SLICE(A, 0, n-2), [ARRAY_TO_STRING(ARRAY_SLICE(A, n-1, -1), d)]) ELSE A END` on BigQuery (which was `ARRAY(SELECT x FROM UNNEST(...) WITH OFFSET WHERE OFFSET < n)`, an empty array for a NULL string), with `A` the split without a limit, `n - 1` and `n - 2` folded into numbers, and the delimiter bound each time it is written in the parameterized conversion. Spark's `split(s, d, n)` is unchanged.
