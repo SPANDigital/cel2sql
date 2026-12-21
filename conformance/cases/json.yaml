@@ -153,7 +153,7 @@
 
 - id: json/json_access_negated
   note: |-
-    NOT page->>'title' = 'test' fails on DuckDB 1.4.5 and 1.5.6 ("Failed to cast value to numerical"). With the comparison in parentheses the access begins a group, and needs none of its own. Rows without a title are not selected: CEL fails on a missing key, and NOT NULL is NULL. On OpenSearch NOT (page.title = 'test') selected every row with no title until v0.11.0, because NOT is a must_not query; the negation is pushed into the comparison, whose != does not select a missing field (SPEC.md, "OpenSearch").
+    NOT page->>'title' = 'test' fails on DuckDB 1.4.5 and 1.5.6 ("Failed to cast value to numerical"). With the comparison in parentheses the access begins a group, and needs none of its own. Rows without a title are not selected: CEL fails on a missing key, and NOT NULL is NULL. On OpenSearch NOT (page.title = 'test') selected every row with no title until v0.11.0, because NOT is a must_not query; the negation is pushed into the comparison, whose != does not select a missing field (SPEC.md, "OpenSearch"). From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     !(page.title == "test")
   env: default
@@ -175,7 +175,7 @@
       page.title != 'test'
   rows:
     dataset: people
-    ids: [1, 3]
+    ids: [1, 3, 27]
 
 - id: json/json_access_right_of_equals
   note: |-
@@ -385,7 +385,7 @@
 
 - id: json/json_has_field_negated
   note: |-
-    Rows 3 and 5 have no brand. Row 4 has brand with the value null, which is present, so it is not selected. NOT binds more loosely than ? on PostgreSQL and than IS NOT NULL everywhere, so no parentheses are needed. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch").
+    Rows 3 and 5 have no brand. Row 4 has brand with the value null, which is present, so it is not selected. NOT binds more loosely than ? on PostgreSQL and than IS NOT NULL everywhere, so no parentheses are needed. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has no brand either.
   cel: '!has(product.metadata.brand)'
   env: product
   requires: [object-types, json]
@@ -406,7 +406,7 @@
     spark: NOT get_json_object(...) IS NOT NULL selects row 4, whose brand is JSON null; see json/json_has_nested_field.
   rows:
     dataset: product
-    ids: [3, 5]
+    ids: [3, 5, 6, 7]
 
 - id: json/json_string_concat_left
   note: |-
@@ -553,23 +553,23 @@
 
 - id: json/json_int_compared_with_expression
   note: |-
-    A JSON number compared with an expression that is not a literal. It is written in the same numeric form as when it is compared with a literal (json/json_int_comparison; see SPEC.md, "JSON numbers"). Uncast, PostgreSQL has no = for integer and text ("operator does not exist: integer = text"), and BigQuery none for INT64 and STRING. Row 3 has one string and one equals 1.
+    A JSON number compared with an expression that is not a literal. It is written in the same numeric form as when it is compared with a literal (json/json_int_comparison; see SPEC.md, "JSON numbers"). Uncast, PostgreSQL has no = for integer and text ("operator does not exist: integer = text"), and BigQuery none for INT64 and STRING. Row 3 has one string and one equals 1. Before v0.16.0 the case expected COALESCE(..., 0) around the length of the list on every dialect but BigQuery, with ARRAY_LENGTH(..., 1) on PostgreSQL; the length of a NULL list is NULL (SPEC.md, "NULL list columns"). Row 28's string_list is NULL and its map has no one, so CEL fails there either way.
   cel: size(string_list) == string_int_map.one
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      COALESCE(ARRAY_LENGTH(string_list, 1), 0) = (string_int_map->>'one')::numeric
+      CARDINALITY(string_list) = (string_int_map->>'one')::numeric
     mysql: |-
-      COALESCE(JSON_LENGTH(string_list), 0) = (string_int_map->>'$.one') + 0
+      JSON_LENGTH(string_list) = (string_int_map->>'$.one') + 0
     sqlite: |-
-      COALESCE(json_array_length(string_list), 0) = (json_extract(string_int_map, '$.one')) + 0
+      json_array_length(string_list) = (json_extract(string_int_map, '$.one')) + 0
     duckdb: |-
-      COALESCE(array_length(string_list), 0) = (string_int_map->>'one')::DOUBLE
+      array_length(string_list) = (string_int_map->>'one')::DOUBLE
     bigquery: |-
       ARRAY_LENGTH(string_list) = CAST(JSON_VALUE(string_int_map, '$.one') AS FLOAT64)
     spark: |-
-      COALESCE(size(string_list), 0) = (get_json_object(string_int_map, '$.one')) + 0
+      size(string_list) = (get_json_object(string_int_map, '$.one')) + 0
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -710,30 +710,30 @@
 
 - id: json/json_array_all
   note: |-
-    all() over a JSON array column. Rows 3 and 5 have no tags, and all() of an empty list is true. On DuckDB, NOT (t != 'toys') with t the row of json_each fails as in json/json_array_exists.
+    all() over a JSON array column. Rows 3 and 5 have no tags, and all() of an empty list is true. On DuckDB, NOT (t != 'toys') with t the row of json_each fails as in json/json_array_exists. Row 6, from v0.16.0, has no tags either. From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=.
   cel: |-
     product.tags.all(t, t != "toys")
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.tags) AS t WHERE NOT (t != 'toys'))
+      NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.tags) AS t WHERE NOT (t IS DISTINCT FROM 'toys'))
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(product.tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE NOT (t.value != 'toys')) = 0
+      (SELECT COUNT(*) FROM JSON_TABLE(product.tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE NOT (NOT (t.value <=> 'toys'))) = 0
     sqlite: |-
-      NOT EXISTS (SELECT 1 FROM json_each(product.tags) AS t WHERE NOT (t.value != 'toys'))
+      NOT EXISTS (SELECT 1 FROM json_each(product.tags) AS t WHERE NOT (t.value IS NOT 'toys'))
     duckdb: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.tags AS VARCHAR[])) AS _t(t) WHERE NOT (t != 'toys'))
+      NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.tags AS VARCHAR[])) AS _t(t) WHERE NOT (t IS DISTINCT FROM 'toys'))
     bigquery: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE NOT (t != 'toys'))
+      NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE NOT (t IS DISTINCT FROM 'toys'))
     spark: |-
-      NOT EXISTS (SELECT 1 FROM EXPLODE(from_json(product.tags, 'ARRAY<STRING>')) AS t WHERE NOT (t != 'toys'))
+      NOT EXISTS (SELECT 1 FROM EXPLODE(from_json(product.tags, 'ARRAY<STRING>')) AS t WHERE NOT (NOT (t <=> 'toys')))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [1, 3, 4, 5]
+    ids: [1, 3, 4, 5, 6]
 
 - id: json/json_array_objects_has_nested
   note: |-
@@ -809,7 +809,7 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [1]
+    ids: [1, 7]
 
 - id: json/json_dyn_nested_list_membership
   note: |-
@@ -887,7 +887,7 @@
       product.metadata.labels = 'new'
   rows:
     dataset: product
-    ids: [1]
+    ids: [1, 7]
 
 - id: json/json_dyn_list_exists_json_column
   note: |-
@@ -1097,7 +1097,7 @@
 
 - id: json/json_array_objects_number_comparison
   note: |-
-    A field of the iteration variable of a comprehension over a JSONB array of objects, compared with a number. The element is a JSON value (json/json_array_objects_has_nested), and the field is a JSON number, converted as every JSON number compared or used in arithmetic is (SPEC.md, "JSON numbers"), with the iteration variable in place of the column. Its CEL type is dyn; it is a number because it is compared with one, and CEL compares a JSON number, a double, with the int 5. Uncast, i->>'qty' > 5 fails on PostgreSQL ("operator does not exist: text > integer") and DuckDB ("Cannot compare values of type VARCHAR and type INTEGER_LITERAL"); MySQL and SQLite compare it as a number. Compared as text, "10" is less than "5": row 1's first item has qty 10, and only row 5's 9 would be selected. Row 2's 4 is not more than 5. Row 4's item has no qty, so CEL fails there; row 3 has no items. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
+    A field of the iteration variable of a comprehension over a JSONB array of objects, compared with a number. The element is a JSON value (json/json_array_objects_has_nested), and the field is a JSON number, converted as every JSON number compared or used in arithmetic is (SPEC.md, "JSON numbers"), with the iteration variable in place of the column. Its CEL type is dyn; it is a number because it is compared with one, and CEL compares a JSON number, a double, with the int 5. Uncast, i->>'qty' > 5 fails on PostgreSQL ("operator does not exist: text > integer") and DuckDB ("Cannot compare values of type VARCHAR and type INTEGER_LITERAL"); MySQL and SQLite compare it as a number. Compared as text, "10" is less than "5": row 1's first item has qty 10, and only row 5's 9 would be selected. Row 2's 4 is not more than 5. Row 4's item has no qty, so CEL fails there; row 3 has no items. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is.
   cel: product.items.exists(i, i.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1117,11 +1117,11 @@
     opensearch: (nested(product.items.qty, product.items)) > 5
   rows:
     dataset: product
-    ids: [1, 5]
+    ids: [1, 5, 6]
 
 - id: json/json_array_objects_number_comparison_json_column
   note: |-
-    As json/json_array_objects_number_comparison, over a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements; ->> on json gives text as on jsonb, and is converted the same way. The other dialects do not tell json from jsonb. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
+    As json/json_array_objects_number_comparison, over a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements; ->> on json gives text as on jsonb, and is converted the same way. The other dialects do not tell json from jsonb. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is.
   cel: product.parts.exists(p, p.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1141,7 +1141,7 @@
     opensearch: (nested(product.parts.qty, product.parts)) > 5
   rows:
     dataset: product
-    ids: [1, 5]
+    ids: [1, 5, 6]
 
 - id: json/json_array_objects_number_arithmetic
   note: |-
@@ -1389,7 +1389,7 @@
 
 - id: json/json_not_in_list
   note: |-
-    Negated membership in a literal list. Only row 17 has another title; on every other row but 1 and 3 there is no title, CEL fails, and the membership must be NULL so that its negation is NULL too. On MySQL JSON_OVERLAPS(JSON_ARRAY(page->>'$.title'), ...), the form for a column (basic/in_list), is false there, as JSON_ARRAY(NULL) is [null], and its negation selected every row with no title; v MEMBER OF(list) is NULL for a NULL v (SPEC.md, "A JSON value in a list"). Before v0.12.1 the case expected the JSON_OVERLAPS form on MySQL and excepted MySQL from its rows. On OpenSearch NOT IN is a must_not query and selects every row with no title; x IN (a, b) negated is x != a AND x != b (SPEC.md, "OpenSearch", "Negation").
+    Negated membership in a literal list. Only row 17 has another title; on every other row but 1 and 3 there is no title, CEL fails, and the membership must be NULL so that its negation is NULL too. On MySQL JSON_OVERLAPS(JSON_ARRAY(page->>'$.title'), ...), the form for a column (basic/in_list), is false there, as JSON_ARRAY(NULL) is [null], and its negation selected every row with no title; v MEMBER OF(list) is NULL for a NULL v (SPEC.md, "A JSON value in a list"). Before v0.12.1 the case expected the JSON_OVERLAPS form on MySQL and excepted MySQL from its rows. On OpenSearch NOT IN is a must_not query and selects every row with no title; x IN (a, b) negated is x != a AND x != b (SPEC.md, "OpenSearch", "Negation"). From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     !(page.title in ["home", "about"])
   env: default
@@ -1411,7 +1411,7 @@
       page.title != 'home' AND page.title != 'about'
   rows:
     dataset: people
-    ids: [17]
+    ids: [17, 27]
 
 - id: json/json_array_objects_nested_path
   note: |-
@@ -1467,41 +1467,41 @@
 
 - id: json/json_array_objects_exists_negated
   note: |-
-    ! of exists() over a list of objects must fail on OpenSearch: NOT nested(product.items.qty, product.items) > 5 is a must_not query, which selects row 4, whose only item has no qty and on which CEL fails (SPEC.md, "OpenSearch", "Comprehensions"). CEL's false && error is false, so the first operand keeps row 4 out whatever the second gives. Rows 2 and 3 have no item with more than 5. Up to v0.12.1 the case expected NOT EXISTS (... WHERE qty > 5) on every dialect, which is true on row 4 and needed the first operand to keep it out; below a NOT, exists() over a list of objects is TRUE IN (SELECT <predicate> FROM ...), which is NULL there (json/json_array_objects_exists_negated_missing_field; SPEC.md, "Missing keys and JSON null"). BigQuery and Spark take the same form, by analogy from their documentation (not executed).
+    ! of exists() over a list of objects must fail on OpenSearch: NOT nested(product.items.qty, product.items) > 5 is a must_not query, which selects row 4, whose only item has no qty and on which CEL fails (SPEC.md, "OpenSearch", "Comprehensions"). CEL's false && error is false, so the first operand keeps row 4 out whatever the second gives. Rows 2 and 3 have no item with more than 5. Up to v0.12.1 the case expected NOT EXISTS (... WHERE qty > 5) on every dialect, which is true on row 4 and needed the first operand to keep it out; below a NOT, exists() over a list of objects is TRUE IN (SELECT <predicate> FROM ...), which is NULL there (json/json_array_objects_exists_negated_missing_field; SPEC.md, "Missing keys and JSON null"). BigQuery and Spark take the same form, by analogy from their documentation (not executed). From v0.16.0 product.name != "Blank" is null-safe, as != of a column is wherever it is (SPEC.md, "NULL columns"); no product's name is NULL. Row 7, from v0.16.0, has no items, and is selected. Before v0.16.0 it was product.name != 'Blank'.
   cel: |-
     product.name != "Blank" && !product.items.exists(i, i.qty > 5)
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      product.name != 'Blank' AND NOT (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))
+      product.name IS DISTINCT FROM 'Blank' AND NOT (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))
     mysql: |-
-      product.name != 'Blank' AND NOT (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i))
+      NOT (product.name <=> 'Blank') AND NOT (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i))
     sqlite: |-
-      product.name != 'Blank' AND NOT (TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i))
+      product.name IS NOT 'Blank' AND NOT (TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i))
     duckdb: |-
-      product.name != 'Blank' AND NOT (TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      product.name IS DISTINCT FROM 'Blank' AND NOT (TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
     bigquery: |-
-      product.name != 'Blank' AND NOT (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      product.name IS DISTINCT FROM 'Blank' AND NOT (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      product.name != 'Blank' AND NOT (TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      NOT (product.name <=> 'Blank') AND NOT (TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [2, 3]
+    ids: [2, 3, 7]
 
 - id: json/json_dyn_list_membership_negated
   note: |-
-    Negated membership in a list read from a JSON key. Row 3 has no labels, so CEL fails there and the row must not be selected. The form of json/json_dyn_list_membership is false for a missing list on PostgreSQL, SQLite and DuckDB (an empty ARRAY(SELECT ...), an EXISTS over no rows), and its negation selected row 3. Below a NOT the list is guarded, CASE WHEN <list> IS NOT NULL THEN <membership> END, which is NULL for a missing list (SPEC.md, "Missing keys and JSON null"). On MySQL JSON_OVERLAPS is already NULL for a NULL list. Row 4's label is newer; row 5's labels are empty, and "new" in [] is false.
+    Negated membership in a list read from a JSON key. Row 3 has no labels, so CEL fails there and the row must not be selected. The form of json/json_dyn_list_membership is false for a missing list on PostgreSQL, SQLite and DuckDB (an empty ARRAY(SELECT ...), an EXISTS over no rows), and its negation selected row 3. Below a NOT the list is guarded, CASE WHEN <list> IS NOT NULL THEN <membership> END, which is NULL for a missing list (SPEC.md, "Missing keys and JSON null"). On MySQL JSON_OVERLAPS is already NULL for a NULL list. Row 4's label is newer; row 5's labels are empty, and "new" in [] is false. From v0.16.0 the membership is COALESCE(<form>, FALSE) inside the guard on PostgreSQL, BigQuery and Spark, false for a list that holds a JSON null and not the value, and Spark's array_contains is guarded (json/json_dyn_list_membership_null_element_negated; SPEC.md, "NULL columns"). Before v0.16.0 it was the form alone, and Spark's unguarded.
   cel: |-
     !("new" in product.metadata.labels)
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (CASE WHEN product.metadata->'labels' IS NOT NULL THEN 'new' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'labels'))) END)
+      NOT (CASE WHEN product.metadata->'labels' IS NOT NULL THEN COALESCE('new' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'labels'))), FALSE) END)
     mysql: |-
       NOT (JSON_OVERLAPS(JSON_ARRAY('new'), product.metadata->'$.labels'))
     sqlite: |-
@@ -1509,9 +1509,9 @@
     duckdb: |-
       NOT (CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(product.metadata->'labels') WHERE json_extract_string(value, '$') = 'new') END)
     bigquery: |-
-      NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN 'new' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) END)
+      NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN COALESCE('new' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))), FALSE) END)
     spark: |-
-      NOT (array_contains(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), 'new'))
+      NOT (CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN COALESCE(array_contains(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), 'new'), FALSE) END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1521,14 +1521,14 @@
 
 - id: json/json_dyn_nested_list_membership_negated
   note: |-
-    As json/json_dyn_list_membership_negated, with the list two keys into the column. Rows 3 and 4 have no specs, so CEL fails there; row 5's finishes are empty. The guard tests the list as the membership reads it, the whole chain, parenthesized on DuckDB as a chain always is (SPEC.md, "JSON access on DuckDB").
+    As json/json_dyn_list_membership_negated, with the list two keys into the column. Rows 3 and 4 have no specs, so CEL fails there; row 5's finishes are empty. The guard tests the list as the membership reads it, the whole chain, parenthesized on DuckDB as a chain always is (SPEC.md, "JSON access on DuckDB"). From v0.16.0 the membership is COALESCE(<form>, FALSE) inside the guard on PostgreSQL, BigQuery and Spark, false for a list that holds a JSON null and not the value, and Spark's array_contains is guarded (json/json_dyn_list_membership_null_element_negated; SPEC.md, "NULL columns"). Before v0.16.0 it was the form alone, and Spark's unguarded.
   cel: |-
     !("matte" in product.metadata.specs.finishes)
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (CASE WHEN product.metadata->'specs'->'finishes' IS NOT NULL THEN 'matte' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'specs'->'finishes'))) END)
+      NOT (CASE WHEN product.metadata->'specs'->'finishes' IS NOT NULL THEN COALESCE('matte' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'specs'->'finishes'))), FALSE) END)
     mysql: |-
       NOT (JSON_OVERLAPS(JSON_ARRAY('matte'), product.metadata->'$.specs.finishes'))
     sqlite: |-
@@ -1536,9 +1536,9 @@
     duckdb: |-
       NOT (CASE WHEN (product.metadata->'specs'->'finishes') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each((product.metadata->'specs'->'finishes')) WHERE json_extract_string(value, '$') = 'matte') END)
     bigquery: |-
-      NOT (CASE WHEN JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes') IS NOT NULL THEN 'matte' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes'))) END)
+      NOT (CASE WHEN JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes') IS NOT NULL THEN COALESCE('matte' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes'))), FALSE) END)
     spark: |-
-      NOT (array_contains(from_json(get_json_object(get_json_object(product.metadata, '$.specs'), '$.finishes'), 'ARRAY<STRING>'), 'matte'))
+      NOT (CASE WHEN get_json_object(get_json_object(product.metadata, '$.specs'), '$.finishes') IS NOT NULL THEN COALESCE(array_contains(from_json(get_json_object(get_json_object(product.metadata, '$.specs'), '$.finishes'), 'ARRAY<STRING>'), 'matte'), FALSE) END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1575,24 +1575,24 @@
 
 - id: json/json_dyn_list_all
   note: |-
-    all() over a list read from a JSON key. all() is NOT EXISTS of the negated predicate, which is true over no rows, so without a guard it selects row 3, which has no labels and on which CEL fails, wherever the all() stands. So all() over such a list is always guarded, CASE WHEN <list> IS NOT NULL THEN ... END (SPEC.md, "Missing keys and JSON null"). Row 5's labels are empty, and all() of an empty list is true.
+    all() over a list read from a JSON key. all() is NOT EXISTS of the negated predicate, which is true over no rows, so without a guard it selects row 3, which has no labels and on which CEL fails, wherever the all() stands. So all() over such a list is always guarded, CASE WHEN <list> IS NOT NULL THEN ... END (SPEC.md, "Missing keys and JSON null"). Row 5's labels are empty, and all() of an empty list is true. From v0.16.0 an element of a list of scalars is compared as a column is, and l != "new" is null-safe (json/json_dyn_list_exists_not_equals_null_element; SPEC.md, "NULL columns"). Row 7's labels are [null, "new"], so all() is false there. Before v0.16.0 it was l != 'new'.
   cel: |-
     product.metadata.labels.all(l, l != "new")
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      CASE WHEN product.metadata->'labels' IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS l WHERE NOT (l != 'new')) END
+      CASE WHEN product.metadata->'labels' IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS l WHERE NOT (l IS DISTINCT FROM 'new')) END
     mysql: |-
-      CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE NOT (l.value != 'new')) = 0 END
+      CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE NOT (NOT (l.value <=> 'new'))) = 0 END
     sqlite: |-
-      CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS l WHERE NOT (l.value != 'new')) END
+      CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS l WHERE NOT (l.value IS NOT 'new')) END
     duckdb: |-
-      CASE WHEN (product.metadata->'labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(l) WHERE NOT (l != 'new')) END
+      CASE WHEN (product.metadata->'labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(l) WHERE NOT (l IS DISTINCT FROM 'new')) END
     bigquery: |-
-      CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE NOT (l != 'new')) END
+      CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE NOT (l IS DISTINCT FROM 'new')) END
     spark: |-
-      CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE NOT (l != 'new')) END
+      CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE NOT (NOT (l <=> 'new'))) END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1678,7 +1678,7 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [2, 3]
+    ids: [2, 3, 7]
 
 - id: json/json_array_objects_all_missing_field
   note: |-
@@ -1704,17 +1704,17 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [2, 3, 5]
+    ids: [2, 3, 5, 7]
 
 - id: json/json_value_in_json_list_negated
   note: |-
-    Negated membership of a JSON value in a list read from another JSON key, either of which may be missing. CEL fails on row 2, which has labels but no title, on row 17, which has a title but no doc, and on every row with neither. A NULL value against an empty list, or any value against the no rows a missing list gives, is false on PostgreSQL (NULL = ANY('{}')), SQLite and DuckDB (EXISTS over no matching rows), and the negation selected rows 2 and 17. The guard tests both, CASE WHEN <value> IS NOT NULL AND <list> IS NOT NULL THEN ... END (SPEC.md, "Missing keys and JSON null"). On MySQL the value is v MEMBER OF(list) (SPEC.md, "A JSON value in a list"), NULL if either is; JSON_OVERLAPS(JSON_ARRAY(v), list) is false for a NULL v, as JSON_ARRAY(NULL) is [null]. Rows 1 and 3 have a title that is not among their labels.
+    Negated membership of a JSON value in a list read from another JSON key, either of which may be missing. CEL fails on row 2, which has labels but no title, on row 17, which has a title but no doc, and on every row with neither. A NULL value against an empty list, or any value against the no rows a missing list gives, is false on PostgreSQL (NULL = ANY('{}')), SQLite and DuckDB (EXISTS over no matching rows), and the negation selected rows 2 and 17. The guard tests both, CASE WHEN <value> IS NOT NULL AND <list> IS NOT NULL THEN ... END (SPEC.md, "Missing keys and JSON null"). On MySQL the value is v MEMBER OF(list) (SPEC.md, "A JSON value in a list"), NULL if either is; JSON_OVERLAPS(JSON_ARRAY(v), list) is false for a NULL v, as JSON_ARRAY(NULL) is [null]. Rows 1 and 3 have a title that is not among their labels. From v0.16.0 the membership is COALESCE(<form>, FALSE) inside the guard on PostgreSQL, BigQuery and Spark, false for a list that holds a JSON null and not the value, and Spark's array_contains is guarded (json/json_dyn_list_membership_null_element_negated; SPEC.md, "NULL columns"). Before v0.16.0 it was the form alone, and Spark's unguarded.
   cel: '!(page.title in doc.labels)'
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      NOT (CASE WHEN page->>'title' IS NOT NULL AND doc->'labels' IS NOT NULL THEN page->>'title' = ANY(ARRAY(SELECT jsonb_array_elements_text(doc->'labels'))) END)
+      NOT (CASE WHEN page->>'title' IS NOT NULL AND doc->'labels' IS NOT NULL THEN COALESCE(page->>'title' = ANY(ARRAY(SELECT jsonb_array_elements_text(doc->'labels'))), FALSE) END)
     mysql: |-
       NOT (page->>'$.title' MEMBER OF(doc->'$.labels'))
     sqlite: |-
@@ -1722,9 +1722,9 @@
     duckdb: |-
       NOT (CASE WHEN (page->>'title') IS NOT NULL AND (doc->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(doc->'labels') WHERE json_extract_string(value, '$') = (page->>'title')) END)
     bigquery: |-
-      NOT (CASE WHEN JSON_VALUE(page, '$.title') IS NOT NULL AND JSON_QUERY(doc, '$.labels') IS NOT NULL THEN JSON_VALUE(page, '$.title') IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels'))) END)
+      NOT (CASE WHEN JSON_VALUE(page, '$.title') IS NOT NULL AND JSON_QUERY(doc, '$.labels') IS NOT NULL THEN COALESCE(JSON_VALUE(page, '$.title') IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels'))), FALSE) END)
     spark: |-
-      NOT (array_contains(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), get_json_object(page, '$.title')))
+      NOT (CASE WHEN get_json_object(page, '$.title') IS NOT NULL AND get_json_object(doc, '$.labels') IS NOT NULL THEN COALESCE(array_contains(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), get_json_object(page, '$.title')), FALSE) END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1734,7 +1734,7 @@
 
 - id: json/json_value_not_in_empty_list
   note: |-
-    Negated membership of a JSON value in an empty literal list. x in [] is false whatever x is (SPEC.md, "Empty lists"), but where page has no title CEL fails on page.title itself, so NOT FALSE selected every row. Below a NOT, a value that may be missing is guarded: CASE WHEN <value> IS NOT NULL THEN FALSE END (SPEC.md, "Missing keys and JSON null"). On OpenSearch the negation is pushed down to IS NOT NULL, which selects a present title; page's values are strings, which are indexed.
+    Negated membership of a JSON value in an empty literal list. x in [] is false whatever x is (SPEC.md, "Empty lists"), but where page has no title CEL fails on page.title itself, so NOT FALSE selected every row. Below a NOT, a value that may be missing is guarded: CASE WHEN <value> IS NOT NULL THEN FALSE END (SPEC.md, "Missing keys and JSON null"). On OpenSearch the negation is pushed down to IS NOT NULL, which selects a present title; page's values are strings, which are indexed. From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: '!(page.title in [])'
   env: default
   requires: [json]
@@ -1754,7 +1754,7 @@
     opensearch: page.title IS NOT NULL
   rows:
     dataset: people
-    ids: [1, 3, 17]
+    ids: [1, 3, 17, 27]
 
 - id: json/json_field_equals_negated_null
   note: |-
@@ -1992,7 +1992,7 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [1]
+    ids: [1, 7]
 
 - id: json/json_dyn_list_size_negated
   note: |-
@@ -2018,7 +2018,7 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [1, 2, 4]
+    ids: [1, 2, 4, 7]
 
 - id: json/json_dyn_nested_list_size
   note: |-
@@ -2120,7 +2120,7 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [1, 5]
+    ids: [1, 5, 7]
 
 - id: json/json_array_objects_all_negated
   note: |-
@@ -2150,24 +2150,24 @@
 
 - id: json/json_array_objects_all_negated_disjunction
   note: |-
-    all() over a list of objects inside a disjunction under NOT. NOT (a OR b) is NOT a AND NOT b to MySQL's optimizer, so the bare FALSE NOT IN becomes a semijoin and selects nothing on 8.0 and 8.4; the form is not at the top, and on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Only row 1 is neither Thing nor has every qty under 10; row 4's item has no qty, so CEL fails there.
+    all() over a list of objects inside a disjunction under NOT. NOT (a OR b) is NOT a AND NOT b to MySQL's optimizer, so the bare FALSE NOT IN becomes a semijoin and selects nothing on 8.0 and 8.4; the form is not at the top, and on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Only row 1 is neither Thing nor has every qty under 10; row 4's item has no qty, so CEL fails there. From v0.16.0 product.name == "Thing", below the NOT, is null-safe, as == of a column is away from the top (SPEC.md, "NULL columns"); no product's name is NULL. Before v0.16.0 it was product.name = 'Thing'.
   cel: |-
     !(product.name == "Thing" || product.items.all(i, i.qty < 10))
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (product.name = 'Thing' OR FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i))
     mysql: |-
-      NOT (product.name = 'Thing' OR (FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE)
+      NOT (product.name <=> 'Thing' OR (FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE)
     sqlite: |-
-      NOT (product.name = 'Thing' OR FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i))
+      NOT (product.name IS 'Thing' OR FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i))
     duckdb: |-
-      NOT (product.name = 'Thing' OR FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
     bigquery: |-
-      NOT (product.name = 'Thing' OR FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      NOT (product.name = 'Thing' OR FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      NOT (product.name <=> 'Thing' OR FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2203,30 +2203,30 @@
 
 - id: json/json_array_objects_exists_negated_disjunction
   note: |-
-    exists() over a list of objects inside a disjunction under NOT, written TRUE IN (...) below the top (SPEC.md, "Missing keys and JSON null"). Its NOT is not directly above it, so on MySQL it is (<form>) = TRUE. Row 2 is not Thing and has no item over 5; row 4's item has no qty, so CEL fails there. OpenSearch cannot negate an exists() over a list of objects (json/json_array_objects_exists_negated).
+    exists() over a list of objects inside a disjunction under NOT, written TRUE IN (...) below the top (SPEC.md, "Missing keys and JSON null"). Its NOT is not directly above it, so on MySQL it is (<form>) = TRUE. Row 2 is not Thing and has no item over 5; row 4's item has no qty, so CEL fails there. OpenSearch cannot negate an exists() over a list of objects (json/json_array_objects_exists_negated). From v0.16.0 product.name == "Thing", below the NOT, is null-safe, as == of a column is away from the top (SPEC.md, "NULL columns"); no product's name is NULL. Before v0.16.0 it was product.name = 'Thing'.
   cel: |-
     !(product.name == "Thing" || product.items.exists(i, i.qty > 5))
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (product.name = 'Thing' OR TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))
     mysql: |-
-      NOT (product.name = 'Thing' OR (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE)
+      NOT (product.name <=> 'Thing' OR (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE)
     sqlite: |-
-      NOT (product.name = 'Thing' OR TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i))
+      NOT (product.name IS 'Thing' OR TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i))
     duckdb: |-
-      NOT (product.name = 'Thing' OR TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
     bigquery: |-
-      NOT (product.name = 'Thing' OR TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      NOT (product.name = 'Thing' OR TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      NOT (product.name <=> 'Thing' OR TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [2]
+    ids: [2, 7]
 
 - id: json/json_array_objects_exists_negated_conjunction
   note: |-
@@ -2252,7 +2252,7 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [2, 3]
+    ids: [2, 3, 7]
 
 - id: json/json_array_objects_all_disjunction
   note: |-
@@ -2279,7 +2279,7 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [1, 2, 3, 5]
+    ids: [1, 2, 3, 5, 7]
 
 - id: json/json_array_objects_exists_negated_in_disjunction
   note: |-
@@ -2306,7 +2306,7 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [2, 3]
+    ids: [2, 3, 7]
 
 - id: json/json_array_objects_all_equals_false
   note: |-
@@ -2336,7 +2336,7 @@
 
 - id: json/json_array_objects_exists_equals_true
   note: |-
-    exists() over a list of objects compared with true, which is IS TRUE. The exists() is not at the top, so it is TRUE IN (...), and MySQL 8.0 and 8.4 make a semijoin of TRUE IN (...) IS TRUE that selects nothing; on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Rows 1 and 5 have an item over 5; row 4's item has no qty, so CEL fails there. On OpenSearch an exists() over a list of objects is a nested query and has no value to compare: (nested(product.items.qty, product.items)) > 5 = true fails ("Failed to serialize expression").
+    exists() over a list of objects compared with true, which is IS TRUE. The exists() is not at the top, so it is TRUE IN (...), and MySQL 8.0 and 8.4 make a semijoin of TRUE IN (...) IS TRUE that selects nothing; on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Rows 1 and 5 have an item over 5; row 4's item has no qty, so CEL fails there. On OpenSearch an exists() over a list of objects is a nested query and has no value to compare: (nested(product.items.qty, product.items)) > 5 = true fails ("Failed to serialize expression"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is.
   cel: product.items.exists(i, i.qty > 5) == true
   env: product
   requires: [object-types, json]
@@ -2358,7 +2358,7 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [1, 5]
+    ids: [1, 5, 6]
 
 - id: json/json_array_objects_all_conditional
   note: |-
@@ -2384,7 +2384,7 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [2, 3, 5]
+    ids: [2, 3, 5, 7]
 
 - id: json/json_array_objects_exists_conditional
   note: |-
@@ -2410,7 +2410,7 @@
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [2, 3]
+    ids: [2, 3, 7]
 
 - id: json/json_dyn_list_objects_all_negated
   note: |-
@@ -2440,7 +2440,7 @@
 
 - id: json/json_ternary_missing_key
   note: |-
-    A conditional whose condition reads a JSON key that may be missing. CEL fails on every row without a title, and the condition is NULL there; CASE WHEN ... ELSE 0 END made it 0 and selected them all. CASE c WHEN TRUE THEN 1 WHEN FALSE THEN 0 END is NULL there (SPEC.md, "Conditionals"). On DuckDB the access is not first in a condition, and is parenthesized (SPEC.md, "JSON access on DuckDB"). Rows 3 and 17 have a title that is not home.
+    A conditional whose condition reads a JSON key that may be missing. CEL fails on every row without a title, and the condition is NULL there; CASE WHEN ... ELSE 0 END made it 0 and selected them all. CASE c WHEN TRUE THEN 1 WHEN FALSE THEN 0 END is NULL there (SPEC.md, "Conditionals"). On DuckDB the access is not first in a condition, and is parenthesized (SPEC.md, "JSON access on DuckDB"). Rows 3 and 17 have a title that is not home. From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     (page.title == "home" ? 1 : 0) == 0
   env: default
@@ -2462,7 +2462,7 @@
       (CASE page.title = 'home' WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
   rows:
     dataset: people
-    ids: [3, 17]
+    ids: [3, 17, 27]
 
 - id: json/json_ternary_json_null
   note: |-
@@ -2490,3 +2490,302 @@
   rows:
     dataset: product
     ids: [2, 4]
+
+- id: json/json_array_objects_exists_equals_false_negated
+  note: |-
+    exists() over a list of objects compared with false, under !. Rows 1 and 5 have an item over 5, and so does row 6, whose other item has no qty: exists() is true there, as one element is; rows 2 and 3 have none, and row 4's item has no qty, so CEL fails there. NOT (TRUE IN (...) IS FALSE) selected row 4: IS FALSE gives FALSE for the NULL that TRUE IN (...) is there. Away from the top it is (<form>) = FALSE, and on MySQL the form is first compared with TRUE (SPEC.md, "Comparisons with true and false"; "Missing keys and JSON null", MySQL). OpenSearch has no value for such an exists().
+  cel: '!(product.items.exists(i, i.qty > 5) == false)'
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT ((TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i)) = FALSE)
+    mysql: |-
+      NOT (((TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE) = FALSE)
+    sqlite: |-
+      NOT ((TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i)) = FALSE)
+    duckdb: |-
+      NOT ((TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))) = FALSE)
+    bigquery: |-
+      NOT ((TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) = FALSE)
+    spark: |-
+      NOT ((TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)) = FALSE)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 5, 6]
+
+- id: json/json_array_objects_exists_not_equals_true
+  note: |-
+    exists() over a list of objects compared with true by !=. Rows 2 and 3 have no item over 5; row 4's item has no qty, so CEL fails there, and TRUE IN (...) IS NOT TRUE selected it. It is (<form>) != TRUE, wherever it is (SPEC.md, "Comparisons with true and false").
+  cel: product.items.exists(i, i.qty > 5) != true
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i)) != TRUE
+    mysql: |-
+      ((TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE) != TRUE
+    sqlite: |-
+      (TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i)) != TRUE
+    duckdb: |-
+      (TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))) != TRUE
+    bigquery: |-
+      (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) != TRUE
+    spark: |-
+      (TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)) != TRUE
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3, 7]
+
+- id: json/json_array_objects_all_not_equals_false
+  note: |-
+    all() over a list of objects compared with false by !=. Row 1 has an item with qty 10; rows 2, 3 and 5 have none of 10 or more, row 3 no items at all; row 4's item has no qty, so CEL fails there, and FALSE NOT IN (...) IS NOT FALSE selected it. It is (<form>) != FALSE (SPEC.md, "Comparisons with true and false").
+  cel: product.items.all(i, i.qty < 10) != false
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      (FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i)) != FALSE
+    mysql: |-
+      ((FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE) != FALSE
+    sqlite: |-
+      (FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i)) != FALSE
+    duckdb: |-
+      (FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))) != FALSE
+    bigquery: |-
+      (FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) != FALSE
+    spark: |-
+      (FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)) != FALSE
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3, 5, 7]
+
+- id: json/json_array_objects_exists_one
+  note: |-
+    exists_one() over a list of objects, whose predicate reads a field of the element. In CEL exists_one() fails if the predicate fails on any element, even where another is true: row 6 has an item over 5 and one with no qty, and row 4's only item has no qty, so CEL fails on both. Rows 1 and 5 have one item over 5. (SELECT COUNT(*) ... WHERE p) = 1 passes over an element on which p is NULL, and selected row 6 even at the top. The form counts the elements on which p is not NULL, COUNT(p), and is NULL unless that is every element: (SELECT CASE WHEN COUNT(*) = COUNT(p) THEN COUNT(CASE WHEN p THEN 1 END) = 1 END FROM <elements> AS v), wherever it stands (SPEC.md, "Missing keys and JSON null"). OpenSearch translates no exists_one().
+  cel: product.items.exists_one(i, i.qty > 5)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      (SELECT CASE WHEN COUNT(*) = COUNT((i->>'qty')::numeric > 5) THEN COUNT(CASE WHEN (i->>'qty')::numeric > 5 THEN 1 END) = 1 END FROM jsonb_array_elements(product.items) AS i)
+    mysql: |-
+      (SELECT CASE WHEN COUNT(*) = COUNT((i.value->>'$.qty') + 0 > 5) THEN COUNT(CASE WHEN (i.value->>'$.qty') + 0 > 5 THEN 1 END) = 1 END FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)
+    sqlite: |-
+      (SELECT CASE WHEN COUNT(*) = COUNT((json_extract(i.value, '$.qty')) + 0 > 5) THEN COUNT(CASE WHEN (json_extract(i.value, '$.qty')) + 0 > 5 THEN 1 END) = 1 END FROM json_each(product.items) AS i)
+    duckdb: |-
+      (SELECT CASE WHEN COUNT(*) = COUNT((i->>'qty')::DOUBLE > 5) THEN COUNT(CASE WHEN (i->>'qty')::DOUBLE > 5 THEN 1 END) = 1 END FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))
+    bigquery: |-
+      (SELECT CASE WHEN COUNT(*) = COUNT(CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5) THEN COUNT(CASE WHEN CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 THEN 1 END) = 1 END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
+    spark: |-
+      (SELECT CASE WHEN COUNT(*) = COUNT((get_json_object(i, '$.qty')) + 0 > 5) THEN COUNT(CASE WHEN (get_json_object(i, '$.qty')) + 0 > 5 THEN 1 END) = 1 END FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 5]
+
+- id: json/json_array_objects_exists_one_negated
+  note: |-
+    ! of json/json_array_objects_exists_one. Rows 2 and 3 have no item over 5. NOT ((SELECT COUNT(*) ... WHERE p) = 1) selected row 4, whose only item has no qty, and row 6 (SPEC.md, "Missing keys and JSON null").
+  cel: '!product.items.exists_one(i, i.qty > 5)'
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (SELECT CASE WHEN COUNT(*) = COUNT((i->>'qty')::numeric > 5) THEN COUNT(CASE WHEN (i->>'qty')::numeric > 5 THEN 1 END) = 1 END FROM jsonb_array_elements(product.items) AS i)
+    mysql: |-
+      NOT (SELECT CASE WHEN COUNT(*) = COUNT((i.value->>'$.qty') + 0 > 5) THEN COUNT(CASE WHEN (i.value->>'$.qty') + 0 > 5 THEN 1 END) = 1 END FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)
+    sqlite: |-
+      NOT (SELECT CASE WHEN COUNT(*) = COUNT((json_extract(i.value, '$.qty')) + 0 > 5) THEN COUNT(CASE WHEN (json_extract(i.value, '$.qty')) + 0 > 5 THEN 1 END) = 1 END FROM json_each(product.items) AS i)
+    duckdb: |-
+      NOT (SELECT CASE WHEN COUNT(*) = COUNT((i->>'qty')::DOUBLE > 5) THEN COUNT(CASE WHEN (i->>'qty')::DOUBLE > 5 THEN 1 END) = 1 END FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))
+    bigquery: |-
+      NOT (SELECT CASE WHEN COUNT(*) = COUNT(CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5) THEN COUNT(CASE WHEN CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 THEN 1 END) = 1 END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
+    spark: |-
+      NOT (SELECT CASE WHEN COUNT(*) = COUNT((get_json_object(i, '$.qty')) + 0 > 5) THEN COUNT(CASE WHEN (get_json_object(i, '$.qty')) + 0 > 5 THEN 1 END) = 1 END FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3, 7]
+
+- id: json/json_dyn_list_exists_one_negated
+  note: |-
+    ! of exists_one() over a list read from a JSON key. Row 1's labels hold new once; rows 2, 4 and 5 not at all, row 5's being empty; rows 3 and 6 have no labels, so CEL fails there. The COUNT(*) is 0 over the no rows a missing list gives, and away from the top the list is guarded as for exists() (json/json_dyn_list_exists_negated; SPEC.md, "Missing keys and JSON null").
+  cel: |-
+    !product.metadata.labels.exists_one(l, l == "new")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN product.metadata->'labels' IS NOT NULL THEN (SELECT COUNT(*) FROM jsonb_array_elements_text(product.metadata->'labels') AS l WHERE l = 'new') = 1 END)
+    mysql: |-
+      NOT (CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE l.value = 'new') = 1 END)
+    sqlite: |-
+      NOT (CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN (SELECT COUNT(*) FROM json_each(json_extract(product.metadata, '$.labels')) AS l WHERE l.value = 'new') = 1 END)
+    duckdb: |-
+      NOT (CASE WHEN (product.metadata->'labels') IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(l) WHERE l = 'new') = 1 END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l = 'new') = 1 END)
+    spark: |-
+      NOT (CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN (SELECT COUNT(*) FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE l = 'new') = 1 END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 4, 5]
+
+- id: json/json_array_objects_field_in_empty_list_negated
+  note: |-
+    Membership of a field of the iteration variable in an empty list, below a NOT. x in [] is false whatever x is, but CEL fails on i.qty where the item has no qty: on row 4's only item, and on row 6's second, whose first is not in [] either, so exists() fails on both rows. Rows 1, 2 and 5 have qty on every item and row 3 no items. The predicate is not at the top, and is written as for a JSON value outside a comprehension (json/json_value_not_in_empty_list, json/json_field_not_in_list_null): the JSON null test, then CASE WHEN <value> IS NOT NULL THEN FALSE END. FALSE, the form at the top, made exists() false on rows 4 and 6, and selected them; the constant must not be written before the iteration variable is known (SPEC.md, "Empty lists").
+  cel: '!product.items.exists(i, i.qty in [])'
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (TRUE IN (SELECT CASE WHEN jsonb_typeof(i->'qty') = 'null' THEN FALSE ELSE CASE WHEN i->>'qty' IS NOT NULL THEN FALSE END END FROM jsonb_array_elements(product.items) AS i))
+    mysql: |-
+      NOT (TRUE IN (SELECT CASE WHEN JSON_TYPE(i.value->'$.qty') = 'NULL' THEN FALSE ELSE CASE WHEN i.value->>'$.qty' IS NOT NULL THEN FALSE END END FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i))
+    sqlite: |-
+      NOT (TRUE IN (SELECT CASE WHEN json_type(i.value, '$.qty') = 'null' THEN FALSE ELSE CASE WHEN json_extract(i.value, '$.qty') IS NOT NULL THEN FALSE END END FROM json_each(product.items) AS i))
+    duckdb: |-
+      NOT (TRUE IN (SELECT CASE WHEN json_type(i->'qty') = 'NULL' THEN FALSE ELSE CASE WHEN (i->>'qty') IS NOT NULL THEN FALSE END END FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+    bigquery: |-
+      NOT (TRUE IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(i, '$.qty')) = 'null' THEN FALSE ELSE CASE WHEN JSON_VALUE(i, '$.qty') IS NOT NULL THEN FALSE END END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+    spark: |-
+      NOT (TRUE IN (SELECT CASE WHEN is_variant_null(variant_get(parse_json(i), '$.qty')) THEN FALSE ELSE CASE WHEN get_json_object(i, '$.qty') IS NOT NULL THEN FALSE END END FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 3, 5, 7]
+
+- id: json/json_number_equals_string
+  note: |-
+    A JSON number compared with a string. In CEL a JSON number is a double, and a double and a string are unequal, so delta == "3" is false on row 2, whose delta is 3, and on every other row with a delta; rows 3 and 6 have none, and CEL fails there. The value is read as text for a comparison with a string, and the text 3 equals '3' on PostgreSQL, MySQL and DuckDB, which select row 2. SQLite's json_extract gives the integer 3, which no text equals. On OpenSearch delta is a double and the query fails ("= function expected ..., but got [DOUBLE,STRING]"). A form that is right would test the JSON type of every value compared; the suite records the difference (SPEC.md, "Tested engines").
+  cel: |-
+    product.metadata.delta == "3"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.metadata->>'delta' = '3'
+    mysql: |-
+      product.metadata->>'$.delta' = '3'
+    sqlite: |-
+      json_extract(product.metadata, '$.delta') = '3'
+    duckdb: |-
+      product.metadata->>'delta' = '3'
+    bigquery: |-
+      JSON_VALUE(product.metadata, '$.delta') = '3'
+    spark: |-
+      get_json_object(product.metadata, '$.delta') = '3'
+    opensearch: |-
+      product.metadata.delta = '3'
+  rows:
+    dataset: product
+    ids: []
+    except:
+      postgresql: |-
+        The text of the JSON number 3 equals '3', and row 2 is selected; see SPEC.md, "Tested engines".
+      mysql: |-
+        The text of the JSON number 3 equals '3', and row 2 is selected; see SPEC.md, "Tested engines".
+      duckdb: |-
+        The text of the JSON number 3 equals '3', and row 2 is selected; see SPEC.md, "Tested engines".
+      opensearch: |-
+        delta is mapped as a double, and = of a DOUBLE and a STRING fails the query; see SPEC.md, "Tested engines".
+
+- id: json/json_dyn_list_exists_not_equals_null_element
+  note: |-
+    exists() with != over a list holding a JSON null. Row 7's labels are [null, "new"]: in CEL null != "new" is true, so exists() is true there. The elements are read as text, a JSON null as NULL, and l != 'new' is NULL for it and missed row 7 even at the top. An element of a list of scalars is compared as a column is, null-safe for != wherever it is (SPEC.md, "NULL columns"). Rows 1, 2 and 4 have a label other than new; row 5's labels are empty, and rows 3 and 6 have none, so CEL fails there. On OpenSearch != of a multi-valued field runs as a script.
+  cel: |-
+    product.metadata.labels.exists(l, l != "new")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS l WHERE l IS DISTINCT FROM 'new')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE NOT (l.value <=> 'new')) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS l WHERE l.value IS NOT 'new')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(l) WHERE l IS DISTINCT FROM 'new')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l IS DISTINCT FROM 'new')
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE NOT (l <=> 'new'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 4, 7]
+
+- id: json/json_dyn_list_all_equals_null_element
+  note: |-
+    all() with == over a list holding a JSON null. Row 7's labels are [null, "new"]: in CEL null == "new" is false, so all() is false there. all() is NOT EXISTS of the negated predicate, and NOT (l = 'new') is NULL for the null element, which passed over it and selected row 7. Below the NOT the predicate is not at the top, and == of an element there is null-safe (SPEC.md, "NULL columns"). Only row 5, whose labels are empty, is selected; the list is guarded as in json/json_dyn_list_all.
+  cel: |-
+    product.metadata.labels.all(l, l == "new")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN product.metadata->'labels' IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS l WHERE NOT (l IS NOT DISTINCT FROM 'new')) END
+    mysql: |-
+      CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE NOT (l.value <=> 'new')) = 0 END
+    sqlite: |-
+      CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS l WHERE NOT (l.value IS 'new')) END
+    duckdb: |-
+      CASE WHEN (product.metadata->'labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(l) WHERE NOT (l IS NOT DISTINCT FROM 'new')) END
+    bigquery: |-
+      CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE NOT (l IS NOT DISTINCT FROM 'new')) END
+    spark: |-
+      CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE NOT (l <=> 'new')) END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [5]
+
+- id: json/json_dyn_list_membership_null_element_negated
+  note: |-
+    ! of membership in a list holding a JSON null. Row 7's labels are [null, "new"], which do not hold old, so CEL's negation is true there. = ANY, IN UNNEST and array_contains are NULL for a list that holds a NULL and not the value, and NOT made it NULL. Below the top, inside the list guard, the membership is COALESCE(<form>, FALSE) on PostgreSQL, BigQuery and Spark; Spark's array_contains, NULL for a missing list, is guarded for that. MySQL's JSON_OVERLAPS is false for a JSON null element, and the EXISTS forms of SQLite and DuckDB pass over it (SPEC.md, "NULL columns"). Rows 1, 4 and 5 lack old too; rows 3 and 6 have no labels.
+  cel: |-
+    !("old" in product.metadata.labels)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN product.metadata->'labels' IS NOT NULL THEN COALESCE('old' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'labels'))), FALSE) END)
+    mysql: |-
+      NOT (JSON_OVERLAPS(JSON_ARRAY('old'), product.metadata->'$.labels'))
+    sqlite: |-
+      NOT (CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) WHERE value = 'old') END)
+    duckdb: |-
+      NOT (CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(product.metadata->'labels') WHERE json_extract_string(value, '$') = 'old') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN COALESCE('old' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))), FALSE) END)
+    spark: |-
+      NOT (CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN COALESCE(array_contains(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), 'old'), FALSE) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 4, 5, 7]

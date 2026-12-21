@@ -22,7 +22,7 @@
     sqlite: SQLite does not support regex
   rows:
     dataset: people
-    ids: [3, 9, 10, 11, 12, 15, 20, 21]
+    ids: [3, 9, 10, 11, 12, 15, 20, 21, 27, 28]
 
 - id: regex/function_style
   note: |-
@@ -202,7 +202,7 @@
 
 - id: regex/matches_negated
   note: |-
-    On OpenSearch matches() is (x REGEXP p) = 1, and negated it is (x REGEXP p) != 1, so that a row with no title is not selected, as in CEL (SPEC.md, "OpenSearch", "Negation"). Rows 3 (about) and 17 (test) are selected.
+    On OpenSearch matches() is (x REGEXP p) = 1, and negated it is (x REGEXP p) != 1, so that a row with no title is not selected, as in CEL (SPEC.md, "OpenSearch", "Negation"). Rows 3 (about) and 17 (test) are selected. From v0.16.0 row 27's title is the empty string, which is another title too, and is selected.
   cel: |-
     !page.title.matches("^h")
   env: default
@@ -224,4 +224,4 @@
     sqlite: SQLite does not support regex
   rows:
     dataset: people
-    ids: [3, 17]
+    ids: [3, 17, 27]
