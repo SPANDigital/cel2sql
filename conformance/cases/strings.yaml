@@ -234,6 +234,234 @@
     dataset: people
     ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
 
+- id: strings/split_limit_negative
+  note: |-
+    A negative limit means no limit (cel-go, ext/README.md, Split; Go's strings.SplitN), so the split is written as without one, and the limit is not a parameter. PostgreSQL's (STRING_TO_ARRAY(name, ' '))[1:-1] is empty, and BigQuery's ARRAY(SELECT ... WITH OFFSET WHERE OFFSET < -1) too, so their length is 0 and nothing is selected (SPEC.md, "Splitting a string").
+  cel: |-
+    name.split(" ", -1).size() == 3
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CARDINALITY(STRING_TO_ARRAY(name, ' ')) = 3
+    duckdb: |-
+      array_length(STRING_SPLIT(name, ' ')) = 3
+    bigquery: |-
+      ARRAY_LENGTH(SPLIT(name, ' ')) = 3
+    spark: |-
+      size(split(name, ' ')) = 3
+  params:
+    sql:
+      postgresql: CARDINALITY(STRING_TO_ARRAY(name, $1)) = $2
+      duckdb: array_length(STRING_SPLIT(name, $1)) = $2
+      bigquery: ARRAY_LENGTH(SPLIT(name, @p1)) = @p2
+      spark: size(split(name, ?)) = ?
+    values:
+      - string: " "
+      - {int: 3}
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite]
+  unsupported:
+    opensearch: The OpenSearch SQL documentation lists no function that splits a string into an array.
+  rows:
+    dataset: people
+    ids: [17, 21]
+
+- id: strings/split_limit_negative_two
+  note: |-
+    Every negative limit means no limit, not only -1 (SPEC.md, "Splitting a string").
+  cel: |-
+    name.split(" ", -2).size() == 3
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CARDINALITY(STRING_TO_ARRAY(name, ' ')) = 3
+    duckdb: |-
+      array_length(STRING_SPLIT(name, ' ')) = 3
+    bigquery: |-
+      ARRAY_LENGTH(SPLIT(name, ' ')) = 3
+    spark: |-
+      size(split(name, ' ')) = 3
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite]
+  unsupported:
+    opensearch: The OpenSearch SQL documentation lists no function that splits a string into an array.
+  rows:
+    dataset: people
+    ids: [17, 21]
+
+- id: strings/split_limit_zero
+  note: |-
+    A limit of 0 gives the empty list, and CEL fails on null.split(), so the list must be NULL where pattern is NULL: pattern is set on rows 1, 2, 3, 13 and 21 only. A bare empty array has length 0 on every row and selected them all. On Spark split(s, d, 0) is not empty: a limit of 0 or less is no limit there (Spark SQL built-in functions, split). See SPEC.md, "Splitting a string".
+  cel: |-
+    pattern.split(" ", 0).size() == 0
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: CARDINALITY(CASE WHEN pattern IS NOT NULL THEN ARRAY[]::text[] END) = 0
+    duckdb: array_length(CASE WHEN pattern IS NOT NULL THEN []::text[] END) = 0
+    bigquery: ARRAY_LENGTH(CASE WHEN pattern IS NOT NULL THEN ARRAY<STRING>[] END) = 0
+    spark: size(CASE WHEN pattern IS NOT NULL THEN CAST(array() AS ARRAY<STRING>) END) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite]
+  unsupported:
+    opensearch: The OpenSearch SQL documentation lists no function that splits a string into an array.
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 13, 21]
+
+- id: strings/split_limit_one
+  note: |-
+    A limit of 1 gives the whole string as the only element, and NULL where the string is NULL, as CEL fails on null.split(). CARDINALITY(ARRAY[pattern]) is 1 for a NULL pattern, and selected every row; pattern is set on rows 1, 2, 3, 13 and 21 only (SPEC.md, "Splitting a string").
+  cel: |-
+    pattern.split(" ", 1).size() == 1
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: CARDINALITY(CASE WHEN pattern IS NOT NULL THEN ARRAY[pattern] END) = 1
+    duckdb: array_length(CASE WHEN pattern IS NOT NULL THEN [pattern] END) = 1
+    bigquery: ARRAY_LENGTH(CASE WHEN pattern IS NOT NULL THEN [pattern] END) = 1
+    spark: size(CASE WHEN pattern IS NOT NULL THEN array(pattern) END) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite]
+  unsupported:
+    opensearch: The OpenSearch SQL documentation lists no function that splits a string into an array.
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 13, 21]
+
+- id: strings/split_limit_size
+  note: |-
+    A limit of n > 1 gives at most n pieces, the last holding the rest of the string. Rows 4 and 9 have five pieces and rows 17 and 21 three, so each has three with a limit of 3. Spark's split takes the limit itself and keeps the rest in the last piece; elsewhere the first n - 1 pieces are joined with the rest, put back together with the delimiter, when there are more than n (SPEC.md, "Splitting a string").
+  cel: |-
+    name.split(" ", 3).size() == 3
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CARDINALITY(CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, ' ')) > 3 THEN (STRING_TO_ARRAY(name, ' '))[1:2] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, ' '))[3:], ' ') ELSE STRING_TO_ARRAY(name, ' ') END) = 3
+    duckdb: |-
+      array_length(CASE WHEN array_length(STRING_SPLIT(name, ' ')) > 3 THEN STRING_SPLIT(name, ' ')[1:2] || [array_to_string(STRING_SPLIT(name, ' ')[3:], ' ')] ELSE STRING_SPLIT(name, ' ') END) = 3
+    bigquery: |-
+      ARRAY_LENGTH(CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 3 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 1), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 2, -1), ' ')]) ELSE SPLIT(name, ' ') END) = 3
+    spark: |-
+      size(split(name, ' ', 3)) = 3
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite]
+  unsupported:
+    opensearch: The OpenSearch SQL documentation lists no function that splits a string into an array.
+  rows:
+    dataset: people
+    ids: [4, 9, 17, 21]
+
+- id: strings/split_limit_size_null
+  note: |-
+    The split with a limit of a NULL string is NULL, and so is its length, as CEL fails on null.split(); pattern is set on rows 1, 2, 3, 13 and 21 only, each one piece. On BigQuery ARRAY(SELECT x FROM UNNEST(SPLIT(pattern, ' ')) ...) is an empty array for a NULL pattern, of length 0, and selected every row (SPEC.md, "Splitting a string").
+  cel: |-
+    pattern.split(" ", 2).size() < 2
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CARDINALITY(CASE WHEN CARDINALITY(STRING_TO_ARRAY(pattern, ' ')) > 2 THEN (STRING_TO_ARRAY(pattern, ' '))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(pattern, ' '))[2:], ' ') ELSE STRING_TO_ARRAY(pattern, ' ') END) < 2
+    duckdb: |-
+      array_length(CASE WHEN array_length(STRING_SPLIT(pattern, ' ')) > 2 THEN STRING_SPLIT(pattern, ' ')[1:1] || [array_to_string(STRING_SPLIT(pattern, ' ')[2:], ' ')] ELSE STRING_SPLIT(pattern, ' ') END) < 2
+    bigquery: |-
+      ARRAY_LENGTH(CASE WHEN ARRAY_LENGTH(SPLIT(pattern, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(pattern, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(pattern, ' '), 1, -1), ' ')]) ELSE SPLIT(pattern, ' ') END) < 2
+    spark: |-
+      size(split(pattern, ' ', 2)) < 2
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite]
+  unsupported:
+    opensearch: The OpenSearch SQL documentation lists no function that splits a string into an array.
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 13, 21]
+
+- id: strings/split_limit_rest
+  note: |-
+    The last piece holds the rest of the string: "run test now".split(" ", 2) is ["run", "test now"]. Taking the first two pieces of the whole split, (STRING_TO_ARRAY(name, ' '))[1:2], gives "test" and selects nothing. The delimiter is bound once for each time it is written; the limit, which decides the form, is never a parameter, so Spark, which writes the delimiter once, binds other values and is not asserted under params (SPEC.md, "Splitting a string").
+  cel: |-
+    name.split(" ", 2)[1] == "test now"
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      (CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, ' ')) > 2 THEN (STRING_TO_ARRAY(name, ' '))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, ' '))[2:], ' ') ELSE STRING_TO_ARRAY(name, ' ') END)[2] = 'test now'
+    duckdb: |-
+      (CASE WHEN array_length(STRING_SPLIT(name, ' ')) > 2 THEN STRING_SPLIT(name, ' ')[1:1] || [array_to_string(STRING_SPLIT(name, ' ')[2:], ' ')] ELSE STRING_SPLIT(name, ' ') END)[2] = 'test now'
+    bigquery: |-
+      (CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END)[OFFSET(1)] = 'test now'
+    spark: |-
+      split(name, ' ', 2)[1] = 'test now'
+  params:
+    sql:
+      postgresql: (CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, $1)) > 2 THEN (STRING_TO_ARRAY(name, $2))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, $3))[2:], $4) ELSE STRING_TO_ARRAY(name, $5) END)[2] = $6
+      duckdb: (CASE WHEN array_length(STRING_SPLIT(name, $1)) > 2 THEN STRING_SPLIT(name, $2)[1:1] || [array_to_string(STRING_SPLIT(name, $3)[2:], $4)] ELSE STRING_SPLIT(name, $5) END)[2] = $6
+      bigquery: (CASE WHEN ARRAY_LENGTH(SPLIT(name, @p1)) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, @p2), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, @p3), 1, -1), @p4)]) ELSE SPLIT(name, @p5) END)[OFFSET(1)] = @p6
+    values:
+      - string: " "
+      - string: " "
+      - string: " "
+      - string: " "
+      - string: " "
+      - string: test now
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite]
+  unsupported:
+    opensearch: The OpenSearch SQL documentation lists no function that splits a string into an array.
+  rows:
+    dataset: people
+    ids: [17]
+
+- id: strings/split_limit_rest_membership
+  note: |-
+    Membership in a split with a limit: row 9, "x' OR 1=1 -- tail", splits into "x'" and the rest of its name. A last piece cut at the next delimiter is "OR" and selects nothing (SPEC.md, "Splitting a string").
+  cel: |-
+    "OR 1=1 -- tail" in name.split(" ", 2)
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      'OR 1=1 -- tail' = ANY(CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, ' ')) > 2 THEN (STRING_TO_ARRAY(name, ' '))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, ' '))[2:], ' ') ELSE STRING_TO_ARRAY(name, ' ') END)
+    duckdb: |-
+      'OR 1=1 -- tail' = ANY(CASE WHEN array_length(STRING_SPLIT(name, ' ')) > 2 THEN STRING_SPLIT(name, ' ')[1:1] || [array_to_string(STRING_SPLIT(name, ' ')[2:], ' ')] ELSE STRING_SPLIT(name, ' ') END)
+    bigquery: |-
+      'OR 1=1 -- tail' IN UNNEST(CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END)
+    spark: |-
+      array_contains(split(name, ' ', 2), 'OR 1=1 -- tail')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite]
+  unsupported:
+    opensearch: The OpenSearch SQL documentation lists no function that splits a string into an array.
+  rows:
+    dataset: people
+    ids: [9]
+
+- id: strings/split_limit_expression
+  note: |-
+    A limit that is not a literal decides at run time which form is right: none for a negative one, the empty list for 0, the string for 1, and n pieces for more. cel2sql does not translate it. Ignoring the limit splits at every delimiter and selects rows 4 and 9 here, where CEL selects row 9 only: row 4's age, 20, makes the limit 2 (SPEC.md, "Splitting a string"). MySQL, SQLite and OpenSearch have no split, and either failure may come first there.
+  cel: |-
+    name.split(" ", age - 18).size() == 5
+  env: default
+  requires: [strings-ext]
+  error:
+    kind: unsupported-expression
+    dialects: [postgresql, duckdb, bigquery, spark]
+  unsupported:
+    mysql: MySQL has no split (strings/split_size), and either failure may come first.
+    sqlite: SQLite has no split (strings/split_size), and either failure may come first.
+    opensearch: OpenSearch has no split, and either failure may come first.
+
 - id: strings/lower_ascii
   note: lowerAscii() from the strings extension. Only Alice lowercases to alice.
   cel: |-

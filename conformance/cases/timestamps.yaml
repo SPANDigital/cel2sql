@@ -713,11 +713,11 @@
     bigquery: INTERVAL 1 MONTH
     spark: INTERVAL 1 MONTH
     opensearch: INTERVAL 1 MONTH
-  unexecuted: 'Not a condition: the expression is an interval, so it cannot be a WHERE clause. timestamps/date_plus_interval runs it in arithmetic, on the engines where that is settled.'
+  unexecuted: 'Not a condition: the expression is an interval, so it cannot be a WHERE clause. timestamps/date_plus_interval runs it in arithmetic.'
 
 - id: timestamps/date_plus_interval
   note: |-
-    On OpenSearch there is no + or - between a DATE and an INTERVAL; it is DATE_ADD or DATE_SUB, as for a timestamp and a duration (SPEC.md, "OpenSearch").
+    On OpenSearch there is no + or - between a DATE and an INTERVAL; it is DATE_ADD or DATE_SUB, as for a timestamp and a duration (SPEC.md, "OpenSearch"). SQLite has no interval type: a date and an interval are date(x, modifier). Before v0.15.0 the case did not assert SQLite, where birthday + '+'||1||' months' is arithmetic on text, a number less than any date, and selects nothing (SPEC.md, "Intervals").
   cel: |-
     birthday + interval(1, MONTH) > date("2000-01-01")
   env: sql-datetime
@@ -727,6 +727,8 @@
       birthday + INTERVAL '1 MONTH' > DATE('2000-01-01')
     mysql: |-
       birthday + INTERVAL 1 MONTH > DATE('2000-01-01')
+    sqlite: |-
+      date(birthday, '+'||1||' months') > DATE('2000-01-01')
     duckdb: |-
       birthday + INTERVAL 1 MONTH > DATE('2000-01-01')
     bigquery: |-
@@ -735,9 +737,203 @@
       birthday + INTERVAL 1 MONTH > DATE('2000-01-01')
     opensearch: |-
       DATE_ADD(birthday, INTERVAL 1 MONTH) > DATE('2000-01-01')
-  unsupported:
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: timestamps/interval_negative
+  note: |-
+    A negative quantity. On SQLite the modifier is the quantity in parentheses followed by the unit, with no sign of its own; '+'||-2||' days' is '+-2 days', which date() and datetime() reject and give NULL for. On DuckDB INTERVAL -2 DAY and INTERVAL $1 DAY are syntax errors. In the parameterized conversion the quantity is a parameter: PostgreSQL and Spark multiply a one-unit interval by it, as an INTERVAL literal must hold a number (SPEC.md, "Intervals").
+  cel: interval(-2, DAY)
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: |-
+      INTERVAL '-2 DAY'
+    mysql: INTERVAL -2 DAY
     sqlite: |-
-      The Go library emits birthday + '+'||1||' months', which SQLite evaluates as a number and compares as less than any text, so no row is selected. The right form, with date(), is not settled.
+      (-2)||' days'
+    duckdb: INTERVAL (-2) DAY
+    bigquery: INTERVAL -2 DAY
+    spark: INTERVAL -2 DAY
+    opensearch: INTERVAL -2 DAY
+  params:
+    sql:
+      postgresql: |-
+        ($1) * INTERVAL '1 DAY'
+      mysql: INTERVAL ? DAY
+      sqlite: |-
+        (?)||' days'
+      duckdb: INTERVAL ($1) DAY
+      bigquery: INTERVAL @p1 DAY
+      spark: (?) * INTERVAL 1 DAY
+      opensearch: INTERVAL ? DAY
+    values:
+      - {int: -2}
+  unexecuted: 'Not a condition: the expression is an interval, so it cannot be a WHERE clause. timestamps/date_plus_negative_interval runs it in arithmetic.'
+
+- id: timestamps/date_plus_negative_interval
+  note: |-
+    Row 2's birthday, 2007-03-02, less two days is 2007-02-28; rows 1 and 3 are years earlier. The environment declares only > between two dates, so the date is on the left. Adding two days instead selects rows 1 and 3, and a NULL modifier on SQLite ('+-2 days') nothing. On SQLite a date and an interval are date(x, modifier) (SPEC.md, "Intervals").
+  cel: |-
+    date("2007-03-01") > birthday + interval(-2, DAY)
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: |-
+      DATE('2007-03-01') > birthday + INTERVAL '-2 DAY'
+    mysql: |-
+      DATE('2007-03-01') > birthday + INTERVAL -2 DAY
+    sqlite: |-
+      DATE('2007-03-01') > date(birthday, (-2)||' days')
+    duckdb: |-
+      DATE('2007-03-01') > birthday + INTERVAL (-2) DAY
+    bigquery: |-
+      DATE('2007-03-01') > birthday + INTERVAL -2 DAY
+    spark: |-
+      DATE('2007-03-01') > birthday + INTERVAL -2 DAY
+    opensearch: |-
+      DATE('2007-03-01') > DATE_ADD(birthday, INTERVAL -2 DAY)
+  params:
+    sql:
+      postgresql: |-
+        DATE($1) > birthday + ($2) * INTERVAL '1 DAY'
+      mysql: DATE(?) > birthday + INTERVAL ? DAY
+      sqlite: |-
+        DATE(?) > date(birthday, (?)||' days')
+      duckdb: DATE($1) > birthday + INTERVAL ($2) DAY
+      bigquery: DATE(@p1) > birthday + INTERVAL @p2 DAY
+      spark: DATE(?) > birthday + (?) * INTERVAL 1 DAY
+      opensearch: DATE(?) > DATE_ADD(birthday, INTERVAL ? DAY)
+    values:
+      - string: '2007-03-01'
+      - {int: -2}
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: timestamps/date_plus_interval_expression
+  note: |-
+    A quantity that is an expression: age - 19 is -2 on row 2, so its birthday becomes 2007-02-28, and positive on rows 1 and 3. On SQLite || binds more tightly than -, so '+'||age - 19||' days' is '+17' - '19 days', a number; the quantity is written in parentheses. MySQL and OpenSearch read INTERVAL age - 19 DAY with the whole expression as the quantity (MySQL 8.0 and 8.4, OpenSearch 3.5.0), as BigQuery's grammar, INTERVAL int64_expression datetime_part, does by its documentation, DuckDB needs the parentheses, and PostgreSQL and Spark multiply a one-unit interval (SPEC.md, "Intervals").
+  cel: |-
+    date("2007-03-01") > birthday + interval(age - 19, DAY)
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: |-
+      DATE('2007-03-01') > birthday + (age - 19) * INTERVAL '1 DAY'
+    mysql: |-
+      DATE('2007-03-01') > birthday + INTERVAL age - 19 DAY
+    sqlite: |-
+      DATE('2007-03-01') > date(birthday, (age - 19)||' days')
+    duckdb: |-
+      DATE('2007-03-01') > birthday + INTERVAL (age - 19) DAY
+    bigquery: |-
+      DATE('2007-03-01') > birthday + INTERVAL age - 19 DAY
+    spark: |-
+      DATE('2007-03-01') > birthday + (age - 19) * INTERVAL 1 DAY
+    opensearch: |-
+      DATE('2007-03-01') > DATE_ADD(birthday, INTERVAL age - 19 DAY)
+  params:
+    sql:
+      postgresql: |-
+        DATE($1) > birthday + (age - $2) * INTERVAL '1 DAY'
+      mysql: DATE(?) > birthday + INTERVAL age - ? DAY
+      sqlite: |-
+        DATE(?) > date(birthday, (age - ?)||' days')
+      duckdb: DATE($1) > birthday + INTERVAL (age - $2) DAY
+      bigquery: DATE(@p1) > birthday + INTERVAL age - @p2 DAY
+      spark: DATE(?) > birthday + (age - ?) * INTERVAL 1 DAY
+      opensearch: DATE(?) > DATE_ADD(birthday, INTERVAL age - ? DAY)
+    values:
+      - string: '2007-03-01'
+      - {int: 19}
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: timestamps/date_minus_negative_interval
+  note: |-
+    Subtracting a negative interval adds it: row 2's birthday becomes 2007-03-04. On SQLite the modifier of a subtraction is the negated quantity, -(-2)||' days'; flipping the sign that '+'||-2||' days' begins with gives '--2 days', which is NULL (SPEC.md, "Intervals").
+  cel: |-
+    birthday - interval(-2, DAY) > date("2007-03-03")
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: |-
+      birthday - INTERVAL '-2 DAY' > DATE('2007-03-03')
+    mysql: |-
+      birthday - INTERVAL -2 DAY > DATE('2007-03-03')
+    sqlite: |-
+      date(birthday, -(-2)||' days') > DATE('2007-03-03')
+    duckdb: |-
+      birthday - INTERVAL (-2) DAY > DATE('2007-03-03')
+    bigquery: |-
+      birthday - INTERVAL -2 DAY > DATE('2007-03-03')
+    spark: |-
+      birthday - INTERVAL -2 DAY > DATE('2007-03-03')
+    opensearch: |-
+      DATE_SUB(birthday, INTERVAL -2 DAY) > DATE('2007-03-03')
+  params:
+    sql:
+      postgresql: |-
+        birthday - ($1) * INTERVAL '1 DAY' > DATE($2)
+      mysql: birthday - INTERVAL ? DAY > DATE(?)
+      sqlite: |-
+        date(birthday, -(?)||' days') > DATE(?)
+      duckdb: birthday - INTERVAL ($1) DAY > DATE($2)
+      bigquery: birthday - INTERVAL @p1 DAY > DATE(@p2)
+      spark: birthday - (?) * INTERVAL 1 DAY > DATE(?)
+      opensearch: DATE_SUB(birthday, INTERVAL ? DAY) > DATE(?)
+    values:
+      - {int: -2}
+      - string: '2007-03-03'
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: timestamps/date_minus_interval_expression
+  note: |-
+    Subtracting an interval whose quantity is an expression, -2 on row 2. On SQLite the negated quantity is -(age - 19); MySQL subtracts the whole of INTERVAL age - 19 DAY (MySQL 8.0 and 8.4), and so does OpenSearch's DATE_SUB (SPEC.md, "Intervals").
+  cel: |-
+    birthday - interval(age - 19, DAY) > date("2007-03-03")
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: |-
+      birthday - (age - 19) * INTERVAL '1 DAY' > DATE('2007-03-03')
+    mysql: |-
+      birthday - INTERVAL age - 19 DAY > DATE('2007-03-03')
+    sqlite: |-
+      date(birthday, -(age - 19)||' days') > DATE('2007-03-03')
+    duckdb: |-
+      birthday - INTERVAL (age - 19) DAY > DATE('2007-03-03')
+    bigquery: |-
+      birthday - INTERVAL age - 19 DAY > DATE('2007-03-03')
+    spark: |-
+      birthday - (age - 19) * INTERVAL 1 DAY > DATE('2007-03-03')
+    opensearch: |-
+      DATE_SUB(birthday, INTERVAL age - 19 DAY) > DATE('2007-03-03')
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: timestamps/datetime_plus_negative_interval
+  note: |-
+    A datetime and an interval. On SQLite it is datetime(x, modifier), as for a timestamp and a duration (durations/timestamp_minus_duration); scheduled_at + '+'||-2||' days' is arithmetic on text. On OpenSearch, where a datetime is a TIMESTAMP, there is no + between a TIMESTAMP and an INTERVAL ("+ function expected ..., but got [TIMESTAMP,INTERVAL]"), so it is DATE_ADD. Row 2's 2024-03-01T18:00:00 less two days is in February, month 1; adding them stays in March (SPEC.md, "Intervals").
+  cel: (scheduled_at + interval(-2, DAY)).getMonth() == 1
+  env: sql-datetime
+  requires: [sql-date-types]
+  sql:
+    postgresql: |-
+      EXTRACT(MONTH FROM scheduled_at + INTERVAL '-2 DAY') - 1 = 1
+    mysql: EXTRACT(MONTH FROM scheduled_at + INTERVAL -2 DAY) - 1 = 1
+    sqlite: |-
+      CAST(strftime('%m', datetime(scheduled_at, (-2)||' days')) AS INTEGER) - 1 = 1
+    duckdb: EXTRACT(MONTH FROM scheduled_at + INTERVAL (-2) DAY) - 1 = 1
+    bigquery: EXTRACT(MONTH FROM scheduled_at + INTERVAL -2 DAY) - 1 = 1
+    spark: EXTRACT(MONTH FROM scheduled_at + INTERVAL -2 DAY) - 1 = 1
+    opensearch: EXTRACT(MONTH FROM DATE_ADD(scheduled_at, INTERVAL -2 DAY)) - 1 = 1
   rows:
     dataset: people
     ids: [2]
