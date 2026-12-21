@@ -180,6 +180,8 @@ schema := pg.NewSchema([]pg.FieldSchema{
 - Example: `size(matrix)` where `matrix integer[][]` → `COALESCE(ARRAY_LENGTH(matrix, 2), 0)`
 - Dimension lookup uses CEL typeMap for accurate type resolution in `getArrayDimension()`
 - `size()` of a `split()` goes through the optional `dialect.SplitLengthWriter` instead (no `COALESCE`, so NULL for a NULL string; `CARDINALITY` on PostgreSQL, `array_length` on DuckDB, `size` on Spark); BigQuery has no implementation and keeps `ARRAY_LENGTH` (conformance SPEC.md "Splitting a string")
+- `split(d, n)` takes an integer-literal limit only (never bound; a non-literal limit is `ErrUnsupportedOperation`): n < 0 is `WriteSplit`, n = 0 and 1 are written by the converter as `CASE WHEN s IS NOT NULL THEN <empty list | [s]> END` (rejected where `WriteSplit` errors), and n >= 2 is `WriteSplitWithLimit`, a `CASE` that keeps the rest of the string in the last piece (Spark: `split(s, d, n)`). An index puts an operand whose SQL starts with `CASE ` in parentheses
+- A DATE/TIME/DATETIME/timestamp ± `interval(n, UNIT)` goes through the optional `dialect.IntervalArithmeticWriter` where a dialect implements it (SQLite: `date()`/`time()`/`datetime()` with the modifier, negated for `-`); search-query dialects (OpenSearch) use `DATE_ADD`/`DATE_SUB` through `WriteTimestampArithmetic` (conformance SPEC.md "Intervals")
 
 **Backward Compatibility:**
 - Arrays without schema information default to dimension 1

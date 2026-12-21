@@ -27,7 +27,8 @@ import (
 // dialect_fixes_integration_test.go: a string, a list of strings (a native
 // array, or a JSON array on MySQL and SQLite), a JSON document named to
 // WithJSONVariables, a JSON document whose values are lists of strings, a
-// regex pattern held in a column, and a timestamp.
+// regex pattern held in a column, and a timestamp, with interval(n, DAY) of
+// the SQL date types to add to it.
 func fixesEnv(t *testing.T) *cel.Env {
 	t.Helper()
 	env, err := cel.NewEnv(
@@ -39,6 +40,14 @@ func fixesEnv(t *testing.T) *cel.Env {
 		cel.Variable("lists", cel.MapType(cel.StringType, cel.ListType(cel.StringType))),
 		cel.Variable("pattern", cel.StringType),
 		cel.Variable("created_at", cel.TimestampType),
+		// interval(n, DAY), and a timestamp plus or minus one.
+		cel.Variable("DAY", cel.ObjectType("date_part")),
+		cel.Function("interval", cel.Overload("interval_int_datepart",
+			[]*cel.Type{cel.IntType, cel.ObjectType("date_part")}, cel.ObjectType("INTERVAL"))),
+		cel.Function("_+_", cel.Overload("timestamp_add_interval",
+			[]*cel.Type{cel.TimestampType, cel.ObjectType("INTERVAL")}, cel.TimestampType)),
+		cel.Function("_-_", cel.Overload("timestamp_sub_interval",
+			[]*cel.Type{cel.TimestampType, cel.ObjectType("INTERVAL")}, cel.TimestampType)),
 	)
 	require.NoError(t, err)
 	return env
@@ -569,19 +578,100 @@ func TestPostgreSQLJSONAccessRightOfConcatOrRegexIsParenthesized(t *testing.T) {
 func TestSplitSizeTakesNoCoalesce(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`name.split(" ", 2).size() == 2`: {
-			postgres.New(): {sql: "CARDINALITY((STRING_TO_ARRAY(name, ' '))[1:2]) = 2"},
-			duckdb.New():   {sql: "array_length(STRING_SPLIT(name, ' ')[1:2]) = 2"},
-			bigquery.New(): {sql: "ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(SPLIT(name, ' ')) AS x WITH OFFSET WHERE OFFSET < 2)) = 2"},
+			postgres.New(): {sql: "CARDINALITY(CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, ' ')) > 2 THEN (STRING_TO_ARRAY(name, ' '))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, ' '))[2:], ' ') ELSE STRING_TO_ARRAY(name, ' ') END) = 2"},
+			duckdb.New():   {sql: "array_length(CASE WHEN array_length(STRING_SPLIT(name, ' ')) > 2 THEN STRING_SPLIT(name, ' ')[1:1] || [array_to_string(STRING_SPLIT(name, ' ')[2:], ' ')] ELSE STRING_SPLIT(name, ' ') END) = 2"},
+			bigquery.New(): {sql: "ARRAY_LENGTH(CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END) = 2"},
 			spark.New():    {sql: "size(split(name, ' ', 2)) = 2"},
 		},
 		`name.split(" ", 0).size() == 0`: {
-			postgres.New(): {sql: "CARDINALITY(ARRAY[]::text[]) = 0"},
+			postgres.New(): {sql: "CARDINALITY(CASE WHEN name IS NOT NULL THEN ARRAY[]::text[] END) = 0"},
 		},
 		`size(tags) == 2`: {
 			postgres.New(): {sql: "COALESCE(ARRAY_LENGTH(tags, 1), 0) = 2"},
 			duckdb.New():   {sql: "COALESCE(array_length(tags), 0) = 2"},
 			bigquery.New(): {sql: "ARRAY_LENGTH(tags) = 2"},
 			spark.New():    {sql: "COALESCE(size(tags), 0) = 2"},
+		},
+	})
+}
+
+// A split with a limit is written as a CASE expression (n = 0 and 1 on every
+// dialect with a split, n >= 2 except on Spark), which an index puts in
+// parentheses, for a dynamic index as for a constant one. Spark takes the
+// limit itself, as a number that is never bound. (Conformance suite v0.15.0,
+// strings/split_limit_rest, which asserts a constant index only.)
+func TestSplitWithLimitIndexed(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`name.split(" ", 2)[age] == "x"`: {
+			postgres.New(): {
+				sql:    "(CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, ' ')) > 2 THEN (STRING_TO_ARRAY(name, ' '))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, ' '))[2:], ' ') ELSE STRING_TO_ARRAY(name, ' ') END)[age + 1] = 'x'",
+				params: "(CASE WHEN CARDINALITY(STRING_TO_ARRAY(name, $1)) > 2 THEN (STRING_TO_ARRAY(name, $2))[1:1] || ARRAY_TO_STRING((STRING_TO_ARRAY(name, $3))[2:], $4) ELSE STRING_TO_ARRAY(name, $5) END)[age + 1] = $6",
+			},
+			duckdb.New(): {
+				sql: "(CASE WHEN array_length(STRING_SPLIT(name, ' ')) > 2 THEN STRING_SPLIT(name, ' ')[1:1] || [array_to_string(STRING_SPLIT(name, ' ')[2:], ' ')] ELSE STRING_SPLIT(name, ' ') END)[age + 1] = 'x'",
+			},
+			bigquery.New(): {
+				sql: "(CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END)[OFFSET(age)] = 'x'",
+			},
+			spark.New(): {sql: "split(name, ' ', 2)[age] = 'x'", params: "split(name, ?, 2)[age] = ?"},
+		},
+		`name.split(" ", 1)[0] == "x"`: {
+			postgres.New(): {sql: "(CASE WHEN name IS NOT NULL THEN ARRAY[name] END)[1] = 'x'"},
+			duckdb.New():   {sql: "(CASE WHEN name IS NOT NULL THEN [name] END)[1] = 'x'"},
+			bigquery.New(): {sql: "(CASE WHEN name IS NOT NULL THEN [name] END)[OFFSET(0)] = 'x'"},
+			spark.New():    {sql: "(CASE WHEN name IS NOT NULL THEN array(name) END)[0] = 'x'"},
+		},
+	})
+}
+
+// A dialect with no split rejects a split with a limit of 0 or 1 as it rejects
+// any other split, though neither form splits. (Conformance suite v0.15.0,
+// strings/split_limit_zero and strings/split_limit_one, which do not assert
+// OpenSearch.)
+func TestSplitWithLimitZeroOrOneIsUnsupportedWithoutSplit(t *testing.T) {
+	env := fixesEnv(t)
+	for _, expr := range []string{`name.split(" ", 0) == []`, `name.split(" ", 1) == ["x"]`} {
+		for _, d := range []dialect.Dialect{mysql.New(), sqlite.New(), opensearch.New()} {
+			t.Run(expr+"/"+string(d.Name()), func(t *testing.T) {
+				ast, issues := env.Compile(expr)
+				require.NoError(t, issues.Err())
+				_, err := cel2sql.Convert(ast, cel2sql.WithDialect(d))
+				require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
+			})
+		}
+	}
+}
+
+// An interval added to or subtracted from a time or a CEL timestamp follows
+// the rules for a date and a datetime: on SQLite it is a modifier of time()
+// or datetime(), negated for a subtraction, and on OpenSearch, where a
+// timestamp has no + with an INTERVAL, it is DATE_ADD or DATE_SUB. A quantity
+// that is not an unsigned literal is in parentheses on SQLite and multiplies a
+// one-unit interval on Spark. (Conformance suite v0.15.0, SPEC.md "Intervals";
+// its cases cover a date and a datetime only.)
+func TestIntervalArithmeticOnTimeAndTimestamp(t *testing.T) {
+	res, err := testutil.NewTimestampEnv()
+	require.NoError(t, err)
+	runFixes(t, res.Env, res.Opts, map[string]map[dialect.Dialect]fixWant{
+		`created_at + interval(-2, DAY) > created_at`: {
+			sqlite.New():     {sql: "datetime(created_at, (-2)||' days') > created_at", params: "datetime(created_at, (?)||' days') > created_at"},
+			opensearch.New(): {sql: "DATE_ADD(created_at, INTERVAL -2 DAY) > created_at", params: "DATE_ADD(created_at, INTERVAL ? DAY) > created_at"},
+			spark.New():      {sql: "created_at + INTERVAL -2 DAY > created_at", params: "created_at + (?) * INTERVAL 1 DAY > created_at"},
+			postgres.New():   {sql: "created_at + INTERVAL '-2 DAY' > created_at", params: "created_at + ($1) * INTERVAL '1 DAY' > created_at"},
+		},
+		`created_at - interval(age - 19, DAY) > created_at`: {
+			sqlite.New():     {sql: "datetime(created_at, -(age - 19)||' days') > created_at"},
+			opensearch.New(): {sql: "DATE_SUB(created_at, INTERVAL age - 19 DAY) > created_at"},
+			spark.New():      {sql: "created_at - (age - 19) * INTERVAL 1 DAY > created_at"},
+		},
+		`fixed_time + interval(2, HOUR) == fixed_time`: {
+			sqlite.New(): {sql: "time(fixed_time, '+'||2||' hours') = fixed_time", params: "time(fixed_time, (?)||' hours') = fixed_time"},
+		},
+		`fixed_time - interval(2, HOUR) == fixed_time`: {
+			sqlite.New(): {sql: "time(fixed_time, '-'||2||' hours') = fixed_time", params: "time(fixed_time, -(?)||' hours') = fixed_time"},
+		},
+		`scheduled_at - interval(1, MONTH) == scheduled_at`: {
+			sqlite.New(): {sql: "datetime(scheduled_at, '-'||1||' months') = scheduled_at", params: "datetime(scheduled_at, -(?)||' months') = scheduled_at"},
 		},
 	})
 }

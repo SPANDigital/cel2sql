@@ -572,17 +572,39 @@ func (d *Dialect) WriteSplit(w *strings.Builder, writeStr, writeDelim func() err
 	return nil
 }
 
-// WriteSplitWithLimit writes (STRING_TO_ARRAY(string, delimiter))[1:limit] for PostgreSQL.
+// WriteSplitWithLimit writes CEL's split with a limit of 2 or more for
+// PostgreSQL: at most limit pieces, the last holding the rest of the string.
+// STRING_TO_ARRAY has no limit, so where the full split A has more than limit
+// pieces the first limit - 1 are kept and the rest joined back with the
+// delimiter as the last one:
+//
+//	CASE WHEN CARDINALITY(A) > n THEN (A)[1:n-1] || ARRAY_TO_STRING((A)[n:], d) ELSE A END
+//
+// The split of a NULL string is NULL, and the CASE takes the ELSE. The
+// delimiter is written, and bound in a parameterized conversion, each time.
 func (d *Dialect) WriteSplitWithLimit(w *strings.Builder, writeStr, writeDelim func() error, limit int64) error {
-	w.WriteString("(STRING_TO_ARRAY(")
-	if err := writeStr(); err != nil {
+	split := func() error { return d.WriteSplit(w, writeStr, writeDelim) }
+	w.WriteString("CASE WHEN CARDINALITY(")
+	if err := split(); err != nil {
 		return err
 	}
-	w.WriteString(", ")
+	fmt.Fprintf(w, ") > %d THEN (", limit)
+	if err := split(); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, ")[1:%d] || ARRAY_TO_STRING((", limit-1)
+	if err := split(); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, ")[%d:], ", limit)
 	if err := writeDelim(); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "))[1:%d]", limit)
+	w.WriteString(") ELSE ")
+	if err := split(); err != nil {
+		return err
+	}
+	w.WriteString(" END")
 	return nil
 }
 

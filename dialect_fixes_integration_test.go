@@ -58,6 +58,13 @@ var fixesChecks = []struct {
 		"sqlite": "split() is not supported on SQLite",
 		"mysql":  "split() is not supported on MySQL",
 	}},
+	// Conformance suite v0.15.0: a split with a limit of 1 is a CASE, which an
+	// index puts in parentheses, (CASE ... END)[1]; the suite indexes a limit
+	// of 2 only.
+	{cel: `name.split(" ", 1)[0] == "555-1234 ext"`, ids: []int64{3}, skip: map[string]string{
+		"sqlite": "split() is not supported on SQLite",
+		"mysql":  "split() is not supported on MySQL",
+	}},
 	// DuckDB before 2.0: ~ matched the whole string, and ~* did not exist.
 	{cel: `name.matches("li")`, ids: []int64{1}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
 	{cel: `name.matches("\\d{3}-\\d{4}")`, ids: []int64{3}, skip: map[string]string{"sqlite": "no regex on SQLite"}},
@@ -75,6 +82,13 @@ var fixesChecks = []struct {
 	}},
 	// DuckDB: INTERVAL -30 MINUTE was a syntax error.
 	{cel: `created_at - duration("-30m") < timestamp("2024-01-01T00:55:00Z")`, ids: []int64{1, 3}},
+	// Conformance suite v0.15.0 (SPEC.md, "Intervals"), for a timestamp, which
+	// its cases do not cover. SQLite: created_at + '+'||-2||' days' was
+	// arithmetic on text, and '+-2 days' is no modifier; it is
+	// datetime(created_at, (-2)||' days'), negated for a subtraction.
+	{cel: `created_at + interval(-2, DAY) < timestamp("2023-12-30T00:30:00Z")`, ids: []int64{1, 3}},
+	{cel: `created_at - interval(-1, DAY) > timestamp("2024-01-02T12:00:00Z")`, ids: []int64{4}},
+	{cel: `created_at - interval(size(name) - 3, DAY) < timestamp("2023-12-30T00:30:00Z")`, ids: []int64{1, 3}},
 	// MySQL: doc->'$.specs'->>'$.color' was a syntax error. DuckDB 2.0:
 	// doc->'specs'->>'color' = 'red' was a binder error.
 	{cel: `doc.specs.color == "red"`, ids: []int64{1}},

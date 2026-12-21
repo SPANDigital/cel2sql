@@ -863,6 +863,13 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 	rhsParen := isComplexOperatorWithRespectTo(fun, rhs)
 	lhsType := con.getType(lhs)
 	rhsType := con.getType(rhs)
+	intervalArithmetic := (fun == operators.Add || fun == operators.Subtract) &&
+		isIntervalArithmetic(fun, lhsType, rhsType)
+	if intervalArithmetic {
+		if w, ok := con.dialect.(dialect.IntervalArithmeticWriter); ok {
+			return con.writeIntervalArithmetic(w, fun, lhs, rhs, lhsType)
+		}
+	}
 	if (isTimestampRelatedType(lhsType) && isDurationRelatedType(rhsType)) ||
 		(isTimestampRelatedType(rhsType) && isDurationRelatedType(lhsType)) {
 		return con.callTimestampOperation(fun, lhs, rhs)
@@ -878,9 +885,7 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 	if searchQuery {
 		// A search-query dialect has no + or - between a date and an
 		// interval; they are written as a timestamp and a duration are.
-		if (fun == operators.Add || fun == operators.Subtract) &&
-			((isSQLDateTimeType(lhsType) && isSQLIntervalType(rhsType)) ||
-				(isSQLDateTimeType(rhsType) && isSQLIntervalType(lhsType))) {
+		if intervalArithmetic {
 			return con.callTimestampOperation(fun, lhs, rhs)
 		}
 		lhsParen = lhsParen || con.searchOperandNeedsParens(fun, lhs)
@@ -2012,12 +2017,11 @@ func (con *converter) callReverse(target *exprpb.Expr, args []*exprpb.Expr) erro
 // callSplit handles CEL split() string function
 func (con *converter) callSplit(target *exprpb.Expr, args []*exprpb.Expr) error {
 	// CEL split function: string.split(delimiter) or string.split(delimiter, limit)
-	// Convert to PostgreSQL: STRING_TO_ARRAY(string, delimiter)
-	// With limit support:
-	//   limit = -1 or no limit: STRING_TO_ARRAY(string, delimiter) (unlimited)
-	//   limit = 0: ARRAY[]::text[] (empty array)
-	//   limit = 1: ARRAY[string] (no split)
-	//   limit > 1: Complex SQL with REGEXP_SPLIT_TO_ARRAY and array slicing
+	// Without a limit, or with a negative one: the dialect's WriteSplit
+	// (STRING_TO_ARRAY(string, delimiter) on PostgreSQL).
+	//   limit = 0: CASE WHEN string IS NOT NULL THEN <empty list> END
+	//   limit = 1: CASE WHEN string IS NOT NULL THEN <list of string> END
+	//   limit >= 2: the dialect's WriteSplitWithLimit
 
 	var stringExpr *exprpb.Expr
 	var delimiterExpr *exprpb.Expr
@@ -2052,17 +2056,19 @@ func (con *converter) callSplit(target *exprpb.Expr, args []*exprpb.Expr) error 
 		}
 	}
 
-	// Handle limit parameter
-	var limit int64 = -1 // Default: unlimited splits
+	// The limit decides the form, so it must be an integer literal, written
+	// into the SQL as a number and never bound (conformance SPEC.md,
+	// "Splitting a string"). A limit known only at run time cannot choose
+	// between the forms.
+	var limit int64 = -1 // no limit
 	if limitExpr != nil {
-		if constExpr := limitExpr.GetConstExpr(); constExpr != nil {
-			limit = constExpr.GetInt64Value()
-		} else {
-			return fmt.Errorf("%w: split() with dynamic limit is not supported in SQL conversion", ErrUnsupportedOperation)
+		constExpr := limitExpr.GetConstExpr()
+		if constExpr == nil {
+			return fmt.Errorf("%w: split() with a limit that is not an integer literal is not supported in SQL conversion", ErrUnsupportedOperation)
 		}
+		limit = constExpr.GetInt64Value()
 	}
 
-	// Generate SQL based on limit value
 	writeStr := func() error {
 		nested := isBinaryOrTernaryOperator(stringExpr)
 		return con.visitMaybeNested(stringExpr, nested)
@@ -2072,32 +2078,37 @@ func (con *converter) callSplit(target *exprpb.Expr, args []*exprpb.Expr) error 
 	}
 
 	switch {
-	case limit == 0:
-		// Empty array
-		con.dialect.WriteEmptyTypedArray(&con.str, "text")
-		return nil
+	case limit < 0:
+		// Every negative limit is no limit (cel-go ext strings, Split).
+		return con.dialect.WriteSplit(&con.str, writeStr, writeDelim)
+	case limit >= 2:
+		return con.dialect.WriteSplitWithLimit(&con.str, writeStr, writeDelim, limit)
+	}
 
-	case limit == 1:
-		// Return original string as single-element array
+	// A limit of 0 is the empty list and 1 the string as the only element.
+	// Neither splits, but a dialect that has no split has no list to give
+	// either, so it rejects them as it rejects any split.
+	if err := con.dialect.WriteSplit(&strings.Builder{}, func() error { return nil }, func() error { return nil }); err != nil {
+		return err
+	}
+	// CEL fails on null.split(d, n), so the list is NULL where the string is:
+	// a bare empty or one-element list has a length on every row.
+	con.str.WriteString("CASE WHEN ")
+	if err := writeStr(); err != nil {
+		return err
+	}
+	con.str.WriteString(" IS NOT NULL THEN ")
+	if limit == 0 {
+		con.dialect.WriteEmptyTypedArray(&con.str, "text")
+	} else {
 		con.dialect.WriteArrayLiteralOpen(&con.str)
 		if err := writeStr(); err != nil {
 			return err
 		}
 		con.dialect.WriteArrayLiteralClose(&con.str)
-		return nil
-
-	case limit == -1:
-		// Unlimited splits
-		return con.dialect.WriteSplit(&con.str, writeStr, writeDelim)
-
-	case limit > 1:
-		// Positive limit - use dialect-specific split with limit
-		return con.dialect.WriteSplitWithLimit(&con.str, writeStr, writeDelim, limit)
-
-	default:
-		// Negative limits other than -1 are not supported
-		return fmt.Errorf("%w: split() with negative limit other than -1 is not supported", ErrUnsupportedOperation)
 	}
+	con.str.WriteString(" END")
+	return nil
 }
 
 // callJoin handles CEL join() function
@@ -2518,13 +2529,13 @@ func (con *converter) visitCallListIndex(expr *exprpb.Expr) error {
 			return fmt.Errorf("%w: negative array index %d is not supported", ErrInvalidArguments, idx)
 		}
 		return con.dialect.WriteListIndexConst(&con.str, func() error {
-			return con.visitMaybeNested(l, con.listIndexOperandNeedsParens(l))
+			return con.writeListIndexOperand(l)
 		}, idx)
 	}
 
 	// Dynamic index
 	return con.dialect.WriteListIndex(&con.str, func() error {
-		return con.visitMaybeNested(l, con.listIndexOperandNeedsParens(l))
+		return con.writeListIndexOperand(l)
 	}, func() error {
 		return con.visit(index)
 	})
@@ -2535,6 +2546,28 @@ func (con *converter) visitCallListIndex(expr *exprpb.Expr) error {
 // implements dialect.ListIndexOperandParenthesizer, anything other than a
 // variable or a field is too, such as a list literal or a function call:
 // PostgreSQL rejects ARRAY[1, 2, 3][1] and accepts (ARRAY[1, 2, 3])[1].
+// writeListIndexOperand writes the list an index applies to. An operand whose
+// SQL is a CASE expression, such as a split with a limit, is put in
+// parentheses: (CASE ... END)[2], as the index would otherwise follow END.
+func (con *converter) writeListIndexOperand(l *exprpb.Expr) error {
+	if con.listIndexOperandNeedsParens(l) {
+		return con.visitMaybeNested(l, true)
+	}
+	start := con.str.Len()
+	if err := con.visit(l); err != nil {
+		return err
+	}
+	all := con.str.String()
+	if written := all[start:]; strings.HasPrefix(written, "CASE ") {
+		con.str.Reset()
+		con.str.WriteString(all[:start])
+		con.str.WriteString("(")
+		con.str.WriteString(written)
+		con.str.WriteString(")")
+	}
+	return nil
+}
+
 func (con *converter) listIndexOperandNeedsParens(l *exprpb.Expr) bool {
 	if isBinaryOrTernaryOperator(l) {
 		return true

@@ -483,17 +483,39 @@ func (d *Dialect) WriteSplit(w *strings.Builder, writeStr, writeDelim func() err
 	return nil
 }
 
-// WriteSplitWithLimit writes BigQuery SPLIT with array slice.
+// WriteSplitWithLimit writes CEL's split with a limit of 2 or more for
+// BigQuery: at most limit pieces, the last holding the rest of the string.
+// SPLIT has no limit, so where the full split A has more than limit pieces the
+// first limit - 1 are kept and the rest joined back with the delimiter as the
+// last (ARRAY_SLICE counts from 0 and takes -1 for the last element):
+//
+//	CASE WHEN ARRAY_LENGTH(A) > n THEN ARRAY_CONCAT(ARRAY_SLICE(A, 0, n-2), [ARRAY_TO_STRING(ARRAY_SLICE(A, n-1, -1), d)]) ELSE A END
+//
+// The split of a NULL string is NULL, and the CASE takes the ELSE. The
+// delimiter is written, and bound in a parameterized conversion, each time.
 func (d *Dialect) WriteSplitWithLimit(w *strings.Builder, writeStr, writeDelim func() error, limit int64) error {
-	w.WriteString("ARRAY(SELECT x FROM UNNEST(SPLIT(")
-	if err := writeStr(); err != nil {
+	split := func() error { return d.WriteSplit(w, writeStr, writeDelim) }
+	w.WriteString("CASE WHEN ARRAY_LENGTH(")
+	if err := split(); err != nil {
 		return err
 	}
-	w.WriteString(", ")
+	fmt.Fprintf(w, ") > %d THEN ARRAY_CONCAT(ARRAY_SLICE(", limit)
+	if err := split(); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, ", 0, %d), [ARRAY_TO_STRING(ARRAY_SLICE(", limit-2)
+	if err := split(); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, ", %d, -1), ", limit-1)
 	if err := writeDelim(); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, ")) AS x WITH OFFSET WHERE OFFSET < %d)", limit)
+	w.WriteString(")]) ELSE ")
+	if err := split(); err != nil {
+		return err
+	}
+	w.WriteString(" END")
 	return nil
 }
 
