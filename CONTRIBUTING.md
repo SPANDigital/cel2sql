@@ -134,7 +134,7 @@ import (
 
 ### The Conformance Suite
 
-`conformance/` holds a pinned copy of the [cel2sql conformance suite](https://github.com/SPANDigital/cel2sql-conformance): test cases shared by cel2sql and its Java, .NET and Python ports. Each case is a CEL expression, the SQL it must become on each dialect, and the rows that SQL must select on a real database. The suite's `SPEC.md` defines the format.
+`conformance/` holds a pinned copy of the [cel2sql conformance suite](https://github.com/SPANDigital/cel2sql-conformance): test cases shared by cel2sql and its ports in other languages (see [The cel2sql family](README.md#the-cel2sql-family)). Each case is a CEL expression, the SQL it must become on each dialect, and the rows that SQL must select on a real database. The suite's `SPEC.md` defines the format.
 
 | Path | Contents |
 |---|---|
@@ -164,7 +164,7 @@ Add a gap only for a real difference in behaviour, with a specific `reason`. If 
 
 ### Multi-Dialect Architecture
 
-cel2sql supports PostgreSQL (default), MySQL, SQLite, DuckDB, and BigQuery. When adding features:
+cel2sql supports PostgreSQL (default), MySQL, SQLite, DuckDB, BigQuery, Apache Spark SQL, and OpenSearch SQL. When adding features:
 
 - Call `con.dialect.*` methods for any SQL that differs between databases
 - Standard SQL (AND, OR, =, !=, etc.) stays inline in the converter

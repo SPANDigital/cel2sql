@@ -2,6 +2,7 @@
 
 > Convert [CEL (Common Expression Language)](https://cel.dev/) expressions to SQL for PostgreSQL, MySQL, SQLite, DuckDB, BigQuery, Apache Spark SQL, and OpenSearch SQL
 
+[![CI](https://github.com/SPANDigital/cel2sql/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SPANDigital/cel2sql/actions/workflows/ci.yml)
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-blue)](https://golang.org)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791)](https://www.postgresql.org)
 [![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1)](https://www.mysql.com)
@@ -9,11 +10,13 @@
 [![DuckDB](https://img.shields.io/badge/DuckDB-1.x-FFF000)](https://duckdb.org)
 [![BigQuery](https://img.shields.io/badge/BigQuery-GCP-4285F4)](https://cloud.google.com/bigquery)
 [![Spark](https://img.shields.io/badge/Spark-3.x-E25A1C)](https://spark.apache.org)
-[![OpenSearch](https://img.shields.io/badge/OpenSearch-2.x-005EB8)](https://opensearch.org)
+[![OpenSearch](https://img.shields.io/badge/OpenSearch-3.5.0-005EB8)](https://opensearch.org)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Benchmarks](https://img.shields.io/badge/benchmarks-performance%20tracking-green)](https://spandigital.github.io/cel2sql/dev/bench/)
 
 **cel2sql** makes it easy to build dynamic SQL queries using CEL expressions. Write type-safe, expressive filters in CEL and automatically convert them to SQL for your database of choice.
+
+This is the original cel2sql, in Go. It has ports in Python, Java and .NET, with Rust in development; see [The cel2sql family](#the-cel2sql-family).
 
 ## Quick Start
 
@@ -71,7 +74,7 @@ func main() {
 ✅ **Multi-Dialect**: PostgreSQL, MySQL, SQLite, DuckDB, BigQuery, Apache Spark SQL, and OpenSearch SQL from a single API
 ✅ **Type-Safe**: Catch errors at compile time, not runtime
 ✅ **Rich Features**: JSON/JSONB, arrays, regex, timestamps, and more
-✅ **Well-Tested**: 100+ tests including integration tests with real databases
+✅ **Well-Tested**: passes all 322 cases (2180 of 2180 case and dialect units, 100%) of the shared [conformance suite](https://github.com/SPANDigital/cel2sql-conformance), with the SQL run on real databases
 ✅ **Easy to Use**: Simple API, comprehensive documentation
 ✅ **Secure by Default**: Built-in protections against SQL injection and ReDoS attacks
 ✅ **Performance Tracked**: [Continuous benchmark monitoring](https://spandigital.github.io/cel2sql/dev/bench/) to prevent regressions
@@ -615,7 +618,8 @@ provider.LoadTableSchema(ctx, "products")  // Dimensions detected from schema
 - 🛡️ **[Security Guide](docs/security.md)** - Security features and best practices
 - 📚 **[Operators Reference](docs/operators-reference.md)** - Complete operator list
 - 💡 **[Examples](examples/)** - More code examples
-- ✅ **[Conformance suite](CONTRIBUTING.md#the-conformance-suite)** - The test cases cel2sql shares with its Java, .NET and Python ports
+- ✅ **[Conformance suite](CONTRIBUTING.md#the-conformance-suite)** - The test cases cel2sql shares with the rest of [the cel2sql family](#the-cel2sql-family)
+- 📝 **[Changelog](CHANGELOG.md)** - What changed in each release
 
 ## Supported Features
 
@@ -800,7 +804,7 @@ See [Getting Started Guide](docs/getting-started.md) for more details.
 
 ## Requirements
 
-- Go 1.24 or higher
+- Go 1.26 or higher
 
 ### CGO Requirement (DuckDB only)
 
@@ -818,6 +822,20 @@ If you only use DuckDB with pre-defined schemas via `duckdb.NewTypeProvider()` (
 
 Contributions are welcome! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
+## The cel2sql family
+
+cel2sql is implemented in five languages. Every implementation converts CEL to SQL for the same seven dialects — PostgreSQL, MySQL, SQLite, DuckDB, BigQuery, Spark and OpenSearch — and is held to the same [conformance suite](https://github.com/SPANDigital/cel2sql-conformance): each case is a CEL expression, the SQL it must become on each dialect, and the rows that SQL must select on a real database.
+
+| Language | Repository | Package | Install |
+|---|---|---|---|
+| Go (the original) — this library | [cel2sql](https://github.com/SPANDigital/cel2sql) | [`github.com/spandigital/cel2sql/v4`](https://pkg.go.dev/github.com/spandigital/cel2sql/v4) | `go get github.com/spandigital/cel2sql/v4` |
+| Python | [pycel2sql](https://github.com/SPANDigital/pycel2sql) | [`pycel2sql`](https://pypi.org/project/pycel2sql/) | `pip install pycel2sql` |
+| Java | [cel2sql4j](https://github.com/SPANDigital/cel2sql4j) | [`com.spandigital:cel2sql4j`](https://central.sonatype.com/artifact/com.spandigital/cel2sql4j) | Gradle or Maven, see the cel2sql4j README |
+| .NET | [Cel2Sql.NET](https://github.com/SPANDigital/Cel2Sql.NET) | `Cel2Sql` (not yet on NuGet) | build from source |
+| Rust | [cel2sql-rs](https://github.com/SPANDigital/cel2sql-rs) | `cel2sql` (in development) | not yet on crates.io |
+
+This library pins suite [v0.16.0](https://github.com/SPANDigital/cel2sql-conformance/releases/tag/v0.16.0) in `conformance/VERSION` and passes every case. See how every implementation does on each case on the [parity page](https://spandigital.github.io/cel2sql-conformance/parity.html), and this library's known gaps in [`conformance/gaps.yaml`](conformance/gaps.yaml).
+
 ## License
 
 Apache 2.0 - See [LICENSE](LICENSE) for details.
@@ -825,7 +843,7 @@ Apache 2.0 - See [LICENSE](LICENSE) for details.
 ## Related Projects
 
 - [CEL-Go](https://github.com/cel-expr/cel-go) - Common Expression Language implementation in Go
-- [CEL Spec](https://github.com/google/cel-spec) - Common Expression Language specification
+- [CEL Spec](https://github.com/cel-expr/cel-spec) - Common Expression Language specification
 
 ## Need Help?
 
