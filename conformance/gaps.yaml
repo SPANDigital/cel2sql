@@ -34,3 +34,159 @@
     Observed ARRAY_LENGTH(SPLIT('a,b,c', ',')) = 3, expected the COALESCE
     form (not executed); the literal is never NULL, so the same rows:
     text-only.
+
+# Found by the sync to suite v0.14.0. Rows were run on PostgreSQL 17, MySQL
+# 8.4, SQLite and DuckDB 2.0.1 (the runner's engines); BigQuery and Spark are
+# text-only in the suite, and OpenSearch is not executed by this runner.
+
+# Real defects: conditionals (SPEC.md, "Conditionals").
+
+- id: basic/ternary_null_condition
+  dialects: [postgresql, mysql, sqlite, duckdb]
+  reason: >-
+    Real defect. Observed (CASE WHEN adult THEN 'y' ELSE 'n' END) = 'n',
+    expected (CASE adult WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'.
+    The ELSE is taken for a NULL adult: selected ids [2 12 13 24], want
+    [2 12 13].
+
+- id: basic/ternary_null_condition
+  dialects: [bigquery, spark, opensearch]
+  reason: >-
+    Same defect as on the executed dialects (not executed here): observed
+    CASE WHEN adult ... ELSE 'n' END, expected the simple CASE.
+
+- id: json/json_ternary_missing_key
+  dialects: [postgresql, mysql, sqlite, duckdb]
+  reason: >-
+    Real defect. Observed (CASE WHEN page->>'title' = 'home' THEN 1 ELSE 0
+    END) = 0 (DuckDB: the access unparenthesised), expected (CASE
+    page->>'title' = 'home' WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0,
+    DuckDB (page->>'title'). Selected every row but 1, want [3 17].
+
+- id: json/json_ternary_missing_key
+  dialects: [bigquery, spark, opensearch]
+  reason: >-
+    Same defect as on the executed dialects (not executed here): observed
+    CASE WHEN ... ELSE 0 END, expected the simple CASE.
+
+- id: json/json_ternary_json_null
+  dialects: [postgresql, mysql, sqlite, duckdb]
+  reason: >-
+    Real defect. Observed (CASE WHEN CASE WHEN <JSON null> THEN FALSE ELSE
+    ... END THEN 1 ELSE 0 END) = 0, expected (CASE CASE WHEN ... END WHEN
+    TRUE THEN 1 WHEN FALSE THEN 0 END) = 0. Selected ids [2 3 4 5], want
+    [2 4].
+
+- id: json/json_ternary_json_null
+  dialects: [bigquery, spark]
+  reason: >-
+    Same defect as on the executed dialects (not executed here).
+
+- id: json/json_array_objects_exists_conditional
+  dialects: [postgresql, mysql, sqlite, duckdb]
+  reason: >-
+    Real defect. Observed (CASE WHEN TRUE IN (SELECT ...) THEN 1 ELSE 0
+    END) = 0 (MySQL: (TRUE IN (...)) = TRUE as the condition), expected
+    (CASE TRUE IN (SELECT ...) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0.
+    Selected ids [2 3 4], want [2 3].
+
+- id: json/json_array_objects_exists_conditional
+  dialects: [bigquery, spark]
+  reason: >-
+    Same defect as on the executed dialects (not executed here).
+
+- id: json/json_array_objects_exists_conditional
+  dialects: [opensearch]
+  reason: >-
+    Real defect. Convert succeeded (a CASE WHEN over the nested() form),
+    want unsupported-dialect-feature: an exists() over a list in a field has
+    no value in a script.
+
+- id: comprehensions/exists_conditional
+  dialects: [opensearch]
+  reason: >-
+    Real defect. Convert succeeded (a CASE WHEN over string_list = 'b'),
+    want unsupported-dialect-feature.
+
+- id: json/json_array_objects_exists_equals_true
+  dialects: [opensearch]
+  reason: >-
+    Real defect. Convert succeeded, want unsupported-dialect-feature: an
+    exists() over a list in a field as an operand of a comparison.
+
+# Real defects: size() of a dyn JSON value (SPEC.md, "JSON lists").
+
+- id: json/json_dyn_list_size_zero
+  reason: >-
+    Real defect. Conversion fails with "Unsupported type in expression" on
+    every dialect; expected the JSON array length (OpenSearch:
+    unsupported-dialect-feature, a different error kind).
+
+- id: json/json_dyn_list_size_greater
+  reason: >-
+    Real defect. Conversion fails with "Unsupported type in expression" on
+    every dialect; expected the JSON array length (OpenSearch:
+    unsupported-dialect-feature).
+
+- id: json/json_dyn_list_size_negated
+  reason: >-
+    Real defect. Conversion fails with "Unsupported type in expression" on
+    every dialect; expected NOT of the JSON array length comparison
+    (OpenSearch: unsupported-dialect-feature).
+
+- id: json/json_dyn_nested_list_size
+  reason: >-
+    Real defect. Conversion fails with "Unsupported type in expression" on
+    every dialect (OpenSearch: want unsupported-dialect-feature).
+
+- id: json/json_dyn_list_size_json_column
+  reason: >-
+    Real defect. Conversion fails with "Unsupported type in expression" on
+    every dialect (OpenSearch: want unsupported-dialect-feature).
+
+- id: json/json_dyn_list_objects_size
+  reason: >-
+    Real defect. Conversion fails with "Unsupported type in expression" on
+    every dialect (OpenSearch: want unsupported-dialect-feature).
+
+- id: json/json_dyn_list_size_or_membership
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: >-
+    Real defect. Conversion fails with "Unsupported type in expression";
+    expected the JSON array length OR membership.
+
+# Text-only: the conditional form (SPEC.md, "Conditionals"). No condition in
+# these is NULL on the fixtures, so CASE WHEN c THEN a ELSE b END selects the
+# same rows.
+
+- id: basic/ternary
+  reason: >-
+    Observed CASE WHEN name = 'a' THEN 'a' ELSE 'b' END, expected CASE
+    name = 'a' WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END; text-only (no
+    rows asserted).
+
+- id: basic/ternary_comparison
+  reason: >-
+    Observed (CASE WHEN name = 'a' THEN 'a' ELSE 'b' END) = 'a', expected
+    the simple CASE; no name is NULL, so the same rows: text-only.
+
+- id: operators/not_conditional
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: >-
+    Observed NOT (CASE WHEN age > 30 THEN adult ELSE active END), expected
+    NOT (CASE age > 30 WHEN TRUE THEN adult WHEN FALSE THEN active END); no
+    age is NULL, so the same rows: text-only.
+
+- id: comprehensions/exists_conditional
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: >-
+    Observed (CASE WHEN EXISTS (...) THEN 1 ELSE 0 END) = 1, expected the
+    simple CASE; EXISTS over a list column is never NULL, so the same rows:
+    text-only.
+
+- id: json/json_array_objects_all_conditional
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: >-
+    Observed (CASE WHEN FALSE NOT IN (...) THEN 1 ELSE 0 END) = 1 (MySQL
+    with (...) = TRUE), expected the simple CASE; same rows on the
+    fixtures: text-only.
