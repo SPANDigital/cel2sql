@@ -18,23 +18,4 @@
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
 
-# Found by the sync to suite v0.14.1, which expects size() of a split() without
-# COALESCE(..., 0). The rows checks pass on PostgreSQL 17 and DuckDB 2.0.1: no
-# name in the fixtures is NULL, so the COALESCE never applies.
-
-- id: strings/split_size
-  dialects: [postgresql, duckdb, spark]
-  reason: >-
-    Observed COALESCE(ARRAY_LENGTH(STRING_TO_ARRAY(name, ' '), 1), 0) = 3 on
-    PostgreSQL, COALESCE(array_length(STRING_SPLIT(name, ' ')), 0) = 3 on
-    DuckDB and COALESCE(size(split(name, ' ')), 0) = 3 on Spark (not
-    executed), expected CARDINALITY(STRING_TO_ARRAY(name, ' ')) = 3,
-    array_length(STRING_SPLIT(name, ' ')) = 3 and size(split(name, ' ')) = 3.
-    The same rows on the fixtures: text-only.
-
-- id: strings/split_literal_size
-  dialects: [postgresql, duckdb, spark]
-  reason: >-
-    Observed the COALESCE(..., 0) form of strings/split_size around the
-    length of a split of 'a,b,c'; the literal is never NULL, so the same
-    rows: text-only.
+[]

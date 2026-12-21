@@ -35,6 +35,7 @@ var (
 	_ dialect.RegexMatchExprWriter           = (*Dialect)(nil)
 	_ dialect.JSONArraySourceWriter          = (*Dialect)(nil)
 	_ dialect.JSONNullTestWriter             = (*Dialect)(nil)
+	_ dialect.SplitLengthWriter              = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -261,6 +262,18 @@ func (d *Dialect) WriteArrayLength(w *strings.Builder, _ int, writeExpr func() e
 		return err
 	}
 	w.WriteString("), 0)")
+	return nil
+}
+
+// WriteSplitLength writes array_length(expr) for DuckDB, implementing
+// dialect.SplitLengthWriter: the length of a NULL split stays NULL, where the
+// COALESCE of WriteArrayLength would make it 0.
+func (d *Dialect) WriteSplitLength(w *strings.Builder, writeSplit func() error) error {
+	w.WriteString("array_length(")
+	if err := writeSplit(); err != nil {
+		return err
+	}
+	w.WriteString(")")
 	return nil
 }
 

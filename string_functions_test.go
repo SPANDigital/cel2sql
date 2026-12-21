@@ -512,7 +512,7 @@ func TestStringFunctions_Split(t *testing.T) {
 		{
 			name:     "field split",
 			expr:     "person.csv.split(',').size() > 0",
-			expected: "COALESCE(ARRAY_LENGTH(STRING_TO_ARRAY(person.csv, ','), 1), 0) > 0",
+			expected: "CARDINALITY(STRING_TO_ARRAY(person.csv, ',')) > 0",
 		},
 		{
 			name:     "split with limit -1 (unlimited)",
@@ -522,7 +522,7 @@ func TestStringFunctions_Split(t *testing.T) {
 		{
 			name:     "split with limit 0 (empty array)",
 			expr:     "'a,b,c'.split(',', 0).size() == 0",
-			expected: "COALESCE(ARRAY_LENGTH(ARRAY[]::text[], 1), 0) = 0",
+			expected: "CARDINALITY(ARRAY[]::text[]) = 0",
 		},
 		{
 			name:     "split with limit 1 (no split)",
@@ -532,7 +532,7 @@ func TestStringFunctions_Split(t *testing.T) {
 		{
 			name:     "split with limit 2",
 			expr:     "'a,b,c,d'.split(',', 2).size() == 2",
-			expected: "COALESCE(ARRAY_LENGTH((STRING_TO_ARRAY('a,b,c,d', ','))[1:2], 1), 0) = 2",
+			expected: "CARDINALITY((STRING_TO_ARRAY('a,b,c,d', ','))[1:2]) = 2",
 		},
 		{
 			name:     "split with limit 3",

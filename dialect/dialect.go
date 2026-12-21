@@ -316,6 +316,23 @@ type BytesLengthWriter interface {
 	WriteBytesLength(w *strings.Builder, writeExpr func() error) error
 }
 
+// SplitLengthWriter is an optional interface for a dialect whose length of the
+// array a string split gives is not what WriteArrayLength writes. The split of
+// a NULL string is NULL, and CEL fails on null.split(...), so its length must
+// stay NULL: WriteArrayLength's COALESCE(..., 0) made it 0, and
+// name.split(" ").size() == 0 would then select a row whose name is NULL
+// (conformance SPEC.md, "Splitting a string"). The converter uses it for CEL
+// size() of a split(); a dialect that does not implement it gets
+// WriteArrayLength, which is right where that writes no COALESCE (BigQuery's
+// ARRAY_LENGTH).
+type SplitLengthWriter interface {
+	// WriteSplitLength writes the length of the array that writeSplit writes,
+	// a split of a string: NULL for a NULL array and 0 for an empty one. For
+	// PostgreSQL: CARDINALITY(expr), as ARRAY_LENGTH(expr, 1) is NULL for an
+	// empty array.
+	WriteSplitLength(w *strings.Builder, writeSplit func() error) error
+}
+
 // TypedBytesLiteralWriter is an optional interface for a dialect whose bytes
 // literal from WriteBytesLiteral is binary only when something else gives it a
 // type, as a comparison with a binary column does. On PostgreSQL and DuckDB an

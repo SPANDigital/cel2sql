@@ -96,12 +96,12 @@ CEL String Extension Functions Examples
 
 1. split() - Basic String Splitting
    CEL: person.csv_data.split(',').size() > 0
-   SQL: COALESCE(ARRAY_LENGTH(STRING_TO_ARRAY(person.csv_data, ','), 1), 0) > 0
+   SQL: CARDINALITY(STRING_TO_ARRAY(person.csv_data, ',')) > 0
    ✓ Success
 
 2. split() with Limit
    CEL: person.csv_data.split(',', 3).size() == 3
-   SQL: COALESCE(ARRAY_LENGTH((STRING_TO_ARRAY(person.csv_data, ','))[1:3], 1), 0) = 3
+   SQL: CARDINALITY((STRING_TO_ARRAY(person.csv_data, ','))[1:3]) = 3
    ✓ Success
 
 ...
