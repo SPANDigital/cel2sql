@@ -24,13 +24,20 @@ func TestValidate_SafePatterns(t *testing.T) {
 		`[(?:]`,    // a set of (, ? and :, not a group
 		"(abc)+",
 		"a+b+c+",
-		"(a|b){3}",                            // a bounded repetition of an alternation
-		"(a|b)?",                              // an optional alternation
-		"(?:a|b)c+",                           // an alternation that does not repeat
-		"a|b+",                                // a | outside every group
-		"([|]a)+",                             // a | in a bracket expression
-		`(\|a)+`,                              // an escaped |
-		"((a)(b))+",                           // nested groups without an alternation
+		"(a|b){3}",  // a bounded repetition of an alternation
+		"(a|b)?",    // an optional alternation
+		"(?:a|b)c+", // an alternation that does not repeat
+		"a|b+",      // a | outside every group
+		"([|]a)+",   // a | in a bracket expression
+		`(\|a)+`,    // an escaped |
+		"((a)(b))+", // nested groups without an alternation
+		// A brace that opens no counted repetition is literal text in RE2.
+		"(a|b){red,blue}",
+		"(a|b){,3}x",
+		"(a|b){x}",
+		"(a|b){2,x}",
+		"(a{x}b)+",
+		"(a+){x}",
 		strings.Repeat("a", MaxPatternLength), // exactly at the length limit
 	}
 	for _, p := range safe {
@@ -77,6 +84,8 @@ func TestValidate_RejectsWithDescriptiveMessage(t *testing.T) {
 		{"quantified_alternation_in_inner_group", "(x(a|aa))+b", "quantified alternation"},
 		{"quantified_alternation_counted_unbounded", "(a|(?:aa)){1,}b", "quantified alternation"},
 		{"quantified_alternation_counted_range", "(a|aa){2,5}b", "quantified alternation"},
+		{"quantified_alternation_counted_at_least", "(a|aa){2,}b", "quantified alternation"},
+		{"quantified_alternation_counted_nested_capturing", "(a|(aa)){1,}b", "quantified alternation"},
 		{"quantified_alternation_class_closing_paren", "(a|[)a])*b", "quantified alternation"},
 		{"too_long", strings.Repeat("a", MaxPatternLength+1), "pattern length"},
 		{"too_many_groups", strings.Repeat("()", MaxGroups+1), "capture groups"},

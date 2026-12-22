@@ -211,8 +211,7 @@ func checkNestedQuantifiers(pattern string) error {
 			if depth > 0 {
 				depth--
 				if i+1 < len(pattern) {
-					next := pattern[i+1]
-					if next == '*' || next == '+' || next == '?' || next == '{' {
+					if quantifierAt(pattern, i+1) {
 						if len(groupHasQuantifier) > 0 && groupHasQuantifier[len(groupHasQuantifier)-1] {
 							return errors.New("regex contains catastrophic nested quantifiers that could cause ReDoS")
 						}
@@ -227,7 +226,7 @@ func checkNestedQuantifiers(pattern string) error {
 				}
 			}
 		case '*', '+', '?', '{':
-			if len(groupHasQuantifier) > 0 {
+			if len(groupHasQuantifier) > 0 && quantifierAt(pattern, i) {
 				groupHasQuantifier[len(groupHasQuantifier)-1] = true
 			}
 		}
@@ -240,8 +239,10 @@ func checkNestedQuantifiers(pattern string) error {
 // at its own level or in a group nested in it, repeats without bound: it is
 // followed by *, + or a {n,} or {n,m} repetition. (a|aa)+b, (a|(?:aa))+b and
 // (x(a|aa))+b each try every way of splitting a run of a among the
-// alternatives. A | outside every group, as in a|b+, and an alternation in a
-// group that is not repeated, (?:a|b)c+, are not refused. The pattern is the
+// alternatives. A | outside every group, as in a|b+, an alternation in a
+// group that is not repeated, (?:a|b)c+, a bounded repetition, (a|b){3} or
+// (a|b)?, and a brace that opens no counted repetition, (a|b){red,blue},
+// which RE2 reads as literal text, are not refused. The pattern is the
 // one maskLiterals returns, so a | in a bracket expression or after a
 // backslash is no alternation.
 func hasQuantifiedAlternation(pattern string) bool {
@@ -279,17 +280,49 @@ func hasQuantifiedAlternation(pattern string) bool {
 // unboundedRepeatAt reports whether pattern[i:] opens with *, + or a counted
 // repetition with a comma, {n,} or {n,m}.
 func unboundedRepeatAt(pattern string, i int) bool {
-	if i >= len(pattern) {
-		return false
-	}
-	switch pattern[i] {
-	case '*', '+':
+	if i < len(pattern) && (pattern[i] == '*' || pattern[i] == '+') {
 		return true
-	case '{':
-		end := strings.IndexByte(pattern[i:], '}')
-		return end > 0 && strings.Contains(pattern[i:i+end], ",")
 	}
-	return false
+	ok, comma := countedRepeatAt(pattern, i)
+	return ok && comma
+}
+
+// quantifierAt reports whether pattern[i:] opens with a quantifier: *, +, ?
+// or a counted repetition, {n}, {n,} or {n,m}.
+func quantifierAt(pattern string, i int) bool {
+	if i < len(pattern) && (pattern[i] == '*' || pattern[i] == '+' || pattern[i] == '?') {
+		return true
+	}
+	ok, _ := countedRepeatAt(pattern, i)
+	return ok
+}
+
+// countedRepeatAt reports whether pattern[i:] opens with a counted
+// repetition, {n}, {n,} or {n,m}, and whether it has a comma. RE2 reads any
+// other brace, such as {red,blue}, {,3} or {2,x}, as literal text.
+func countedRepeatAt(pattern string, i int) (ok, comma bool) {
+	if i >= len(pattern) || pattern[i] != '{' {
+		return false, false
+	}
+	j := i + 1
+	start := j
+	for j < len(pattern) && pattern[j] >= '0' && pattern[j] <= '9' {
+		j++
+	}
+	if j == start {
+		return false, false
+	}
+	if j < len(pattern) && pattern[j] == ',' {
+		comma = true
+		j++
+		for j < len(pattern) && pattern[j] >= '0' && pattern[j] <= '9' {
+			j++
+		}
+	}
+	if j < len(pattern) && pattern[j] == '}' {
+		return true, comma
+	}
+	return false, false
 }
 
 // maxGroupDepth returns the deepest level of nested (unescaped) groups.
