@@ -2,6 +2,7 @@
 package spark
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -33,6 +34,9 @@ var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
 
 // Spark writes the length of a split without COALESCE.
 var _ dialect.SplitLengthWriter = (*Dialect)(nil)
+
+// Spark's split reads its delimiter as a Java regular expression.
+var _ dialect.SplitDelimiterQuoter = (*Dialect)(nil)
 
 // Name returns the dialect name.
 func (d *Dialect) Name() dialect.Name { return dialect.Spark }
@@ -308,15 +312,19 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
-// WriteJSONExistence writes a Spark JSON key existence check.
+// WriteJSONExistence writes a Spark JSON key existence check,
+// array_contains(json_object_keys(x), 'k'). json_object_keys lists a key whose
+// value is null, where get_json_object(x, '$.k') is NULL for it, and has() is
+// true of such a key (conformance SPEC.md, "has() on BigQuery and Spark"). It
+// is NULL when x is NULL or not an object.
 func (d *Dialect) WriteJSONExistence(w *strings.Builder, _ bool, fieldName string, writeBase func() error) error {
-	w.WriteString("get_json_object(")
+	w.WriteString("array_contains(json_object_keys(")
 	if err := writeBase(); err != nil {
 		return err
 	}
-	w.WriteString(", '$.")
-	w.WriteString(escapeJSONFieldName(fieldName))
-	w.WriteString("') IS NOT NULL")
+	w.WriteString("), ")
+	d.WriteStringLiteral(w, fieldName)
+	w.WriteString(")")
 	return nil
 }
 
@@ -347,19 +355,32 @@ func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() erro
 	return nil
 }
 
-// WriteJSONExtractPath writes a Spark JSON path existence check using get_json_object.
+// WriteJSONExtractPath writes a Spark JSON path existence check: the last key
+// among the keys of its parent, read with get_json_object, which gives an
+// object as its JSON text:
+// array_contains(json_object_keys(get_json_object(x, '$.a')), 'b'). A missing
+// parent makes the test NULL. See WriteJSONExistence.
 func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string, writeRoot func() error) error {
-	w.WriteString("get_json_object(")
-	if err := writeRoot(); err != nil {
-		return err
+	if len(pathSegments) == 0 {
+		return errors.New("spark: JSON path existence check without a key")
 	}
-	w.WriteString(", '$")
-	for _, segment := range pathSegments {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(segment))
+	parent, last := pathSegments[:len(pathSegments)-1], pathSegments[len(pathSegments)-1]
+	if len(parent) == 0 {
+		return d.WriteJSONExistence(w, false, last, writeRoot)
 	}
-	w.WriteString("') IS NOT NULL")
-	return nil
+	return d.WriteJSONExistence(w, false, last, func() error {
+		w.WriteString("get_json_object(")
+		if err := writeRoot(); err != nil {
+			return err
+		}
+		w.WriteString(", '$")
+		for _, segment := range parent {
+			w.WriteString(".")
+			w.WriteString(escapeJSONFieldName(segment))
+		}
+		w.WriteString("')")
+		return nil
+	})
 }
 
 // WriteJSONArrayMembership writes Spark JSON array membership using
@@ -526,6 +547,23 @@ func (d *Dialect) WriteSplit(w *strings.Builder, writeStr, writeDelim func() err
 	}
 	w.WriteString(")")
 	return nil
+}
+
+// QuoteSplitDelimiter returns delimiter as a Java regular expression that
+// matches it as text: a backslash before each of \^$.|?*+()[]{}. Spark's
+// split takes a regular expression, where CEL's delimiter is a plain string:
+// split('bob@example.com', '.') splits at every character (conformance
+// SPEC.md, "Splitting a string"). It implements dialect.SplitDelimiterQuoter.
+func (d *Dialect) QuoteSplitDelimiter(delimiter string) string {
+	var b strings.Builder
+	b.Grow(len(delimiter))
+	for _, r := range delimiter {
+		if strings.ContainsRune(`\^$.|?*+()[]{}`, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // WriteSplitWithLimit writes Spark string split with limit (3-arg split, Spark 3.x+).

@@ -44,6 +44,11 @@ people:
     # A JSON object whose values are lists, for membership in a JSON array.
     # Set on rows 1, 2, 3 and 4 only.
     doc: map<string,list<string>>
+    # Punctuation that is special in a regular expression, for patterns whose
+    # (?: stands inside a bracket expression or after a backslash. Set on rows
+    # 1, 2 and 3 only: a colon and a parenthesis, a parenthesis, a question
+    # mark.
+    mark: string
   rows:
     # `data` is set on rows 1, 2, 3 and 22 only: two bytes that are not UTF-8,
     # no bytes, four ASCII bytes, and three characters in four bytes.
@@ -51,17 +56,17 @@ people:
         created_at: "2024-01-01T10:00:00Z", data: "00ff", string_list: [a, b], tags: [admin, dev], scores: [90, 85],
         page: { title: home }, string_int_map: { one: 1 },
         birthday: "1994-05-17", fixed_time: "08:30:00", scheduled_at: "2024-01-15T09:30:00",
-        pattern: ^A, doc: { labels: [x, y] } }
+        pattern: ^A, doc: { labels: [x, y] }, mark: ":)" }
     - { id: 2, name: Bob, age: 17, adult: false, height: 1.8, salary: 0.0, active: false, null_var: present,
         created_at: "2024-01-01T00:30:00Z", data: "", string_list: [], tags: [dev], scores: [55],
         page: {}, string_int_map: {},
         birthday: "2007-03-02", fixed_time: "17:45:10", scheduled_at: "2024-03-01T18:00:00",
-        pattern: ^b, doc: { labels: [] } }
+        pattern: ^b, doc: { labels: [] }, mark: "(" }
     - { id: 3, name: Carol, age: 45, adult: true, height: 1.7, salary: 120000.0, active: true, null_var: null,
         created_at: "2023-12-31T23:30:00Z", data: "74657374", string_list: [unique], tags: [], scores: [],
         page: { title: about }, string_int_map: { one: 1, two: 2 },
         birthday: "1979-11-30", fixed_time: "12:00:00", scheduled_at: "2023-12-31T23:59:59",
-        pattern: ro, doc: { labels: [xx, "x y"] } }
+        pattern: ro, doc: { labels: [xx, "x y"] }, mark: "?" }
     # The rows below exist for the escaping cases. Row 4's name ends a quoted
     # literal early on any database that treats a backslash as an escape
     # character, unless the backslash itself is escaped.

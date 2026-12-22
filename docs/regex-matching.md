@@ -155,6 +155,13 @@ CEL uses RE2 character classes, which are automatically converted:
 | `\D` | `[^[:digit:]]` | Non-digits |
 | `\W` | `[^[:alnum:]_]` | Non-word characters |
 | `\S` | `[^[:space:]]` | Non-whitespace |
+| `\b` | `\y` | Word boundary (zero-width) |
+| `\B` | `\Y` | Not a word boundary (zero-width) |
+
+The rewrite is for PostgreSQL only, and only where the text is a class escape:
+an escape such as `\\d`, a bracket expression such as `[\d-]` (whose class
+escape PostgreSQL reads itself) and quoted text `\Q...\E` are passed as
+written. A non-capturing group `(?:...)` is passed unchanged on every dialect.
 
 ### Examples
 
@@ -388,10 +395,20 @@ field.matches(r"(a*)*")
 field.matches(r"(a+)*b")
 // Error: nested quantifiers detected
 
+// ❌ Rejected: a ) inside a bracket expression does not close the group
+field.matches(r"([)*a]+)+b")
+// Error: nested quantifiers detected
+
 // ✅ Allowed: Non-nested quantifiers
 field.matches(r"(abc)+")
 field.matches(r"a+b+c+")
+field.matches(r"(?:ab)+")
+field.matches(r"([+])+")
 ```
+
+A bracket expression, an escape and quoted text `\Q...\E` are each one
+character to these checks: a `(`, `)`, `|` or quantifier inside one is not
+syntax.
 
 #### 3. Capture Group Limit (20 groups)
 
@@ -415,6 +432,10 @@ field.matches(r"(a|a)+b")
 
 // ❌ Rejected: Subtle alternation issue
 field.matches(r"(x|xy)+y")
+// Error: quantified alternation detected
+
+// ❌ Rejected: the alternation is in a nested group
+field.matches(r"(a|(?:aa))+b")
 // Error: quantified alternation detected
 
 // ✅ Allowed: Safe alternation

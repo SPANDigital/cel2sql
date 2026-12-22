@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/spandigital/cel2sql/v4/dialect"
+	"github.com/spandigital/cel2sql/v4/dialect/internal/tsfrac"
 )
 
 // Dialect implements dialect.Dialect for MySQL 8.0+.
@@ -22,6 +23,9 @@ func init() {
 
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
+
+// A timestamp literal with a fraction of a second is CAST(s AS DATETIME(6)).
+var _ dialect.TimestampLiteralWriter = (*Dialect)(nil)
 
 // MySQL writes a nested JSON access as one path, its own regex match against
 // a pattern expression, its own list concatenation, its own join of a LIKE
@@ -191,7 +195,7 @@ func (d *Dialect) WriteJSONValueMembership(w *strings.Builder, writeElem func() 
 
 // --- Type Casting ---
 
-// WriteCastToNumeric writes a MySQL numeric cast (CAST(... AS DECIMAL)).
+// WriteCastToNumeric writes a MySQL numeric coercion (+ 0).
 func (d *Dialect) WriteCastToNumeric(w *strings.Builder) {
 	w.WriteString(" + 0")
 }
@@ -204,7 +208,10 @@ func (d *Dialect) WriteTypeName(w *strings.Builder, celTypeName string) {
 	case "bytes":
 		w.WriteString("BINARY")
 	case "double":
-		w.WriteString("DECIMAL")
+		// DECIMAL alone is DECIMAL(10, 0), which rounds: CAST('1.5' AS
+		// DECIMAL) is 2. DOUBLE as a cast target needs MySQL 8.0.17 or
+		// later (conformance SPEC.md, "double()").
+		w.WriteString("DOUBLE")
 	case "int":
 		w.WriteString("SIGNED")
 	case "string":
@@ -280,6 +287,24 @@ func (d *Dialect) WriteTimestampCast(w *strings.Builder, writeExpr func() error)
 		return err
 	}
 	w.WriteString(" AS DATETIME)")
+	return nil
+}
+
+// WriteTimestampLiteral writes timestamp(s) of a string literal:
+// CAST(s AS DATETIME) for a whole second, or a fraction of zeros only, and
+// CAST(s AS DATETIME(6)) for a fraction of up to six digits. CAST(s AS
+// DATETIME) is DATETIME(0), which rounds the fraction: 07.500 becomes 08
+// (conformance SPEC.md, "Timestamp literals"). It implements
+// dialect.TimestampLiteralWriter.
+func (d *Dialect) WriteTimestampLiteral(w *strings.Builder, literal string, writeLiteral func() error) error {
+	if tsfrac.Digits(literal) == 0 {
+		return d.WriteTimestampCast(w, writeLiteral)
+	}
+	w.WriteString("CAST(")
+	if err := writeLiteral(); err != nil {
+		return err
+	}
+	w.WriteString(" AS DATETIME(6))")
 	return nil
 }
 
@@ -585,16 +610,14 @@ func (d *Dialect) WriteSplitWithLimit(_ *strings.Builder, _, _ func() error, _ i
 	return fmt.Errorf("%w: string split with limit", dialect.ErrUnsupportedFeature)
 }
 
-// WriteJoin writes MySQL array join using JSON_UNQUOTE/GROUP_CONCAT pattern.
-func (d *Dialect) WriteJoin(w *strings.Builder, writeArray, writeDelim func() error) error {
-	// MySQL doesn't have ARRAY_TO_STRING; simplified approach
-	w.WriteString("JSON_UNQUOTE(")
-	if err := writeArray(); err != nil {
-		return err
-	}
-	w.WriteString(")")
-	_ = writeDelim
-	return nil
+// WriteJoin reports an unsupported-dialect-feature error: MySQL has no
+// function that joins the elements of a JSON array. JSON_UNQUOTE(list) is the
+// JSON text of the list whatever the delimiter, and GROUP_CONCAT over
+// JSON_TABLE truncates its result at group_concat_max_len and is NULL for an
+// empty list, whose join is the empty string (conformance SPEC.md, "Joining a
+// list").
+func (d *Dialect) WriteJoin(_ *strings.Builder, _, _ func() error) error {
+	return fmt.Errorf("%w: array join", dialect.ErrUnsupportedFeature)
 }
 
 // --- Comprehensions ---
