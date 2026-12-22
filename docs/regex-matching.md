@@ -395,10 +395,20 @@ field.matches(r"(a*)*")
 field.matches(r"(a+)*b")
 // Error: nested quantifiers detected
 
+// ❌ Rejected: a ) inside a bracket expression does not close the group
+field.matches(r"([)*a]+)+b")
+// Error: nested quantifiers detected
+
 // ✅ Allowed: Non-nested quantifiers
 field.matches(r"(abc)+")
 field.matches(r"a+b+c+")
+field.matches(r"(?:ab)+")
+field.matches(r"([+])+")
 ```
+
+A bracket expression, an escape and quoted text `\Q...\E` are each one
+character to these checks: a `(`, `)`, `|` or quantifier inside one is not
+syntax.
 
 #### 3. Capture Group Limit (20 groups)
 

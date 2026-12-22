@@ -43,45 +43,52 @@ func Validate(pattern string) error {
 		return fmt.Errorf("pattern length %d exceeds limit of %d characters", len(pattern), MaxPatternLength)
 	}
 
+	// The structural checks below read the pattern with each bracket
+	// expression, escape and quoted text replaced by one ordinary character
+	// (see maskLiterals): a ( ) | or quantifier inside [...] is a member of
+	// the set, not syntax, and read as syntax it could close a group early
+	// and hide a nested quantifier: ([)*a]+)+b is ([...]+)+b.
+	masked := maskLiterals(pattern)
+
 	// 2. Reject features RE2 forbids or that cel2sql does not translate.
 	// This runs before the compile check below so these patterns get a
 	// descriptive message rather than Go's generic "invalid Perl syntax".
-	if strings.Contains(pattern, "(?=") || strings.Contains(pattern, "(?!") {
+	if strings.Contains(masked, "(?=") || strings.Contains(masked, "(?!") {
 		return errors.New("lookahead assertions (?=...), (?!...) are not supported")
 	}
-	if strings.Contains(pattern, "(?<=") || strings.Contains(pattern, "(?<!") {
+	if strings.Contains(masked, "(?<=") || strings.Contains(masked, "(?<!") {
 		return errors.New("lookbehind assertions (?<=...), (?<!...) are not supported")
 	}
-	if strings.Contains(pattern, "(?P<") {
+	if strings.Contains(masked, "(?P<") {
 		return errors.New("named capture groups (?P<name>...) are not supported")
 	}
-	if strings.Contains(pattern, "(?m") || strings.Contains(pattern, "(?s") || strings.Contains(pattern, "(?-") {
+	if strings.Contains(masked, "(?m") || strings.Contains(masked, "(?s") || strings.Contains(masked, "(?-") {
 		return errors.New("inline flags other than (?i) are not supported")
 	}
 
 	// 3. Catastrophic adjacent quantifiers, e.g. a++ / a*+.
-	if matched, _ := regexp.MatchString(`[*+][*+]`, pattern); matched {
+	if matched, _ := regexp.MatchString(`[*+][*+]`, masked); matched {
 		return errors.New("regex contains catastrophic nested quantifiers that could cause ReDoS")
 	}
 
 	// 4. A quantified group whose body is itself quantified, e.g. (a+)+.
-	if err := checkNestedQuantifiers(pattern); err != nil {
+	if err := checkNestedQuantifiers(masked); err != nil {
 		return err
 	}
 
 	// 5. Capture-group count.
-	groupCount := strings.Count(pattern, "(") - strings.Count(pattern, `\(`)
+	groupCount := strings.Count(masked, "(")
 	if groupCount > MaxGroups {
 		return fmt.Errorf("regex contains %d capture groups, exceeds limit of %d", groupCount, MaxGroups)
 	}
 
 	// 6. Quantified alternation, e.g. (a|a)*b.
-	if quantifiedAlternation.MatchString(pattern) {
+	if quantifiedAlternation.MatchString(masked) {
 		return errors.New("regex contains quantified alternation that could cause ReDoS")
 	}
 
 	// 7. Group nesting depth.
-	if depth := maxGroupDepth(pattern); depth > MaxNestingDepth {
+	if depth := maxGroupDepth(masked); depth > MaxNestingDepth {
 		return fmt.Errorf("nesting depth %d exceeds limit of %d", depth, MaxNestingDepth)
 	}
 
@@ -93,6 +100,89 @@ func Validate(pattern string) error {
 	}
 
 	return nil
+}
+
+// maskLiterals returns pattern with each piece that matches a character, and
+// holds no group, alternation or quantifier, replaced by the single character
+// x: a bracket expression from [ to the ] that closes it, an escape such as \(
+// or \d (with its braces, for \p{Greek} and \x{41}), and quoted text from \Q
+// to \E or the end. In a bracket expression a ] right after the [ or after
+// [^ is a member, and so are a class such as [:alpha:] and an escaped
+// character. The result has the groups, alternations and quantifiers of the
+// pattern and nothing else that the structural checks read as syntax. An
+// unterminated bracket expression is left as it stands: the pattern does not
+// compile, and Validate rejects it.
+func maskLiterals(pattern string) string {
+	var b strings.Builder
+	b.Grow(len(pattern))
+	for i := 0; i < len(pattern); {
+		switch pattern[i] {
+		case '\\':
+			if i+1 < len(pattern) && pattern[i+1] == 'Q' {
+				end := strings.Index(pattern[i+2:], `\E`)
+				if end < 0 {
+					i = len(pattern)
+				} else {
+					i += 2 + end + 2
+				}
+			} else {
+				i = skipEscape(pattern, i)
+			}
+			b.WriteByte('x')
+		case '[':
+			end := bracketEnd(pattern, i)
+			if end < 0 {
+				b.WriteString(pattern[i:])
+				return b.String()
+			}
+			b.WriteByte('x')
+			i = end + 1
+		default:
+			b.WriteByte(pattern[i])
+			i++
+		}
+	}
+	return b.String()
+}
+
+// skipEscape returns the offset just past the escape that begins with the
+// backslash at pattern[i], including a braced argument: \p{Greek}, \x{41}.
+func skipEscape(pattern string, i int) int {
+	if i+2 < len(pattern) && pattern[i+2] == '{' && strings.ContainsRune("pPx", rune(pattern[i+1])) {
+		if end := strings.IndexByte(pattern[i+2:], '}'); end >= 0 {
+			return i + 2 + end + 1
+		}
+	}
+	return min(i+2, len(pattern))
+}
+
+// bracketEnd returns the offset of the ] that closes the bracket expression
+// opening at pattern[start], or -1 if none does.
+func bracketEnd(pattern string, start int) int {
+	i := start + 1
+	if i < len(pattern) && pattern[i] == '^' {
+		i++
+	}
+	if i < len(pattern) && pattern[i] == ']' {
+		i++ // a ] first in the set is a member
+	}
+	for i < len(pattern) {
+		switch {
+		case pattern[i] == '\\':
+			i = skipEscape(pattern, i)
+		case pattern[i] == ']':
+			return i
+		case strings.HasPrefix(pattern[i:], "[:"):
+			if end := strings.Index(pattern[i+2:], ":]"); end >= 0 {
+				i += 2 + end + 2
+			} else {
+				i++
+			}
+		default:
+			i++
+		}
+	}
+	return -1
 }
 
 // checkNestedQuantifiers rejects a quantified group that itself contains a

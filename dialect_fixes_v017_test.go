@@ -9,7 +9,9 @@ import (
 	"github.com/spandigital/cel2sql/v4"
 	"github.com/spandigital/cel2sql/v4/dialect"
 	"github.com/spandigital/cel2sql/v4/dialect/bigquery"
+	"github.com/spandigital/cel2sql/v4/dialect/duckdb"
 	"github.com/spandigital/cel2sql/v4/dialect/mysql"
+	"github.com/spandigital/cel2sql/v4/dialect/opensearch"
 	"github.com/spandigital/cel2sql/v4/dialect/postgres"
 	"github.com/spandigital/cel2sql/v4/dialect/spark"
 	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
@@ -104,4 +106,15 @@ func TestJSONHasOnBigQueryAndSpark(t *testing.T) {
 func TestMySQLJoinIsUnsupported(t *testing.T) {
 	requireConvertError(t, `tags.join(",") == "a,b"`, mysql.New(), cel2sql.ErrUnsupportedDialectFeature)
 	requireConvertError(t, `tags.join() == "ab"`, mysql.New(), cel2sql.ErrUnsupportedDialectFeature)
+}
+
+// A ) inside a bracket expression does not close a group: ([)*a]+)+b is
+// ([...]+)+b, a quantified group holding a quantifier, and is refused on
+// every dialect with regular expressions, with (?: too.
+func TestRegexNestedQuantifierBehindBracketExpression(t *testing.T) {
+	for _, d := range []dialect.Dialect{postgres.New(), mysql.New(), duckdb.New(), bigquery.New(), spark.New(), opensearch.New()} {
+		requireConvertError(t, `name.matches("([)*a]+)+b")`, d, cel2sql.ErrInvalidRegexPattern)
+		requireConvertError(t, `name.matches("(?:[)*a]+)+b")`, d, cel2sql.ErrInvalidRegexPattern)
+		requireConvertError(t, `name.matches("(a|[)a])*b")`, d, cel2sql.ErrInvalidRegexPattern)
+	}
 }

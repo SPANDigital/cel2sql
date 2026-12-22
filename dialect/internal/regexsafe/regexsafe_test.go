@@ -17,6 +17,11 @@ func TestValidate_SafePatterns(t *testing.T) {
 		"(?:ab)+",                             // the ? of (?: is no quantifier
 		`\(?:ab`,                              // an escaped ( opens no group
 		`(\+a)+`,                              // an escaped + is no quantifier
+		`([+])+`,                              // a + in a bracket expression is a member
+		`(\p{L})+`,                            // the braces of \p{L} are no quantifier
+		`\++`,                                 // one or more literal +
+		`[(?=]x`,                              // a set of (, ? and =, not a lookahead
+		`[(?:]`,                               // a set of (, ? and :, not a group
 		strings.Repeat("a", MaxPatternLength), // exactly at the length limit
 	}
 	for _, p := range safe {
@@ -44,6 +49,17 @@ func TestValidate_RejectsWithDescriptiveMessage(t *testing.T) {
 		{"nested_quantified_group", "(a+)+", "nested quantifiers"},
 		{"nested_quantified_non_capturing_group", "(?:a+)+", "nested quantifiers"},
 		{"quantified_escaped_paren_in_group", `(\(?)+`, "nested quantifiers"},
+		// A ) or quantifier inside a bracket expression is a member of the
+		// set, and does not close the group: each of these is ([...]+)+b.
+		{"nested_quantifier_class_closing_paren", "([)*a]+)+b", "nested quantifiers"},
+		{"nested_quantifier_non_capturing_class_closing_paren", "(?:[)*a]+)+b", "nested quantifiers"},
+		{"nested_quantifier_negated_class", "([^)]+)+b", "nested quantifiers"},
+		{"nested_quantifier_class_leading_bracket", "([]a)]+)+b", "nested quantifiers"},
+		{"nested_quantifier_negated_class_leading_bracket", "([^])a]+)+b", "nested quantifiers"},
+		{"nested_quantifier_class_with_posix_class", "([[:alpha:])]+)+b", "nested quantifiers"},
+		{"nested_quantifier_class_escaped_bracket", `([\])a]+)+b`, "nested quantifiers"},
+		{"nested_quantifier_after_quoted_bracket", `\Q[\E(a+)+]`, "nested quantifiers"},
+		{"quantified_alternation_class_closing_paren", "(a|[)a])*b", "quantified alternation"},
 		{"too_long", strings.Repeat("a", MaxPatternLength+1), "pattern length"},
 		{"too_many_groups", strings.Repeat("()", MaxGroups+1), "capture groups"},
 		{"quantified_alternation", "(a|a)*b", "quantified alternation"},
