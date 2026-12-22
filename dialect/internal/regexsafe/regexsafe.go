@@ -27,10 +27,6 @@ const (
 	MaxNestingDepth = 10
 )
 
-// quantifiedAlternation matches an alternation group immediately followed by a
-// quantifier, e.g. (a|a)*, a classic exponential-backtracking shape.
-var quantifiedAlternation = regexp.MustCompile(`\([^)]*\|[^)]*\)[*+]`)
-
 // Validate runs the dialect-agnostic security checks on an RE2 pattern.
 //
 // Callers should strip any leading (?i) case-insensitivity flag before calling
@@ -82,8 +78,9 @@ func Validate(pattern string) error {
 		return fmt.Errorf("regex contains %d capture groups, exceeds limit of %d", groupCount, MaxGroups)
 	}
 
-	// 6. Quantified alternation, e.g. (a|a)*b.
-	if quantifiedAlternation.MatchString(masked) {
+	// 6. Quantified alternation, e.g. (a|a)*b, also where the alternation is
+	// in a nested group: (a|(?:aa))+b, (x(a|aa))+b.
+	if hasQuantifiedAlternation(masked) {
 		return errors.New("regex contains quantified alternation that could cause ReDoS")
 	}
 
@@ -237,6 +234,62 @@ func checkNestedQuantifiers(pattern string) error {
 	}
 
 	return nil
+}
+
+// hasQuantifiedAlternation reports whether a group that holds an alternation,
+// at its own level or in a group nested in it, repeats without bound: it is
+// followed by *, + or a {n,} or {n,m} repetition. (a|aa)+b, (a|(?:aa))+b and
+// (x(a|aa))+b each try every way of splitting a run of a among the
+// alternatives. A | outside every group, as in a|b+, and an alternation in a
+// group that is not repeated, (?:a|b)c+, are not refused. The pattern is the
+// one maskLiterals returns, so a | in a bracket expression or after a
+// backslash is no alternation.
+func hasQuantifiedAlternation(pattern string) bool {
+	var hasAlt []bool // per open group: holds an alternation
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case '\\':
+			i++
+		case '(':
+			hasAlt = append(hasAlt, false)
+		case '|':
+			if len(hasAlt) > 0 {
+				hasAlt[len(hasAlt)-1] = true
+			}
+		case ')':
+			if len(hasAlt) == 0 {
+				continue
+			}
+			alt := hasAlt[len(hasAlt)-1]
+			hasAlt = hasAlt[:len(hasAlt)-1]
+			if !alt {
+				continue
+			}
+			if unboundedRepeatAt(pattern, i+1) {
+				return true
+			}
+			if len(hasAlt) > 0 {
+				hasAlt[len(hasAlt)-1] = true
+			}
+		}
+	}
+	return false
+}
+
+// unboundedRepeatAt reports whether pattern[i:] opens with *, + or a counted
+// repetition with a comma, {n,} or {n,m}.
+func unboundedRepeatAt(pattern string, i int) bool {
+	if i >= len(pattern) {
+		return false
+	}
+	switch pattern[i] {
+	case '*', '+':
+		return true
+	case '{':
+		end := strings.IndexByte(pattern[i:], '}')
+		return end > 0 && strings.Contains(pattern[i:i+end], ",")
+	}
+	return false
 }
 
 // maxGroupDepth returns the deepest level of nested (unescaped) groups.

@@ -434,6 +434,10 @@ field.matches(r"(a|a)+b")
 field.matches(r"(x|xy)+y")
 // Error: quantified alternation detected
 
+// ❌ Rejected: the alternation is in a nested group
+field.matches(r"(a|(?:aa))+b")
+// Error: quantified alternation detected
+
 // ✅ Allowed: Safe alternation
 field.matches(r"(cat|dog|bird)")
 field.matches(r"^(Mr|Ms|Dr)")

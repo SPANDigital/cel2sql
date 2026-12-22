@@ -131,11 +131,14 @@ func TestMySQLJoinIsUnsupported(t *testing.T) {
 
 // A ) inside a bracket expression does not close a group: ([)*a]+)+b is
 // ([...]+)+b, a quantified group holding a quantifier, and is refused on
-// every dialect with regular expressions, with (?: too.
+// every dialect with regular expressions, with (?: too. So is a repeated
+// group whose alternation is in a nested group, (a|(?:aa))+b.
 func TestRegexNestedQuantifierBehindBracketExpression(t *testing.T) {
 	for _, d := range []dialect.Dialect{postgres.New(), mysql.New(), duckdb.New(), bigquery.New(), spark.New(), opensearch.New()} {
 		requireConvertError(t, `name.matches("([)*a]+)+b")`, d, cel2sql.ErrInvalidRegexPattern)
 		requireConvertError(t, `name.matches("(?:[)*a]+)+b")`, d, cel2sql.ErrInvalidRegexPattern)
 		requireConvertError(t, `name.matches("(a|[)a])*b")`, d, cel2sql.ErrInvalidRegexPattern)
+		requireConvertError(t, `name.matches("(a|(?:aa))+b")`, d, cel2sql.ErrInvalidRegexPattern)
+		requireConvertError(t, `name.matches("(?:a|(?:aa))*b")`, d, cel2sql.ErrInvalidRegexPattern)
 	}
 }
