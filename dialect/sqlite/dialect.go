@@ -204,12 +204,80 @@ func (d *Dialect) WriteTimestampLiteral(w *strings.Builder, literal string, writ
 	case digits > 3:
 		return fmt.Errorf("%w: a timestamp literal finer than a millisecond", dialect.ErrUnsupportedFeature)
 	}
-	w.WriteString("strftime('%Y-%m-%d %H:%M:%f', ")
+	w.WriteString(fractionalTimestampOpen)
 	if err := writeLiteral(); err != nil {
 		return err
 	}
 	w.WriteString(")")
 	return nil
+}
+
+// fractionalTimestampOpen opens the form of a timestamp with a fraction of a
+// second: a timestamp literal with one (WriteTimestampLiteral), and arithmetic
+// on such a value (writeDateTimeArithmetic).
+const fractionalTimestampOpen = "strftime('%Y-%m-%d %H:%M:%f', "
+
+// writeDateTimeArithmetic writes datetime(x, m), the timestamp x moved by the
+// modifier m, which writeModifier writes. datetime() drops a fraction of a
+// second, so where x is itself written in fractionalTimestampOpen form, a
+// timestamp literal with a fraction or arithmetic on one, the result keeps
+// that form: strftime('%Y-%m-%d %H:%M:%f', x, m). A duration or interval that
+// SQLite takes is a whole number of seconds or more (a millisecond duration is
+// '+500 milliseconds', which is no modifier, and gives NULL), so the result
+// has the literal's fraction, and its text compares as a literal with that
+// fraction does
+// (conformance SPEC.md, "Timestamp literals"). Any other x keeps datetime(),
+// as the suite asserts (SPEC.md, "Intervals").
+func writeDateTimeArithmetic(w *strings.Builder, op string, writeValue, writeModifier func() error) error {
+	open := w.Len()
+	w.WriteString("datetime(")
+	valueStart := w.Len()
+	if err := writeValue(); err != nil {
+		return err
+	}
+	if isFractionalTimestamp(w.String()[valueStart:]) {
+		all := w.String()
+		w.Reset()
+		w.WriteString(all[:open])
+		w.WriteString(fractionalTimestampOpen)
+		w.WriteString(all[valueStart:])
+	}
+	w.WriteString(", ")
+	start := w.Len()
+	if err := writeModifier(); err != nil {
+		return err
+	}
+	if op == "-" {
+		negateModifier(w, start)
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// isFractionalTimestamp reports whether sql is one call in
+// fractionalTimestampOpen form: it opens with it, and the parenthesis that
+// opens closes at the end of sql. Parentheses in quoted text do not count.
+func isFractionalTimestamp(sql string) bool {
+	if !strings.HasPrefix(sql, fractionalTimestampOpen) {
+		return false
+	}
+	depth := 0
+	inQuote := false
+	for i := 0; i < len(sql); i++ {
+		switch c := sql[i]; {
+		case c == '\'':
+			inQuote = !inQuote // '' inside quoted text toggles twice
+		case inQuote:
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+			if depth == 0 {
+				return i == len(sql)-1
+			}
+		}
+	}
+	return false
 }
 
 // --- Arrays ---
@@ -426,7 +494,7 @@ func (d *Dialect) WriteIntervalArithmetic(w *strings.Builder, op, valueType stri
 	case "TIME":
 		w.WriteString("time(")
 	default:
-		w.WriteString("datetime(")
+		return writeDateTimeArithmetic(w, op, writeValue, writeInterval)
 	}
 	if err := writeValue(); err != nil {
 		return err
@@ -472,27 +540,16 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	return nil
 }
 
-// WriteTimestampArithmetic writes SQLite timestamp arithmetic using datetime().
+// WriteTimestampArithmetic writes SQLite timestamp arithmetic using datetime(),
+// or strftime() for a timestamp with a fraction of a second (see
+// writeDateTimeArithmetic).
 //
 // SQLite has no interval type: a duration is a datetime() modifier such as
 // '+1 hours', and subtracting one means writing the modifier with the opposite
 // sign. Prefixing the modifier with another sign does not work, because
 // '-+1 hours' is not a valid modifier and makes datetime() return NULL.
 func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeTS, writeDur func() error) error {
-	w.WriteString("datetime(")
-	if err := writeTS(); err != nil {
-		return err
-	}
-	w.WriteString(", ")
-	start := w.Len()
-	if err := writeDur(); err != nil {
-		return err
-	}
-	if op == "-" {
-		negateModifier(w, start)
-	}
-	w.WriteString(")")
-	return nil
+	return writeDateTimeArithmetic(w, op, writeTS, writeDur)
 }
 
 // negateModifier negates the datetime() modifier that begins at offset start

@@ -212,6 +212,13 @@ var fixesChecks = []struct {
 	// row 1 too.
 	{cel: `created_at <= timestamp("2024-01-01T00:19:59.600Z")`, ids: []int64{3}},
 	{cel: `created_at < timestamp("2024-01-01T00:20:00.600Z")`, ids: []int64{1, 3}},
+	// SQLite: arithmetic on a literal with a fraction was datetime(), which
+	// dropped it: 00:19:59.600 plus a second was 00:20:00, and row 1 was not
+	// selected; and the sum below equalled no literal.
+	{cel: `created_at < timestamp("2024-01-01T00:19:59.600Z") + duration("1s")`, ids: []int64{1, 3}},
+	{cel: `created_at < timestamp("2023-12-31T00:20:00.600Z") + interval(1, DAY)`, ids: []int64{1, 3}},
+	{cel: `timestamp("2024-03-08T15:25:07.500Z") + duration("1s") == timestamp("2024-03-08T15:25:08.500Z")`, ids: []int64{1, 2, 3, 4}},
+	{cel: `timestamp("2024-03-08T15:25:09.500Z") - duration("1s") == timestamp("2024-03-08T15:25:08.500Z")`, ids: []int64{1, 2, 3, 4}},
 }
 
 // noRegex skips a check of matches() on SQLite, which has no regex.
