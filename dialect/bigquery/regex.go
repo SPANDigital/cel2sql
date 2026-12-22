@@ -25,8 +25,11 @@ func convertRE2ToBigQuery(re2Pattern string) (string, bool, error) {
 		return "", false, err
 	}
 
-	// Convert non-capturing groups (?:...) to regular groups (...).
-	pattern := strings.ReplaceAll(re2Pattern, "(?:", "(")
+	// The pattern reaches the engine as written: (?:...) is read natively,
+	// and rewriting the text "(?:" would also change a bracket expression
+	// such as [(?:] or an escape such as \(?: (conformance SPEC.md,
+	// "Rewriting regular expressions").
+	pattern := re2Pattern
 
 	return flag + pattern, false, nil
 }

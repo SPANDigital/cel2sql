@@ -155,6 +155,13 @@ CEL uses RE2 character classes, which are automatically converted:
 | `\D` | `[^[:digit:]]` | Non-digits |
 | `\W` | `[^[:alnum:]_]` | Non-word characters |
 | `\S` | `[^[:space:]]` | Non-whitespace |
+| `\b` | `\y` | Word boundary (zero-width) |
+| `\B` | `\Y` | Not a word boundary (zero-width) |
+
+The rewrite is for PostgreSQL only, and only where the text is a class escape:
+an escape such as `\\d`, a bracket expression such as `[\d-]` (whose class
+escape PostgreSQL reads itself) and quoted text `\Q...\E` are passed as
+written. A non-capturing group `(?:...)` is passed unchanged on every dialect.
 
 ### Examples
 

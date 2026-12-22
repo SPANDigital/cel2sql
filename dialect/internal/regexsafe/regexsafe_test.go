@@ -14,6 +14,9 @@ func TestValidate_SafePatterns(t *testing.T) {
 		`[a-z]+@[a-z]+\.[a-z]+`,
 		"(abc)+",
 		"(?:abc)",
+		"(?:ab)+",                             // the ? of (?: is no quantifier
+		`\(?:ab`,                              // an escaped ( opens no group
+		`(\+a)+`,                              // an escaped + is no quantifier
 		strings.Repeat("a", MaxPatternLength), // exactly at the length limit
 	}
 	for _, p := range safe {
@@ -39,6 +42,8 @@ func TestValidate_RejectsWithDescriptiveMessage(t *testing.T) {
 		{"double_star", "a**", "nested quantifiers"},
 		{"double_plus", "a++", "nested quantifiers"},
 		{"nested_quantified_group", "(a+)+", "nested quantifiers"},
+		{"nested_quantified_non_capturing_group", "(?:a+)+", "nested quantifiers"},
+		{"quantified_escaped_paren_in_group", `(\(?)+`, "nested quantifiers"},
 		{"too_long", strings.Repeat("a", MaxPatternLength+1), "pattern length"},
 		{"too_many_groups", strings.Repeat("()", MaxGroups+1), "capture groups"},
 		{"quantified_alternation", "(a|a)*b", "quantified alternation"},

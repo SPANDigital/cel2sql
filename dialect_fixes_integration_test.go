@@ -195,7 +195,27 @@ var fixesChecks = []struct {
 	{cel: `pattern.split(" ", 2).size() < 1`, ids: []int64{}, skip: splitUnsupported},
 	{cel: `name.split(" ", 2).size() == 2`, ids: []int64{3}, skip: splitUnsupported},
 	{cel: `name.split(" ").size() == 1`, ids: []int64{1, 2, 4}, skip: splitUnsupported},
+	// Conformance suite v0.17.0 (SPEC.md, "Rewriting regular expressions"),
+	// in forms the suite does not cover. PostgreSQL wrote \B as
+	// [^[:alnum:]_], which consumes a character and fails where the
+	// position is inside a word; it is ARE's zero-width \Y.
+	{cel: `name.matches("\\Bli")`, ids: []int64{1}, skip: noRegex},
+	{cel: `name.matches("o\\B")`, ids: []int64{2}, skip: noRegex},
+	{cel: `name.matches("\\bext")`, ids: []int64{3}, skip: noRegex},
+	// A class escape inside a bracket expression, a ] first in one, and
+	// quoted text are passed as written.
+	{cel: `name.matches("^[\\d-]+ ")`, ids: []int64{3}, skip: noRegex},
+	{cel: `name.matches("^[]\\d]{3}-")`, ids: []int64{3}, skip: noRegex},
+	{cel: `name.matches("^(?:al)+i")`, ids: []int64{1}, skip: noRegex},
+	// Conformance suite v0.17.0 (SPEC.md, "Timestamp literals"). MySQL's
+	// CAST(s AS DATETIME) rounded 00:19:59.600 to 00:20:00 and selected
+	// row 1 too.
+	{cel: `created_at <= timestamp("2024-01-01T00:19:59.600Z")`, ids: []int64{3}},
+	{cel: `created_at < timestamp("2024-01-01T00:20:00.600Z")`, ids: []int64{1, 3}},
 }
+
+// noRegex skips a check of matches() on SQLite, which has no regex.
+var noRegex = map[string]string{"sqlite": "no regex on SQLite"}
 
 // splitUnsupported skips a check of split() on the engines without it.
 var splitUnsupported = map[string]string{

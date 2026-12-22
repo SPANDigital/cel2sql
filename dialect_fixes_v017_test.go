@@ -1,0 +1,107 @@
+package cel2sql_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect"
+	"github.com/spandigital/cel2sql/v4/dialect/bigquery"
+	"github.com/spandigital/cel2sql/v4/dialect/mysql"
+	"github.com/spandigital/cel2sql/v4/dialect/postgres"
+	"github.com/spandigital/cel2sql/v4/dialect/spark"
+	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
+)
+
+// The rules of conformance SPEC.md v0.17.0 ("Splitting a string", "Timestamp
+// literals", "has() on BigQuery and Spark", "Joining a list"), in the forms
+// that the suite's cases do not reach.
+
+// requireConvertError checks that both conversions of expr fail with want.
+func requireConvertError(t *testing.T, expr string, d dialect.Dialect, want error) {
+	t.Helper()
+	ast, issues := fixesEnv(t).Compile(expr)
+	require.NoError(t, issues.Err(), expr)
+	opts := append([]cel2sql.ConvertOption{cel2sql.WithDialect(d)}, fixesOpts...)
+	_, err := cel2sql.Convert(ast, opts...)
+	require.ErrorIs(t, err, want, "Convert(%s) on %s", expr, d.Name())
+	_, err = cel2sql.ConvertParameterized(ast, opts...)
+	require.ErrorIs(t, err, want, "ConvertParameterized(%s) on %s", expr, d.Name())
+}
+
+// Spark quotes every metacharacter of a literal delimiter, with a limit too;
+// a limit of 0 or 1 writes no delimiter and takes one that is not a literal.
+func TestSparkSplitDelimiterIsQuoted(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`name.split("a\\^$.|?*+()[]{}b").size() == 2`: {
+			spark.New(): {sql: `size(split(name, 'a\\\\\\^\\$\\.\\|\\?\\*\\+\\(\\)\\[\\]\\{\\}b')) = 2`},
+		},
+		`name.split(".", 2).size() == 2`: {
+			spark.New():    {sql: `size(split(name, '\\.', 2)) = 2`, params: `size(split(name, ?, 2)) = ?`},
+			postgres.New(): {sql: `CARDINALITY(CASE WHEN CARDINALITY(regexp_split_to_array(name, '***=' || '.')) > 2 THEN (regexp_split_to_array(name, '***=' || '.'))[1:1] || ARRAY_TO_STRING((regexp_split_to_array(name, '***=' || '.'))[2:], '.') ELSE regexp_split_to_array(name, '***=' || '.') END) = 2`},
+		},
+		`name.split(" ").size() == 2`: {spark.New(): {sql: `size(split(name, ' ')) = 2`}},
+		`name.split(pattern, 1).size() == 1`: {
+			spark.New(): {sql: `size(CASE WHEN name IS NOT NULL THEN array(name) END) = 1`},
+		},
+	})
+	// The bound value is the quoted pattern.
+	ast, issues := fixesEnv(t).Compile(`name.split(".", 2).size() == 2`)
+	require.NoError(t, issues.Err())
+	res, err := cel2sql.ConvertParameterized(ast, cel2sql.WithDialect(spark.New()))
+	require.NoError(t, err)
+	assert.Equal(t, []any{`\.`, int64(2)}, res.Parameters)
+
+	requireConvertError(t, `name.split(pattern, 2).size() == 2`, spark.New(), cel2sql.ErrUnsupportedDialectFeature)
+	requireConvertError(t, `name.split(pattern + ".").size() == 2`, spark.New(), cel2sql.ErrUnsupportedDialectFeature)
+}
+
+// The form of a timestamp literal follows its fraction on MySQL and SQLite,
+// whatever the time zone; one that is not a literal keeps the old form.
+func TestTimestampLiteralFraction(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`created_at == timestamp("2024-03-08T15:25:07.123456+02:00")`: {
+			mysql.New(): {
+				sql:    `created_at = CAST('2024-03-08T15:25:07.123456+02:00' AS DATETIME(6))`,
+				params: `created_at = CAST(? AS DATETIME(6))`,
+			},
+		},
+		`created_at == timestamp("2024-03-08T15:25:07.10Z")`: {
+			sqlite.New(): {
+				sql:    `created_at = strftime('%Y-%m-%d %H:%M:%f', '2024-03-08T15:25:07.10Z')`,
+				params: `created_at = strftime('%Y-%m-%d %H:%M:%f', ?)`,
+			},
+			mysql.New(): {sql: `created_at = CAST('2024-03-08T15:25:07.10Z' AS DATETIME(6))`},
+		},
+		`created_at == timestamp("2024-03-08T15:25:07.000000Z")`: {
+			sqlite.New(): {sql: `created_at = datetime('2024-03-08T15:25:07.000000Z')`},
+			mysql.New():  {sql: `created_at = CAST('2024-03-08T15:25:07.000000Z' AS DATETIME)`},
+		},
+		`created_at == timestamp(pattern)`: {
+			sqlite.New(): {sql: `created_at = datetime(pattern)`},
+			mysql.New():  {sql: `created_at = CAST(pattern AS DATETIME)`},
+		},
+	})
+	requireConvertError(t, `created_at == timestamp("2024-03-08T15:25:07.123456Z")`, sqlite.New(), cel2sql.ErrUnsupportedDialectFeature)
+}
+
+// has() on a path of three keys, and on a key that needs quoting.
+func TestJSONHasOnBigQueryAndSpark(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`has(doc.a.b.c)`: {
+			bigquery.New(): {sql: `JSON_QUERY(doc, '$.a.b.c') IS NOT NULL`},
+			spark.New():    {sql: `array_contains(json_object_keys(get_json_object(doc, '$.a.b')), 'c')`},
+		},
+		`!has(doc.a.b)`: {
+			spark.New(): {sql: `NOT array_contains(json_object_keys(get_json_object(doc, '$.a')), 'b')`},
+		},
+	})
+}
+
+// join() fails on MySQL with or without a delimiter.
+func TestMySQLJoinIsUnsupported(t *testing.T) {
+	requireConvertError(t, `tags.join(",") == "a,b"`, mysql.New(), cel2sql.ErrUnsupportedDialectFeature)
+	requireConvertError(t, `tags.join() == "ab"`, mysql.New(), cel2sql.ErrUnsupportedDialectFeature)
+}

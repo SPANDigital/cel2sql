@@ -106,15 +106,20 @@ func checkNestedQuantifiers(pattern string) error {
 	for i := 0; i < len(pattern); i++ {
 		char := pattern[i]
 
-		// Skip escaped characters.
-		if i > 0 && pattern[i-1] == '\\' {
-			continue
-		}
-
 		switch char {
+		case '\\':
+			// Skip the escaped character: \( opens no group, and \+ is
+			// no quantifier.
+			i++
 		case '(':
 			depth++
 			groupHasQuantifier = append(groupHasQuantifier, false)
+			// The ? of (?: and of (?i) opens a group and quantifies
+			// nothing: (?:ab)+ holds no quantifier (conformance SPEC.md,
+			// "Rewriting regular expressions").
+			if i+1 < len(pattern) && pattern[i+1] == '?' {
+				i++
+			}
 		case ')':
 			if depth > 0 {
 				depth--

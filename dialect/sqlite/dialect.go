@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/spandigital/cel2sql/v4/dialect"
+	"github.com/spandigital/cel2sql/v4/dialect/internal/tsfrac"
 )
 
 // Dialect implements dialect.Dialect for SQLite.
@@ -22,6 +23,9 @@ func init() {
 
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
+
+// A timestamp literal with a fraction of a second is written with strftime.
+var _ dialect.TimestampLiteralWriter = (*Dialect)(nil)
 
 // Optional interfaces the converter checks for.
 var (
@@ -186,6 +190,28 @@ func (d *Dialect) WriteTimestampCast(w *strings.Builder, writeExpr func() error)
 	return nil
 }
 
+// WriteTimestampLiteral writes timestamp(s) of a string literal: datetime(s)
+// for a whole second, or a fraction of zeros only, whose text then equals a
+// whole second stored without a fraction; strftime('%Y-%m-%d %H:%M:%f', s)
+// for a fraction of one to three digits, as datetime() drops the fraction;
+// and an unsupported-dialect-feature error for four digits or more, which
+// %f, keeping milliseconds only, cannot hold (conformance SPEC.md, "Timestamp
+// literals"). It implements dialect.TimestampLiteralWriter.
+func (d *Dialect) WriteTimestampLiteral(w *strings.Builder, literal string, writeLiteral func() error) error {
+	switch digits := tsfrac.Digits(literal); {
+	case digits == 0:
+		return d.WriteTimestampCast(w, writeLiteral)
+	case digits > 3:
+		return fmt.Errorf("%w: a timestamp literal finer than a millisecond", dialect.ErrUnsupportedFeature)
+	}
+	w.WriteString("strftime('%Y-%m-%d %H:%M:%f', ")
+	if err := writeLiteral(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
 // --- Arrays ---
 
 // WriteArrayLiteralOpen writes the SQLite JSON array literal opening.
@@ -208,17 +234,21 @@ func (d *Dialect) WriteArrayLength(w *strings.Builder, _ int, writeExpr func() e
 	return nil
 }
 
-// WriteListIndex writes SQLite JSON array index access.
+// WriteListIndex writes SQLite JSON array index access:
+// json_extract(arr, '$[' || (i) || ']'). || binds more tightly than every other
+// binary operator on SQLite, so the index is always in parentheses: without
+// them '$[' || n + 1 || ']' is ('$[' || n) + (1 || ']'), a number (conformance
+// SPEC.md, "Computed list indexes").
 func (d *Dialect) WriteListIndex(w *strings.Builder, writeArray func() error, writeIndex func() error) error {
 	w.WriteString("json_extract(")
 	if err := writeArray(); err != nil {
 		return err
 	}
-	w.WriteString(", '$[' || ")
+	w.WriteString(", '$[' || (")
 	if err := writeIndex(); err != nil {
 		return err
 	}
-	w.WriteString(" || ']')")
+	w.WriteString(") || ']')")
 	return nil
 }
 
