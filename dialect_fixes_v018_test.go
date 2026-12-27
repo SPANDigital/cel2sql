@@ -114,3 +114,27 @@ func TestSQLiteTimestampNullSafeComparison(t *testing.T) {
 		},
 	})
 }
+
+// Outside a comparison, arithmetic by a duration with a fraction of a second
+// keeps the fraction: strftime('%Y-%m-%d %H:%M:%f', x, m), where datetime()
+// would add it and drop it. A whole duration keeps datetime() on a column, as
+// SPEC.md "Intervals" writes it.
+func TestSQLiteFractionalDurationOutsideComparison(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`(timestamp("2024-03-08T15:25:07Z") + duration("100ms")).getMilliseconds() == 100`: {
+			sqlite.New(): {
+				sql:    `CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', datetime('2024-03-08T15:25:07Z'), '+0.1 seconds')), 4) AS INTEGER) = 100`,
+				params: `CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', datetime(?), '+0.1 seconds')), 4) AS INTEGER) = ?`,
+			},
+		},
+		`(created_at - duration("1500ms")).getMilliseconds() == 500`: {
+			sqlite.New(): {sql: `CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', created_at, '-1.5 seconds')), 4) AS INTEGER) = 500`},
+		},
+		`(created_at - duration("-250ms") + duration("1h")).getHours() == 1`: {
+			sqlite.New(): {sql: `CAST(strftime('%H', strftime('%Y-%m-%d %H:%M:%f', strftime('%Y-%m-%d %H:%M:%f', created_at, '+0.25 seconds'), '+1 hours')) AS INTEGER) = 1`},
+		},
+		`(created_at + duration("1h")).getMilliseconds() == 0`: {
+			sqlite.New(): {sql: `CAST(substr(strftime('%f', datetime(created_at, '+1 hours')), 4) AS INTEGER) = 0`},
+		},
+	})
+}

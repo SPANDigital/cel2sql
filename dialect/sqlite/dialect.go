@@ -252,12 +252,15 @@ const fractionalTimestampOpen = "strftime('%Y-%m-%d %H:%M:%f', "
 
 // writeDateTimeArithmetic writes datetime(x, m), the timestamp x moved by the
 // modifier m, which writeModifier writes. datetime() drops a fraction of a
-// second, so where x is itself written in fractionalTimestampOpen form, a
-// timestamp literal with a fraction or arithmetic on one, the result keeps
-// that form: strftime('%Y-%m-%d %H:%M:%f', x, m). Any other x keeps
-// datetime(), as the suite asserts (SPEC.md, "Intervals"). This is the form
-// of arithmetic outside a comparison, such as the operand of an accessor; in a
-// comparison of two timestamps each side is julianday(x, m) instead
+// second, so where the result has one the form is
+// strftime('%Y-%m-%d %H:%M:%f', x, m) instead: where x is itself written in
+// fractionalTimestampOpen form, a timestamp literal with a fraction or
+// arithmetic on one, and where m is a duration with a fraction of a second,
+// such as '+0.1 seconds' (WriteDuration), which datetime() would add and then
+// drop (SPEC.md, "Durations"). Any other x and m keep datetime(), as the suite
+// asserts (SPEC.md, "Intervals"). This is the form of arithmetic outside a
+// comparison, such as the operand of an accessor; in a comparison of two
+// timestamps each side is julianday(x, m) instead
 // (WriteTimestampComparisonOperand; SPEC.md, "Timestamp comparisons on
 // SQLite").
 func writeDateTimeArithmetic(w *strings.Builder, op string, writeValue, writeModifier func() error) error {
@@ -267,13 +270,7 @@ func writeDateTimeArithmetic(w *strings.Builder, op string, writeValue, writeMod
 	if err := writeValue(); err != nil {
 		return err
 	}
-	if isFractionalTimestamp(w.String()[valueStart:]) {
-		all := w.String()
-		w.Reset()
-		w.WriteString(all[:open])
-		w.WriteString(fractionalTimestampOpen)
-		w.WriteString(all[valueStart:])
-	}
+	fractional := isFractionalTimestamp(w.String()[valueStart:])
 	w.WriteString(", ")
 	start := w.Len()
 	if err := writeModifier(); err != nil {
@@ -283,7 +280,29 @@ func writeDateTimeArithmetic(w *strings.Builder, op string, writeValue, writeMod
 		negateModifier(w, start)
 	}
 	w.WriteString(")")
+	if fractional || isFractionalSecondsModifier(w.String()[start:w.Len()-1]) {
+		all := w.String()
+		w.Reset()
+		w.WriteString(all[:open])
+		w.WriteString(fractionalTimestampOpen)
+		w.WriteString(all[valueStart:])
+	}
 	return nil
+}
+
+// isFractionalSecondsModifier reports whether modifier is one that
+// writeFractionalSeconds writes with a fraction, such as '+0.1 seconds'.
+func isFractionalSecondsModifier(modifier string) bool {
+	body, ok := strings.CutPrefix(modifier, "'")
+	if !ok || body == "" || (body[0] != '+' && body[0] != '-') {
+		return false
+	}
+	number, ok := strings.CutSuffix(body[1:], " seconds'")
+	if !ok {
+		return false
+	}
+	whole, frac, found := strings.Cut(number, ".")
+	return found && isUnsignedInteger(whole) && isUnsignedInteger(frac)
 }
 
 // isFractionalTimestamp reports whether sql is one call in
