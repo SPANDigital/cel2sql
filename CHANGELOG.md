@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.15.0] - 2026-12-27
 ### Fixed
 The real defects that conformance suite v0.17.0 found (its SPEC.md, "has() on BigQuery and Spark", "double()", "Joining a list", "Splitting a string", "Rewriting regular expressions", "Timestamp literals" and "Computed list indexes"), each confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6, 2.0.0 and 2.0.1, and OpenSearch 3.5.0 where the dialect is affected:
 - **A regular expression reaches the engine as written.** `(?:` was replaced with `(` everywhere in the text on PostgreSQL, MySQL, DuckDB and BigQuery, also where it is not a group: `[(?:]` (the set of `(`, `?` and `:`) became `[(]`, and `\(?:` (an optional `(` and then `:`) became `\(`, so `mark.matches("^(?:[(?:])")` selected one of three rows. `(?:` is now passed unchanged on every dialect, as PostgreSQL's ARE, MySQL's ICU, RE2 and Java all read it.
