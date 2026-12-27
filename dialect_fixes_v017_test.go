@@ -83,7 +83,7 @@ func TestTimestampLiteralFraction(t *testing.T) {
 			mysql.New():  {sql: `created_at = CAST('2024-03-08T15:25:07.000000Z' AS DATETIME)`},
 		},
 		`created_at == timestamp(pattern)`: {
-			sqlite.New(): {sql: `julianday(created_at) = julianday(datetime(pattern))`},
+			sqlite.New(): {sql: `julianday(created_at) = julianday(pattern)`},
 			mysql.New():  {sql: `created_at = CAST(pattern AS DATETIME)`},
 		},
 		// On SQLite each side of a comparison of two timestamps is

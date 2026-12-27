@@ -138,3 +138,23 @@ func TestSQLiteFractionalDurationOutsideComparison(t *testing.T) {
 		},
 	})
 }
+
+// In a comparison, timestamp(x) of a string that is not a literal is
+// julianday(x): datetime(x) would drop the fraction of x first. Outside a
+// comparison it keeps datetime(x) (SPEC.md, "Timestamp literals").
+func TestSQLiteNonLiteralTimestampComparison(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`timestamp(pattern) == timestamp("2024-05-01T08:00:07.100Z")`: {
+			sqlite.New(): {
+				sql:    `julianday(pattern) = julianday('2024-05-01T08:00:07.100Z')`,
+				params: `julianday(pattern) = julianday(?)`,
+			},
+		},
+		`timestamp(pattern) - duration("1h") < created_at`: {
+			sqlite.New(): {sql: `julianday(pattern, '-1 hours') < julianday(created_at)`},
+		},
+		`timestamp(pattern).getHours() == 8`: {
+			sqlite.New(): {sql: `CAST(strftime('%H', datetime(pattern)) AS INTEGER) = 8`},
+		},
+	})
+}

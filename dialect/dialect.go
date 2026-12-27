@@ -868,9 +868,10 @@ type SplitDelimiterQuoter interface {
 // TimestampOperand is one side of a comparison of two timestamps, as the
 // converter hands it to a TimestampComparisonWriter.
 type TimestampOperand struct {
-	// Write writes the timestamp. For a literal, timestamp(s) of a string
-	// literal s, it writes s alone, inline or as a bind placeholder; for any
-	// other timestamp, the expression as the dialect otherwise writes it.
+	// Write writes the timestamp. For timestamp(s) of a string s, a literal
+	// or not, it writes s alone (a literal inline or as a bind placeholder);
+	// for any other timestamp, the expression as the dialect otherwise
+	// writes it.
 	Write func() error
 	// Literal reports that the timestamp is timestamp(s) of a string
 	// literal, and Text is s.
