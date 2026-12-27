@@ -18,4 +18,87 @@
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
 
-[]
+- id: durations/timestamp_plus_milliseconds
+  dialects: [mysql]
+  reason: >-
+    Real defect: writes INTERVAL 100 MILLISECOND, a syntax error on MySQL 8.4 (Error 1064), which has no MILLISECOND unit; the suite expects INTERVAL 100000 MICROSECOND.
+- id: durations/timestamp_minus_milliseconds
+  dialects: [mysql]
+  reason: >-
+    Real defect: writes INTERVAL 1500 MILLISECOND, a syntax error on MySQL 8.4 (Error 1064), which has no MILLISECOND unit; the suite expects INTERVAL 1500000 MICROSECOND.
+- id: durations/timestamp_plus_milliseconds
+  dialects: [sqlite]
+  reason: >-
+    Real defect: writes datetime(updated_at, '+100 milliseconds'), which is no SQLite modifier and gives NULL, compared as text with strftime(); selects [] where [1] is expected (SQLite, modernc). The suite expects julianday(updated_at, '+0.1 seconds') = julianday('...').
+- id: durations/timestamp_minus_milliseconds
+  dialects: [sqlite]
+  reason: >-
+    Real defect: writes datetime(updated_at, '-1500 milliseconds'), which is no SQLite modifier and gives NULL; selects [] where [3] is expected (SQLite, modernc). The suite expects julianday(updated_at, '-1.5 seconds') < julianday('...').
+- id: durations/timestamp_minus_duration
+  dialects: [sqlite]
+  reason: >-
+    Text-only: writes datetime(created_at, m) < datetime('...'), where the suite expects julianday(created_at, m) < julianday('...'); the rows are the same (SQLite, modernc).
+- id: durations/timestamp_plus_duration
+  dialects: [sqlite]
+  reason: >-
+    Text-only: writes datetime(created_at, m) < datetime('...'), where the suite expects julianday(created_at, m) < julianday('...'); the rows are the same (SQLite, modernc).
+- id: durations/timestamp_minus_negative_duration
+  dialects: [sqlite]
+  reason: >-
+    Text-only: writes datetime(created_at, m) < datetime('...'), where the suite expects julianday(created_at, m) < julianday('...'); the rows are the same (SQLite, modernc).
+- id: regex/bracket_in_bracket_expression
+  dialects: [mysql, spark, opensearch]
+  reason: >-
+    Real defect: converts ^[[(], where the suite expects invalid-regex (rule 8 of "Regular expression safety"): ICU and Java read a [ in a bracket expression as a nested class and && as an intersection.
+- id: regex/posix_class_in_bracket_expression
+  dialects: [mysql, spark, opensearch]
+  reason: >-
+    Real defect: converts ^[[:alpha:]], where the suite expects invalid-regex (rule 8 of "Regular expression safety"): ICU and Java read a [ in a bracket expression as a nested class and && as an intersection.
+- id: regex/intersection_in_bracket_expression
+  dialects: [mysql, spark, opensearch]
+  reason: >-
+    Real defect: converts [a&&b], where the suite expects invalid-regex (rule 8 of "Regular expression safety"): ICU and Java read a [ in a bracket expression as a nested class and && as an intersection.
+- id: timestamps/timestamp_sub_duration
+  dialects: [sqlite]
+  reason: >-
+    Text-only: writes datetime(created_at, '-1 hours') <= datetime('...'), where the suite expects julianday() of each side; the rows are the same (SQLite, modernc).
+- id: timestamps/timestamp_compare_literal
+  dialects: [sqlite]
+  reason: >-
+    Text-only: compares the column with datetime('...') as text, where the suite expects julianday() of each side; the rows are the same (SQLite, modernc).
+- id: timestamps/timestamp_literal_zero_fraction
+  dialects: [sqlite]
+  reason: >-
+    Text-only: compares the column with datetime('...') as text, where the suite expects julianday() of each side; the rows are the same (SQLite, modernc).
+- id: timestamps/compare_whole_second_literal
+  dialects: [sqlite]
+  reason: >-
+    Text-only: compares the column with datetime('...') as text, where the suite expects julianday() of each side; the rows are the same (SQLite, modernc).
+- id: timestamps/timestamp_literal_milliseconds
+  dialects: [sqlite]
+  reason: >-
+    Text-only: compares the column with strftime('%Y-%m-%d %H:%M:%f', '...') as text, where the suite expects julianday() of each side; the rows are the same (SQLite, modernc).
+- id: timestamps/compare_columns
+  dialects: [sqlite]
+  reason: >-
+    Text-only: writes updated_at < created_at, a comparison of text, where the suite expects julianday(updated_at) < julianday(created_at); the rows are the same (SQLite, modernc).
+- id: timestamps/compare_finer_than_millisecond_stored
+  dialects: [sqlite]
+  reason: >-
+    Text-only: writes created_at = strftime('%Y-%m-%d %H:%M:%f', '...'), where the suite expects julianday() of each side; the case excepts SQLite from its rows.
+- id: timestamps/compare_fraction_one_digit
+  dialects: [sqlite]
+  reason: >-
+    Real defect: SQLite compares the text of the two timestamps, and the fixture holds a fraction with fewer digits than strftime('%f') writes; selects [] where [1] is expected (SQLite, modernc). The suite expects julianday() of each side.
+- id: timestamps/compare_fraction_two_digits
+  dialects: [sqlite]
+  reason: >-
+    Real defect: SQLite compares the text of the two timestamps, and the fixture holds a fraction with fewer digits than strftime('%f') writes; selects [] where [2] is expected (SQLite, modernc). The suite expects julianday() of each side.
+- id: timestamps/compare_fraction_at_least
+  dialects: [sqlite]
+  reason: >-
+    Real defect: SQLite compares the text of the two timestamps, and the fixture holds a fraction with fewer digits than strftime('%f') writes; selects [2 4] where [1 2 4] is expected (SQLite, modernc). The suite expects julianday() of each side.
+- id: timestamps/compare_fraction_less_than
+  dialects: [sqlite]
+  reason: >-
+    Real defect: SQLite compares the text of the two timestamps, and the fixture holds a fraction with fewer digits than strftime('%f') writes; selects [1 2 3] where [1 3] is expected (SQLite, modernc). The suite expects julianday() of each side.

@@ -677,6 +677,8 @@
     ids: [26]
 
 - id: timestamps/timestamp_sub_duration
+  note: |-
+    Before v0.18.0 the SQLite text was datetime(created_at, '-1 hours') <= datetime('2021-09-01T18:00:00Z'), which compares text and drops the fraction of created_at (SPEC.md, "Timestamp comparisons on SQLite").
   cel: |-
     created_at - duration("60m") <= timestamp("2021-09-01T18:00:00Z")
   env: default
@@ -686,7 +688,7 @@
     mysql: |-
       created_at - INTERVAL 1 HOUR <= CAST('2021-09-01T18:00:00Z' AS DATETIME)
     sqlite: |-
-      datetime(created_at, '-1 hours') <= datetime('2021-09-01T18:00:00Z')
+      julianday(created_at, '-1 hours') <= julianday('2021-09-01T18:00:00Z')
     duckdb: |-
       created_at - INTERVAL 1 HOUR <= CAST('2021-09-01T18:00:00Z' AS TIMESTAMPTZ)
     bigquery: |-
@@ -1004,7 +1006,8 @@
     ids: [1]
 
 - id: timestamps/timestamp_compare_literal
-  note: A timestamp column compared with a timestamp literal, with no accessor or duration. Rows 1, 2, 3, 14, 23 and 25 are before 1 June 2024.
+  note: |-
+    A timestamp column compared with a timestamp literal, with no accessor or duration. Rows 1, 2, 3, 14, 23 and 25 are before 1 June 2024. Before v0.18.0 the SQLite text was created_at > datetime('2024-06-01T00:00:00Z'), which compares text: right for this literal and these rows, and wrong for a value stored with trailing zeros, such as 2024-06-01 00:00:00.000, which equals the literal and is greater as text (SPEC.md, "Timestamp comparisons on SQLite").
   cel: |-
     created_at > timestamp("2024-06-01T00:00:00Z")
   env: default
@@ -1014,7 +1017,7 @@
     mysql: |-
       created_at > CAST('2024-06-01T00:00:00Z' AS DATETIME)
     sqlite: |-
-      created_at > datetime('2024-06-01T00:00:00Z')
+      julianday(created_at) > julianday('2024-06-01T00:00:00Z')
     duckdb: |-
       created_at > CAST('2024-06-01T00:00:00Z' AS TIMESTAMPTZ)
     bigquery: |-
@@ -1132,7 +1135,7 @@
 
 - id: timestamps/timestamp_literal_milliseconds
   note: |-
-    A timestamp literal with milliseconds. Row 23 is at 07.123 seconds. On SQLite datetime() drops the fraction, and on MySQL CAST(s AS DATETIME) is DATETIME(0) and rounds it (07.500 becomes 08); either way the literal is 07 and row 23 is not selected. So a literal with a fraction is strftime('%Y-%m-%d %H:%M:%f', s) on SQLite and CAST(s AS DATETIME(6)) on MySQL (SPEC.md, "Timestamp literals").
+    A timestamp literal with milliseconds. Row 23 is at 07.123 seconds. On MySQL CAST(s AS DATETIME) is DATETIME(0) and rounds the fraction (07.500 becomes 08), so a literal with a fraction is CAST(s AS DATETIME(6)) there (SPEC.md, "Timestamp literals"). On SQLite datetime() drops the fraction; in a comparison the literal is julianday(s), which keeps the milliseconds (SPEC.md, "Timestamp comparisons on SQLite"). Before v0.18.0 the SQLite text was created_at = strftime('%Y-%m-%d %H:%M:%f', '2024-03-08T15:25:07.123Z'), which compares text, and does not select a row stored as 07.1 for a literal of 07.100 (timestamps/compare_fraction_one_digit).
   cel: |-
     created_at == timestamp("2024-03-08T15:25:07.123Z")
   env: default
@@ -1142,7 +1145,7 @@
     mysql: |-
       created_at = CAST('2024-03-08T15:25:07.123Z' AS DATETIME(6))
     sqlite: |-
-      created_at = strftime('%Y-%m-%d %H:%M:%f', '2024-03-08T15:25:07.123Z')
+      julianday(created_at) = julianday('2024-03-08T15:25:07.123Z')
     duckdb: |-
       created_at = CAST('2024-03-08T15:25:07.123Z' AS TIMESTAMPTZ)
     bigquery: |-
@@ -1183,7 +1186,7 @@
 
 - id: timestamps/timestamp_literal_zero_fraction
   note: |-
-    A literal whose fraction is all zeros is a whole second, and keeps the form of one: datetime() on SQLite, whose text equals a whole second stored without a fraction (row 1, 2024-01-01 10:00:00), where strftime's %f would append .000 and equal nothing; CAST(s AS DATETIME) on MySQL (SPEC.md, "Timestamp literals").
+    A literal whose fraction is all zeros is a whole second: CAST(s AS DATETIME) on MySQL (SPEC.md, "Timestamp literals"). On SQLite, in a comparison, it is julianday(s) as any literal is (SPEC.md, "Timestamp comparisons on SQLite"). Before v0.18.0 the SQLite text was created_at = datetime('2024-01-01T10:00:00.000Z'), whose text equals a whole second stored without a fraction (row 1, 2024-01-01 10:00:00) and not one stored as 2024-01-01 10:00:00.000.
   cel: |-
     created_at == timestamp("2024-01-01T10:00:00.000Z")
   env: default
@@ -1193,7 +1196,7 @@
     mysql: |-
       created_at = CAST('2024-01-01T10:00:00.000Z' AS DATETIME)
     sqlite: |-
-      created_at = datetime('2024-01-01T10:00:00.000Z')
+      julianday(created_at) = julianday('2024-01-01T10:00:00.000Z')
     duckdb: |-
       created_at = CAST('2024-01-01T10:00:00.000Z' AS TIMESTAMPTZ)
     bigquery: |-
@@ -1231,3 +1234,174 @@
   rows:
     dataset: people
     ids: [26]
+
+- id: timestamps/compare_fraction_one_digit
+  note: |-
+    updated_at is stored with the digits of its fraction it has: 07.1 on row 1, 07.12 on row 2. On SQLite a timestamp is text, and the text of the literal, 2024-05-01 08:00:07.100 from strftime('%Y-%m-%d %H:%M:%f', ...), does not equal 2024-05-01 08:00:07.1, so a textual comparison selects nothing. Both sides are compared as julianday() (SPEC.md, "Timestamp comparisons on SQLite").
+  cel: |-
+    updated_at == timestamp("2024-05-01T08:00:07.100Z")
+  env: default
+  sql:
+    postgresql: |-
+      updated_at = CAST('2024-05-01T08:00:07.100Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      updated_at = CAST('2024-05-01T08:00:07.100Z' AS DATETIME(6))
+    sqlite: |-
+      julianday(updated_at) = julianday('2024-05-01T08:00:07.100Z')
+    duckdb: |-
+      updated_at = CAST('2024-05-01T08:00:07.100Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      updated_at = CAST('2024-05-01T08:00:07.100Z' AS TIMESTAMP)
+    spark: |-
+      updated_at = CAST('2024-05-01T08:00:07.100Z' AS TIMESTAMP)
+    opensearch: |-
+      updated_at = CAST('2024-05-01T08:00:07.100Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: timestamps/compare_fraction_two_digits
+  note: |-
+    Row 2 is stored as 2024-05-01 08:00:07.12 on SQLite, and the literal's text is 2024-05-01 08:00:07.120 (SPEC.md, "Timestamp comparisons on SQLite").
+  cel: |-
+    updated_at == timestamp("2024-05-01T08:00:07.12Z")
+  env: default
+  sql:
+    postgresql: |-
+      updated_at = CAST('2024-05-01T08:00:07.12Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      updated_at = CAST('2024-05-01T08:00:07.12Z' AS DATETIME(6))
+    sqlite: |-
+      julianday(updated_at) = julianday('2024-05-01T08:00:07.12Z')
+    duckdb: |-
+      updated_at = CAST('2024-05-01T08:00:07.12Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      updated_at = CAST('2024-05-01T08:00:07.12Z' AS TIMESTAMP)
+    spark: |-
+      updated_at = CAST('2024-05-01T08:00:07.12Z' AS TIMESTAMP)
+    opensearch: |-
+      updated_at = CAST('2024-05-01T08:00:07.12Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: timestamps/compare_fraction_at_least
+  note: |-
+    Rows 1, 2 and 4 are at 07.1, 07.12 and 07.123 seconds, and row 3 at 07. As text 2024-05-01 08:00:07.1 is less than 2024-05-01 08:00:07.100, a prefix of it, so a textual comparison drops row 1 (SPEC.md, "Timestamp comparisons on SQLite").
+  cel: |-
+    updated_at >= timestamp("2024-05-01T08:00:07.100Z")
+  env: default
+  sql:
+    postgresql: |-
+      updated_at >= CAST('2024-05-01T08:00:07.100Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      updated_at >= CAST('2024-05-01T08:00:07.100Z' AS DATETIME(6))
+    sqlite: |-
+      julianday(updated_at) >= julianday('2024-05-01T08:00:07.100Z')
+    duckdb: |-
+      updated_at >= CAST('2024-05-01T08:00:07.100Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      updated_at >= CAST('2024-05-01T08:00:07.100Z' AS TIMESTAMP)
+    spark: |-
+      updated_at >= CAST('2024-05-01T08:00:07.100Z' AS TIMESTAMP)
+    opensearch: |-
+      updated_at >= CAST('2024-05-01T08:00:07.100Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [1, 2, 4]
+
+- id: timestamps/compare_fraction_less_than
+  note: |-
+    As text 2024-05-01 08:00:07.12 is less than 2024-05-01 08:00:07.120, so a textual comparison selects row 2, which is at the same instant (SPEC.md, "Timestamp comparisons on SQLite").
+  cel: |-
+    updated_at < timestamp("2024-05-01T08:00:07.120Z")
+  env: default
+  sql:
+    postgresql: |-
+      updated_at < CAST('2024-05-01T08:00:07.120Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      updated_at < CAST('2024-05-01T08:00:07.120Z' AS DATETIME(6))
+    sqlite: |-
+      julianday(updated_at) < julianday('2024-05-01T08:00:07.120Z')
+    duckdb: |-
+      updated_at < CAST('2024-05-01T08:00:07.120Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      updated_at < CAST('2024-05-01T08:00:07.120Z' AS TIMESTAMP)
+    spark: |-
+      updated_at < CAST('2024-05-01T08:00:07.120Z' AS TIMESTAMP)
+    opensearch: |-
+      updated_at < CAST('2024-05-01T08:00:07.120Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: timestamps/compare_whole_second_literal
+  note: |-
+    A literal that is a whole second is compared as julianday() too, written as it is (SPEC.md, "Timestamp comparisons on SQLite"). Rows 1, 2 and 4 have a fraction past 07; row 3 is at 07 exactly.
+  cel: |-
+    updated_at > timestamp("2024-05-01T08:00:07Z")
+  env: default
+  sql:
+    postgresql: |-
+      updated_at > CAST('2024-05-01T08:00:07Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      updated_at > CAST('2024-05-01T08:00:07Z' AS DATETIME)
+    sqlite: |-
+      julianday(updated_at) > julianday('2024-05-01T08:00:07Z')
+    duckdb: |-
+      updated_at > CAST('2024-05-01T08:00:07Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      updated_at > CAST('2024-05-01T08:00:07Z' AS TIMESTAMP)
+    spark: |-
+      updated_at > CAST('2024-05-01T08:00:07Z' AS TIMESTAMP)
+    opensearch: |-
+      updated_at > CAST('2024-05-01T08:00:07Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [1, 2, 4]
+
+- id: timestamps/compare_columns
+  note: |-
+    Two timestamp columns. On SQLite each is compared as julianday() of its text, which does not depend on how many digits of a fraction either holds (SPEC.md, "Timestamp comparisons on SQLite"). Row 4's updated_at is before its created_at; on every other row one of them is NULL or it is after.
+  cel: updated_at < created_at
+  env: default
+  sql:
+    postgresql: updated_at < created_at
+    mysql: updated_at < created_at
+    sqlite: julianday(updated_at) < julianday(created_at)
+    duckdb: updated_at < created_at
+    bigquery: updated_at < created_at
+    spark: updated_at < created_at
+    opensearch: updated_at < created_at
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: timestamps/compare_finer_than_millisecond_stored
+  note: |-
+    SQLite keeps a timestamp to the millisecond: julianday('2024-06-01 12:00:00.2504') equals julianday('2024-06-01T12:00:00.250Z'), so row 26, at 00.2504 seconds, is selected there, where CEL compares nanoseconds and does not select it. OpenSearch's date type keeps milliseconds too (SPEC.md, "Timestamp comparisons on SQLite"; "Tested engines").
+  cel: |-
+    created_at == timestamp("2024-06-01T12:00:00.250Z")
+  env: default
+  sql:
+    postgresql: |-
+      created_at = CAST('2024-06-01T12:00:00.250Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at = CAST('2024-06-01T12:00:00.250Z' AS DATETIME(6))
+    sqlite: |-
+      julianday(created_at) = julianday('2024-06-01T12:00:00.250Z')
+    duckdb: |-
+      created_at = CAST('2024-06-01T12:00:00.250Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      created_at = CAST('2024-06-01T12:00:00.250Z' AS TIMESTAMP)
+    spark: |-
+      created_at = CAST('2024-06-01T12:00:00.250Z' AS TIMESTAMP)
+    opensearch: |-
+      created_at = CAST('2024-06-01T12:00:00.250Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: []
+    except:
+      sqlite: SQLite keeps milliseconds, and selects row 26.
+      opensearch: |-
+        OpenSearch's date keeps milliseconds, and selects row 26 (3.5.0).
