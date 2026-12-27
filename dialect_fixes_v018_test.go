@@ -180,6 +180,12 @@ func TestSQLiteDynTimestampComparison(t *testing.T) {
 		`timestamp(timestamp("2024-01-01T00:20:00.1Z")) < created_at`: {
 			sqlite.New(): {sql: `julianday('2024-01-01T00:20:00.1Z') < julianday(created_at)`},
 		},
+		`timestamp(created_at + duration("1s")) == timestamp("2024-01-01T00:20:01.100Z")`: {
+			sqlite.New(): {sql: `julianday(created_at, '+1 seconds') = julianday('2024-01-01T00:20:01.100Z')`},
+		},
+		`timestamp(timestamp(created_at - duration("1h")) + duration("2h")) - duration("1s") > created_at`: {
+			sqlite.New(): {sql: `julianday(created_at, '-1 hours', '+2 hours', '-1 seconds') > julianday(created_at)`},
+		},
 		`timestamp(created_at) == created_at`: {
 			sqlite.New(): {sql: `julianday(created_at) = julianday(created_at)`},
 		},
@@ -203,6 +209,50 @@ func TestSQLiteDynTimestampComparison(t *testing.T) {
 	}
 	checkBothForms(ctx, t, conn, env, sqlite.New(), opts, "events", `timestamp(page.seen) == created_at`, []int64{1, 2})
 	checkBothForms(ctx, t, conn, env, sqlite.New(), opts, "events", `timestamp(page.seen) < created_at`, []int64{3})
+	// An identity cast around arithmetic, and between two moves, was
+	// datetime(created_at, '+1 seconds'), which dropped the fraction.
+	checkBothForms(ctx, t, conn, env, sqlite.New(), opts, "events", `timestamp(created_at + duration("1s")) == timestamp("2024-01-01T00:20:01.100Z")`, []int64{1})
+	checkBothForms(ctx, t, conn, env, sqlite.New(), opts, "events", `timestamp(created_at + duration("1s")) - duration("1s") == created_at`, []int64{1, 2, 3})
 	// datetime(created_at) dropped the fraction of every row.
 	checkBothForms(ctx, t, conn, env, sqlite.New(), opts, "events", `timestamp(created_at) == created_at`, []int64{1, 2, 3})
+}
+
+// The comparison writer counts each node toward the depth limit once: a
+// comparison of two columns is depth 2, and each identity cast or move it
+// steps through is one level more, as visiting it would be.
+func TestSQLiteTimestampComparisonDepth(t *testing.T) {
+	env, err := cel.NewEnv(
+		cel.Variable("created_at", cel.TimestampType),
+		cel.Variable("updated_at", cel.TimestampType),
+	)
+	require.NoError(t, err)
+	convert := func(expr string, d dialect.Dialect, depth int) error {
+		ast, issues := env.Compile(expr)
+		require.NoError(t, issues.Err())
+		opts := []cel2sql.ConvertOption{cel2sql.WithDialect(d), cel2sql.WithMaxDepth(depth)}
+		if _, err := cel2sql.Convert(ast, opts...); err != nil {
+			return err
+		}
+		_, err := cel2sql.ConvertParameterized(ast, opts...)
+		return err
+	}
+	for _, d := range []dialect.Dialect{sqlite.New(), postgres.New()} {
+		require.NoError(t, convert(`created_at == updated_at`, d, 2), d.Name())
+		require.ErrorIs(t, convert(`created_at == updated_at`, d, 1), cel2sql.ErrMaxDepthExceeded, d.Name())
+		require.NoError(t, convert(`created_at + duration("1s") == updated_at`, d, 3), d.Name())
+		require.ErrorIs(t, convert(`created_at + duration("1s") == updated_at`, d, 2), cel2sql.ErrMaxDepthExceeded, d.Name())
+		nested := "created_at"
+		for range 20 {
+			nested = "timestamp(" + nested + ")"
+		}
+		require.ErrorIs(t, convert(nested+" == updated_at", d, 10), cel2sql.ErrMaxDepthExceeded, d.Name())
+		require.NoError(t, convert(nested+" == updated_at", d, 22), d.Name())
+	}
+	// A canceled context fails the conversion of such an operand.
+	ast, issues := env.Compile(`timestamp(timestamp(created_at)) == updated_at`)
+	require.NoError(t, issues.Err())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = cel2sql.Convert(ast, cel2sql.WithDialect(sqlite.New()), cel2sql.WithContext(ctx))
+	require.ErrorIs(t, err, cel2sql.ErrContextCanceled)
 }

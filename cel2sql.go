@@ -584,7 +584,26 @@ func (con *converter) visit(expr *exprpb.Expr) error {
 	// Track recursion depth
 	con.depth++
 	defer func() { con.depth-- }()
+	if err := con.checkLimits(); err != nil {
+		return err
+	}
 
+	con.exprIsWhole = con.nextIsWhole
+	con.nextIsWhole = false
+	con.exprAtTop = con.nextAtTop
+	con.nextAtTop = false
+	con.exprUnderNot = con.nextUnderNot
+	con.nextUnderNot = false
+
+	if con.timestampComparisonOperands[expr.GetId()] {
+		return con.writeTimestampComparisonOperand(expr)
+	}
+	return con.visitKind(expr)
+}
+
+// checkLimits applies the guards of visit at the current depth: the depth
+// limit, cancellation of the context and the output length limit.
+func (con *converter) checkLimits() error {
 	// Check depth limit before context check (fail fast)
 	// Allow depths up to and including maxDepth
 	if con.depth > con.maxDepth {
@@ -600,18 +619,12 @@ func (con *converter) visit(expr *exprpb.Expr) error {
 	if con.str.Len() > con.maxOutputLen {
 		return fmt.Errorf("%w: %d bytes exceeds limit of %d", ErrMaxOutputLengthExceeded, con.str.Len(), con.maxOutputLen)
 	}
+	return nil
+}
 
-	con.exprIsWhole = con.nextIsWhole
-	con.nextIsWhole = false
-	con.exprAtTop = con.nextAtTop
-	con.nextAtTop = false
-	con.exprUnderNot = con.nextUnderNot
-	con.nextUnderNot = false
-
-	if con.timestampComparisonOperands[expr.GetId()] {
-		return con.writeTimestampComparisonOperand(expr)
-	}
-
+// visitKind writes expr, which visit has entered (counted toward the depth
+// limit and checked), by its kind.
+func (con *converter) visitKind(expr *exprpb.Expr) error {
 	switch expr.ExprKind.(type) {
 	case *exprpb.Expr_CallExpr:
 		return con.visitCall(expr)
