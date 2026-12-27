@@ -2,6 +2,7 @@ package cel2sql
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -365,4 +366,101 @@ type timeIntervalArithmetic struct {
 
 func (t timeIntervalArithmetic) WriteIntervalArithmetic(w *strings.Builder, op, _ string, writeValue, writeInterval func() error) error {
 	return t.w.WriteTimeIntervalArithmetic(w, op, writeValue, writeInterval)
+}
+
+// markTimestampComparisonOperands marks lhs and rhs, the operands of fun, to
+// be written through dialect.TimestampComparisonWriter where fun is a
+// comparison of two timestamps and the dialect implements it (conformance
+// SPEC.md, "Timestamp comparisons on SQLite"). visit writes a marked operand
+// with writeTimestampComparisonOperand, wherever writeCallBinary writes it.
+func (con *converter) markTimestampComparisonOperands(fun string, lhs, rhs *exprpb.Expr, lhsType, rhsType *exprpb.Type) {
+	if !isNumericComparison(fun) || !isTimestampType(lhsType) || !isTimestampType(rhsType) {
+		return
+	}
+	if _, ok := con.dialect.(dialect.TimestampComparisonWriter); !ok {
+		return
+	}
+	if con.timestampComparisonOperands == nil {
+		con.timestampComparisonOperands = map[int64]bool{}
+	}
+	con.timestampComparisonOperands[lhs.GetId()] = true
+	con.timestampComparisonOperands[rhs.GetId()] = true
+}
+
+// writeTimestampComparisonOperand writes expr, a marked operand of a
+// comparison of two timestamps, through dialect.TimestampComparisonWriter. It
+// tells the dialect whether expr is a literal, timestamp(s) of a string
+// literal, and the durations or intervals it is moved by where it is
+// timestamp arithmetic, x + d or x - d, x itself possibly arithmetic or a
+// literal; anything else is written as it otherwise is. The mark is lifted
+// while expr is written, so that writing it as it otherwise is does not come
+// back here, and put back after, as an operand may be written more than once.
+func (con *converter) writeTimestampComparisonOperand(expr *exprpb.Expr) error {
+	tw, _ := con.dialect.(dialect.TimestampComparisonWriter)
+	id := expr.GetId()
+	delete(con.timestampComparisonOperands, id)
+	defer func() { con.timestampComparisonOperands[id] = true }()
+
+	var moves []dialect.TimestampMove
+	ts := expr
+	for {
+		base, move, ok := con.timestampMove(ts)
+		if !ok {
+			break
+		}
+		moves = append(moves, move)
+		ts = base
+	}
+	slices.Reverse(moves)
+	operand := con.timestampOperand(ts)
+	operand.Moves = moves
+	return tw.WriteTimestampComparisonOperand(&con.str, operand)
+}
+
+// timestampMove splits expr, where it is a timestamp plus or minus a duration
+// or an interval, x + d, x - d or d + x, into x and the move by d.
+func (con *converter) timestampMove(expr *exprpb.Expr) (*exprpb.Expr, dialect.TimestampMove, bool) {
+	call := expr.GetCallExpr()
+	if call == nil || len(call.GetArgs()) != 2 ||
+		(call.GetFunction() != operators.Add && call.GetFunction() != operators.Subtract) {
+		return nil, dialect.TimestampMove{}, false
+	}
+	fun := call.GetFunction()
+	lhs, rhs := call.GetArgs()[0], call.GetArgs()[1]
+	isMove := func(t *exprpb.Type) bool { return isDurationRelatedType(t) || isSQLIntervalType(t) }
+	var ts, dur *exprpb.Expr
+	switch lhsType, rhsType := con.getType(lhs), con.getType(rhs); {
+	case isTimestampType(lhsType) && isMove(rhsType):
+		ts, dur = lhs, rhs
+	case fun == operators.Add && isTimestampType(rhsType) && isMove(lhsType):
+		ts, dur = rhs, lhs
+	default:
+		return nil, dialect.TimestampMove{}, false
+	}
+	op := "+"
+	if fun == operators.Subtract {
+		op = "-"
+	}
+	durParen := isComplexOperatorWithRespectTo(fun, dur)
+	return ts, dialect.TimestampMove{Op: op, Write: func() error { return con.visitMaybeNested(dur, durParen) }}, true
+}
+
+// timestampOperand describes the timestamp expr for a
+// dialect.TimestampComparisonWriter: a literal, timestamp(s) of a string
+// literal, is written as s alone; anything else as it otherwise is.
+func (con *converter) timestampOperand(expr *exprpb.Expr) dialect.TimestampOperand {
+	if call := expr.GetCallExpr(); call != nil && call.GetFunction() == overloads.TypeConvertTimestamp &&
+		call.GetTarget() == nil && len(call.GetArgs()) == 1 {
+		arg := call.GetArgs()[0]
+		if c := arg.GetConstExpr(); c != nil {
+			if _, isString := c.GetConstantKind().(*exprpb.Constant_StringValue); isString {
+				return dialect.TimestampOperand{
+					Write:   func() error { return con.visit(arg) },
+					Literal: true,
+					Text:    c.GetStringValue(),
+				}
+			}
+		}
+	}
+	return dialect.TimestampOperand{Write: func() error { return con.visit(expr) }}
 }

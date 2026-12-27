@@ -47,10 +47,30 @@ const (
 	BracesCountOnly
 )
 
+// SetMode says how a dialect's regex engine reads a [ inside a bracket
+// expression, and the two characters && there.
+type SetMode int
+
+const (
+	// SetsFlat is the reading of RE2 (DuckDB, BigQuery) and PostgreSQL's
+	// ARE: a [ in a bracket expression is a member of the set, unless it
+	// opens a class such as [:alpha:], and && is two members.
+	SetsFlat SetMode = iota
+	// SetsNested is the reading of ICU (MySQL) and Java (Spark,
+	// OpenSearch): a [ in a bracket expression opens a nested class, and &&
+	// is an intersection. ^[[(] fails to compile there, [[:alpha:]] is the
+	// set of :, a, l, p and h in Java, and [a&&b] matches nothing.
+	SetsNested
+)
+
 // Validate runs the dialect-agnostic security checks on an RE2 pattern.
 // braces is how the dialect's engine reads a { that opens no counted
 // repetition: Validate refuses such a brace where the engine would reject it,
-// so that conversion fails rather than the query.
+// so that conversion fails rather than the query. sets is how it reads a [
+// or && in a bracket expression: with SetsNested, Validate refuses a bracket
+// expression holding either (an escaped \[ is fine), so that every bracket
+// expression of a pattern it accepts ends where RE2 ends it (conformance
+// SPEC.md, "Regular expression safety", rule 8).
 //
 // Callers should strip any leading (?i) case-insensitivity flag before calling
 // Validate (the flag's handling is dialect-specific); Validate still rejects
@@ -58,7 +78,7 @@ const (
 // of the pattern, extended mode (?x), white space in a flag group and quoted
 // text \Q...\E. It returns a non-nil error describing the first problem
 // found, or nil if the pattern is safe to convert.
-func Validate(pattern string, braces BraceMode) error {
+func Validate(pattern string, braces BraceMode, sets SetMode) error {
 	// 1. Length cap to bound the cost of every subsequent scan.
 	if len(pattern) > MaxPatternLength {
 		return fmt.Errorf("pattern length %d exceeds limit of %d characters", len(pattern), MaxPatternLength)
@@ -70,6 +90,10 @@ func Validate(pattern string, braces BraceMode) error {
 	// the engines do not all read it the same way.
 	if hasQuotedText(pattern) {
 		return errors.New("quoted text \\Q...\\E is not supported")
+	}
+
+	if sets == SetsNested && hasNestedSetSyntax(pattern) {
+		return errors.New("a [ (other than an escaped \\[) or && in a bracket expression is read as a nested class or an intersection on this dialect; it is not supported")
 	}
 
 	// The structural checks below read the pattern with each bracket
@@ -144,6 +168,46 @@ func hasQuotedText(pattern string) bool {
 			if pattern[i+1] == 'Q' {
 				return true
 			}
+			i++
+		}
+	}
+	return false
+}
+
+// hasNestedSetSyntax reports whether a bracket expression of pattern holds a
+// [ that is not escaped, a POSIX class such as [:alpha:] among them, or the
+// two characters &&. RE2 reads such a [ as a member and && as two members;
+// ICU and Java read a nested class and an intersection. An escape, inside a
+// bracket expression or out of one, is one character: \[ and \& are
+// members. An unterminated bracket expression is left to the compile check.
+func hasNestedSetSyntax(pattern string) bool {
+	for i := 0; i < len(pattern); {
+		switch pattern[i] {
+		case '\\':
+			i = skipEscape(pattern, i)
+		case '[':
+			end := bracketEnd(pattern, i)
+			if end < 0 {
+				return false
+			}
+			j := i + 1
+			if j < end && pattern[j] == '^' {
+				j++
+			}
+			for j < end {
+				switch {
+				case pattern[j] == '\\':
+					j = skipEscape(pattern, j)
+				case pattern[j] == '[':
+					return true
+				case pattern[j] == '&' && j+1 < end && pattern[j+1] == '&':
+					return true
+				default:
+					j++
+				}
+			}
+			i = end + 1
+		default:
 			i++
 		}
 	}

@@ -1,0 +1,116 @@
+package cel2sql_test
+
+import (
+	"testing"
+
+	"cel.dev/cel-go/cel"
+	"github.com/stretchr/testify/require"
+
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect"
+	"github.com/spandigital/cel2sql/v4/dialect/mysql"
+	"github.com/spandigital/cel2sql/v4/dialect/opensearch"
+	"github.com/spandigital/cel2sql/v4/dialect/postgres"
+	"github.com/spandigital/cel2sql/v4/dialect/spark"
+	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
+)
+
+// Outside a comparison a timestamp literal on SQLite keeps its form of
+// "Timestamp literals", and arithmetic on one keeps the fraction: the operand
+// of an accessor is not compared, so it is not julianday().
+func TestSQLiteTimestampOutsideComparison(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`(timestamp("2024-03-08T15:25:07.500Z") + duration("1s")).getMilliseconds() == 500`: {
+			sqlite.New(): {
+				sql:    `CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', strftime('%Y-%m-%d %H:%M:%f', '2024-03-08T15:25:07.500Z'), '+1 seconds')), 4) AS INTEGER) = 500`,
+				params: `CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', strftime('%Y-%m-%d %H:%M:%f', ?), '+1 seconds')), 4) AS INTEGER) = ?`,
+			},
+		},
+		`timestamp("2024-03-08T15:25:07Z").getSeconds() == 7`: {
+			sqlite.New(): {sql: `CAST(strftime('%S', datetime('2024-03-08T15:25:07Z')) AS INTEGER) = 7`},
+		},
+	})
+}
+
+// Every comparison operator compares julianday() of each side, and a
+// timestamp moved by a duration and an interval keeps every modifier.
+func TestSQLiteTimestampComparisonForms(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`created_at != timestamp("2024-03-08T15:25:07.5Z")`: {
+			sqlite.New(): {
+				sql:    `julianday(created_at) != julianday('2024-03-08T15:25:07.5Z')`,
+				params: `julianday(created_at) != julianday(?)`,
+			},
+		},
+		`created_at + duration("1h") - interval(2, DAY) >= timestamp("2024-01-01T00:00:00Z")`: {
+			sqlite.New(): {sql: `julianday(created_at, '+1 hours', '-'||2||' days') >= julianday('2024-01-01T00:00:00Z')`},
+		},
+		`duration("90s") + created_at < timestamp("2024-01-01T00:00:00Z")`: {
+			sqlite.New(): {sql: `julianday(created_at, '+90 seconds') < julianday('2024-01-01T00:00:00Z')`},
+		},
+	})
+	requireConvertError(t, `created_at + duration("1s") < timestamp("2024-03-08T15:25:07.1234Z")`, sqlite.New(), cel2sql.ErrUnsupportedDialectFeature)
+}
+
+// A duration with a part finer than a millisecond is in microseconds, which
+// SQLite takes as seconds with six decimals; the suite covers milliseconds
+// only (SPEC.md, "Durations").
+func TestSubSecondDurations(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`created_at + duration("1500us") < timestamp("2024-01-01T00:00:00Z")`: {
+			sqlite.New():     {sql: `julianday(created_at, '+0.0015 seconds') < julianday('2024-01-01T00:00:00Z')`},
+			mysql.New():      {sql: `created_at + INTERVAL 1500 MICROSECOND < CAST('2024-01-01T00:00:00Z' AS DATETIME)`},
+			postgres.New():   {sql: `created_at + INTERVAL '1500 MICROSECOND' < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP WITH TIME ZONE)`},
+			opensearch.New(): {sql: `DATE_ADD(created_at, INTERVAL 1500 MICROSECOND) < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)`},
+		},
+		`created_at - duration("2001ms") < timestamp("2024-01-01T00:00:00Z")`: {
+			sqlite.New(): {sql: `julianday(created_at, '-2.001 seconds') < julianday('2024-01-01T00:00:00Z')`},
+			mysql.New():  {sql: `created_at - INTERVAL 2001000 MICROSECOND < CAST('2024-01-01T00:00:00Z' AS DATETIME)`},
+			spark.New():  {sql: `created_at - INTERVAL 2001 MILLISECOND < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)`},
+		},
+		`created_at - duration("-250ms") < timestamp("2024-01-01T00:00:00Z")`: {
+			sqlite.New(): {sql: `julianday(created_at, '+0.25 seconds') < julianday('2024-01-01T00:00:00Z')`},
+			mysql.New():  {sql: `created_at - INTERVAL -250000 MICROSECOND < CAST('2024-01-01T00:00:00Z' AS DATETIME)`},
+		},
+	})
+}
+
+// Rule 8 of "Regular expression safety" beyond the suite's cases: a [ or && in
+// a bracket expression is refused on MySQL, Spark and OpenSearch, wherever the
+// bracket expression is, and accepted on PostgreSQL; an escaped \[ or a & that
+// is not doubled is fine everywhere.
+func TestNestedSetSyntaxInRegex(t *testing.T) {
+	for _, d := range []dialect.Dialect{mysql.New(), spark.New(), opensearch.New()} {
+		requireConvertError(t, `name.matches("a[^[]b")`, d, cel2sql.ErrInvalidRegexPattern)
+		requireConvertError(t, `name.matches("(?i)x[0-9[:space:]]")`, d, cel2sql.ErrInvalidRegexPattern)
+		requireConvertError(t, `name.matches("[a-z&&[^aeiou]]")`, d, cel2sql.ErrInvalidRegexPattern)
+	}
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`name.matches("a[^[]b")`: {
+			postgres.New(): {sql: `name ~ 'a[^[]b'`},
+		},
+		`name.matches("[a&b\\[]")`: {
+			mysql.New():    {sql: `name REGEXP '[a&b\\[]'`},
+			spark.New():    {sql: `name RLIKE '[a&b\\[]'`},
+			postgres.New(): {sql: `name ~ '[a&b\[]'`},
+		},
+	})
+}
+
+// The null-safe forms of == and != between two columns apply to the
+// julianday() of each side (SPEC.md, "Timestamp comparisons on SQLite").
+func TestSQLiteTimestampNullSafeComparison(t *testing.T) {
+	env, err := cel.NewEnv(
+		cel.Variable("created_at", cel.TimestampType),
+		cel.Variable("updated_at", cel.TimestampType),
+	)
+	require.NoError(t, err)
+	runFixes(t, env, nil, map[string]map[dialect.Dialect]fixWant{
+		`updated_at != created_at`: {
+			sqlite.New(): {sql: `julianday(updated_at) IS NOT julianday(created_at)`},
+		},
+		`!(updated_at == created_at)`: {
+			sqlite.New(): {sql: `NOT (julianday(updated_at) IS julianday(created_at))`},
+		},
+	})
+}

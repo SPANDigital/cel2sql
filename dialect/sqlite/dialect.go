@@ -3,6 +3,7 @@ package sqlite
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/spandigital/cel2sql/v4/dialect"
@@ -212,6 +213,38 @@ func (d *Dialect) WriteTimestampLiteral(w *strings.Builder, literal string, writ
 	return nil
 }
 
+// WriteTimestampComparisonOperand writes one side of a comparison of two
+// timestamps as its julianday(): julianday(x) for a column or another
+// timestamp expression, julianday(s) for a literal timestamp(s), written as
+// it is, and julianday(x, m1, m2, ...) for x moved by durations or intervals
+// whose modifiers are m1, m2, ...
+// SQLite holds a timestamp as text, which compares as time only when both
+// sides have as many digits in their fraction, and julianday() reads either
+// to the millisecond (conformance SPEC.md, "Timestamp comparisons on
+// SQLite"). A literal with a fraction finer than a millisecond fails, as in
+// WriteTimestampLiteral. It implements dialect.TimestampComparisonWriter.
+func (d *Dialect) WriteTimestampComparisonOperand(w *strings.Builder, operand dialect.TimestampOperand) error {
+	if operand.Literal && tsfrac.Digits(operand.Text) > 3 {
+		return fmt.Errorf("%w: a timestamp literal finer than a millisecond", dialect.ErrUnsupportedFeature)
+	}
+	w.WriteString("julianday(")
+	if err := operand.Write(); err != nil {
+		return err
+	}
+	for _, move := range operand.Moves {
+		w.WriteString(", ")
+		start := w.Len()
+		if err := move.Write(); err != nil {
+			return err
+		}
+		if move.Op == "-" {
+			negateModifier(w, start)
+		}
+	}
+	w.WriteString(")")
+	return nil
+}
+
 // fractionalTimestampOpen opens the form of a timestamp with a fraction of a
 // second: a timestamp literal with one (WriteTimestampLiteral), and arithmetic
 // on such a value (writeDateTimeArithmetic).
@@ -221,13 +254,12 @@ const fractionalTimestampOpen = "strftime('%Y-%m-%d %H:%M:%f', "
 // modifier m, which writeModifier writes. datetime() drops a fraction of a
 // second, so where x is itself written in fractionalTimestampOpen form, a
 // timestamp literal with a fraction or arithmetic on one, the result keeps
-// that form: strftime('%Y-%m-%d %H:%M:%f', x, m). A duration or interval that
-// SQLite takes is a whole number of seconds or more (a millisecond duration is
-// '+500 milliseconds', which is no modifier, and gives NULL), so the result
-// has the literal's fraction, and its text compares as a literal with that
-// fraction does
-// (conformance SPEC.md, "Timestamp literals"). Any other x keeps datetime(),
-// as the suite asserts (SPEC.md, "Intervals").
+// that form: strftime('%Y-%m-%d %H:%M:%f', x, m). Any other x keeps
+// datetime(), as the suite asserts (SPEC.md, "Intervals"). This is the form
+// of arithmetic outside a comparison, such as the operand of an accessor; in a
+// comparison of two timestamps each side is julianday(x, m) instead
+// (WriteTimestampComparisonOperand; SPEC.md, "Timestamp comparisons on
+// SQLite").
 func writeDateTimeArithmetic(w *strings.Builder, op string, writeValue, writeModifier func() error) error {
 	open := w.Len()
 	w.WriteString("datetime(")
@@ -432,10 +464,56 @@ func (d *Dialect) WriteNestedJSONArrayMembership(w *strings.Builder, writeElem f
 
 // --- Timestamps ---
 
-// WriteDuration writes a SQLite duration as a string modifier.
+// WriteDuration writes a SQLite duration as a string modifier, such as
+// '+90 seconds' or '-1 hours'. SQLite has no millisecond or microsecond
+// modifier ('+100 milliseconds' makes datetime() and julianday() return NULL),
+// so a duration of a fraction of a second is a number of seconds with the
+// fraction, written with the fewest digits: '+0.1 seconds', '-1.5 seconds'
+// (conformance SPEC.md, "Durations").
 func (d *Dialect) WriteDuration(w *strings.Builder, value int64, unit string) {
+	switch unit {
+	case "MILLISECOND":
+		writeFractionalSeconds(w, value, 3)
+		return
+	case "MICROSECOND":
+		writeFractionalSeconds(w, value, 6)
+		return
+	}
 	// SQLite uses datetime modifiers like '+N seconds', '+N minutes', etc.
 	fmt.Fprintf(w, "'%+d %s'", value, strings.ToLower(unit)+"s")
+}
+
+// writeFractionalSeconds writes the modifier of value units of 10^-digits
+// seconds as a signed number of seconds with no trailing zeros in its
+// fraction: 100 milliseconds is '+0.1 seconds'.
+func writeFractionalSeconds(w *strings.Builder, value int64, digits int) {
+	sign := byte('+')
+	if value < 0 {
+		sign = '-'
+	}
+	scale := int64(1)
+	for range digits {
+		scale *= 10
+	}
+	// Go's / and % truncate toward zero, so both parts have the sign of
+	// value; a duration is far from the int64 limits, whose magnitude
+	// could not be negated.
+	whole, frac := value/scale, value%scale
+	if whole < 0 {
+		whole = -whole
+	}
+	if frac < 0 {
+		frac = -frac
+	}
+	w.WriteByte('\'')
+	w.WriteByte(sign)
+	w.WriteString(strconv.FormatInt(whole, 10))
+	if frac != 0 {
+		fraction := strings.TrimRight(fmt.Sprintf("%0*d", digits, frac), "0")
+		w.WriteByte('.')
+		w.WriteString(fraction)
+	}
+	w.WriteString(" seconds'")
 }
 
 // WriteInterval writes a SQLite interval, which is a modifier of date(),

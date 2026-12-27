@@ -557,9 +557,14 @@ type converter struct {
 	// whose element is a JSON value that may be missing. The literal is
 	// false at the top; elsewhere it is NULL where the value is missing.
 	foldedJSONValueIn map[int64]*exprpb.Expr
-	parameterize      bool  // Enable parameterized output
-	parameters        []any // Collected parameters for parameterized queries
-	paramCount        int   // Parameter counter for placeholders
+	// timestampComparisonOperands holds, by id, the operands of the
+	// comparisons of two timestamps being written on a dialect that
+	// implements dialect.TimestampComparisonWriter. visit writes such an
+	// operand through it.
+	timestampComparisonOperands map[int64]bool
+	parameterize                bool  // Enable parameterized output
+	parameters                  []any // Collected parameters for parameterized queries
+	paramCount                  int   // Parameter counter for placeholders
 }
 
 // checkContext checks if the context has been cancelled or expired.
@@ -602,6 +607,10 @@ func (con *converter) visit(expr *exprpb.Expr) error {
 	con.nextAtTop = false
 	con.exprUnderNot = con.nextUnderNot
 	con.nextUnderNot = false
+
+	if con.timestampComparisonOperands[expr.GetId()] {
+		return con.writeTimestampComparisonOperand(expr)
+	}
 
 	switch expr.ExprKind.(type) {
 	case *exprpb.Expr_CallExpr:
@@ -883,6 +892,7 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		(isTimestampRelatedType(rhsType) && isDurationRelatedType(lhsType)) {
 		return con.callTimestampOperation(fun, lhs, rhs)
 	}
+	con.markTimestampComparisonOperands(fun, lhs, rhs, lhsType, rhsType)
 	searchQuery := con.searchQuery()
 	// An operand of AND or OR is at the top where the operator is.
 	logical := fun == operators.LogicalAnd || fun == operators.LogicalOr

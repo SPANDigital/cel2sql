@@ -489,8 +489,15 @@ func (d *Dialect) WriteNestedJSONArrayMembership(w *strings.Builder, writeElem f
 
 // --- Timestamps ---
 
-// WriteDuration writes a MySQL INTERVAL literal.
+// WriteDuration writes a MySQL INTERVAL literal. MySQL has no MILLISECOND
+// unit (INTERVAL 100 MILLISECOND is a syntax error on 8.0 and 8.4), so a
+// duration in milliseconds is written in microseconds (conformance SPEC.md,
+// "Durations").
 func (d *Dialect) WriteDuration(w *strings.Builder, value int64, unit string) {
+	if unit == "MILLISECOND" {
+		value *= 1000
+		unit = "MICROSECOND"
+	}
 	fmt.Fprintf(w, "INTERVAL %d %s", value, unit)
 }
 
