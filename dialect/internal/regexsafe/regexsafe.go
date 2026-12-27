@@ -27,13 +27,37 @@ const (
 	MaxNestingDepth = 10
 )
 
+// BraceMode says how a dialect's regex engine reads a { that does not open a
+// well-formed counted repetition, {n}, {n,} or {n,m}: a { before text that is
+// not a count, such as {x} or {red,blue}, or with no closing }.
+type BraceMode int
+
+const (
+	// BracesLiteral is RE2's reading (DuckDB, BigQuery): such a brace is
+	// literal text.
+	BracesLiteral BraceMode = iota
+	// BracesLiteralBeforeNonDigit is PostgreSQL's ARE reading: a { followed
+	// by a character other than a digit is literal text, and a { followed by
+	// a digit opens a bound, which must be well formed: a{x} matches a{x},
+	// and a{2,x} does not compile.
+	BracesLiteralBeforeNonDigit
+	// BracesCountOnly is the reading of Java regular expressions (Spark,
+	// OpenSearch) and ICU (MySQL): every { opens a counted repetition, and
+	// one that is not well formed does not compile ("Illegal repetition").
+	BracesCountOnly
+)
+
 // Validate runs the dialect-agnostic security checks on an RE2 pattern.
+// braces is how the dialect's engine reads a { that opens no counted
+// repetition: Validate refuses such a brace where the engine would reject it,
+// so that conversion fails rather than the query.
 //
 // Callers should strip any leading (?i) case-insensitivity flag before calling
 // Validate (the flag's handling is dialect-specific); Validate still rejects
-// inline flags other than (?i). It returns a non-nil error describing the first
-// problem found, or nil if the pattern is safe to convert.
-func Validate(pattern string) error {
+// inline flags other than (?i), an inline flag group anywhere but at the start
+// of the pattern, and extended mode (?x). It returns a non-nil error describing
+// the first problem found, or nil if the pattern is safe to convert.
+func Validate(pattern string, braces BraceMode) error {
 	// 1. Length cap to bound the cost of every subsequent scan.
 	if len(pattern) > MaxPatternLength {
 		return fmt.Errorf("pattern length %d exceeds limit of %d characters", len(pattern), MaxPatternLength)
@@ -58,8 +82,11 @@ func Validate(pattern string) error {
 	if strings.Contains(masked, "(?P<") {
 		return errors.New("named capture groups (?P<name>...) are not supported")
 	}
-	if strings.Contains(masked, "(?m") || strings.Contains(masked, "(?s") || strings.Contains(masked, "(?-") {
-		return errors.New("inline flags other than (?i) are not supported")
+	if err := checkInlineFlags(masked); err != nil {
+		return err
+	}
+	if err := checkBraces(masked, braces); err != nil {
+		return err
 	}
 
 	// 3. Catastrophic adjacent quantifiers, e.g. a++ / a*+.
@@ -182,6 +209,113 @@ func bracketEnd(pattern string, start int) int {
 	return -1
 }
 
+// checkInlineFlags refuses an inline flag group that the engines read
+// differently. Extended mode, (?x) alone or with other flags, makes Java and
+// PostgreSQL ignore white space in the pattern, so a{1, } is a{1,} there and
+// literal text in RE2, which does not have the flag. A standalone flag group,
+// such as (?i) or (?-s), is allowed only at the start of the pattern: after an
+// atom RE2 attaches a quantifier that follows the group to the atom, so
+// (a+)(?i)+b is (a+)+b, which the nested-quantifier check would not see, and
+// PostgreSQL, MySQL and Java reject the pattern. The flags other than (?i)
+// that a group may set are refused here as before: (?m), (?s) and (?-...).
+// pattern is the one maskLiterals returns.
+func checkInlineFlags(pattern string) error {
+	for i := 0; i+1 < len(pattern); i++ {
+		if pattern[i] != '(' || pattern[i+1] != '?' {
+			continue
+		}
+		j := i + 2
+		for j < len(pattern) && (isASCIILetter(pattern[j]) || pattern[j] == '-') {
+			j++
+		}
+		if j == i+2 || j == len(pattern) || (pattern[j] != ')' && pattern[j] != ':') {
+			continue // (?:, (?=, (?P<name>, ... or no flag group
+		}
+		flags := pattern[i+2 : j]
+		switch {
+		case strings.ContainsRune(flags, 'x'):
+			return errors.New("extended mode (?x) is not supported")
+		case strings.ContainsAny(flags, "ms-"):
+			return errors.New("inline flags other than (?i) are not supported")
+		case pattern[j] == ')' && i > 0:
+			return errors.New("an inline flag group such as (?i) is supported only at the start of the pattern")
+		}
+	}
+	return nil
+}
+
+func isASCIILetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+// checkBraces refuses a { that does not open a well-formed counted repetition
+// where the engines disagree on it or the dialect's engine rejects it. A
+// well-formed count is {n}, {n,} or {n,m}, of ASCII digits with no spaces and
+// no leading zero on a number of more than one digit (countedRepeatAt). A
+// count with a space or such a leading zero, {1, } or {01,2}, is refused on
+// every dialect: RE2 reads it as literal text, and PostgreSQL, MySQL and Java
+// as a count or an error. Any other brace, such as {x}, {red,blue} or a {
+// with no closing }, is literal text in RE2 and is refused where braces says
+// the engine rejects it. pattern is the one maskLiterals returns, so a brace
+// in a bracket expression or after a backslash, \{ or \p{L}, is not seen.
+func checkBraces(pattern string, braces BraceMode) error {
+	for i := 0; i < len(pattern); i++ {
+		if pattern[i] != '{' {
+			continue
+		}
+		if ok, _ := countedRepeatAt(pattern, i); ok {
+			continue
+		}
+		if text, ok := ambiguousCountAt(pattern, i); ok {
+			return fmt.Errorf("repetition count %s has a space or a leading zero, which regex engines read differently; write it as {n}, {n,} or {n,m}", text)
+		}
+		switch braces {
+		case BracesLiteral:
+		case BracesLiteralBeforeNonDigit:
+			if i+1 < len(pattern) && isASCIIDigit(pattern[i+1]) {
+				return errors.New("a { followed by a digit must open a repetition count {n}, {n,} or {n,m} on this dialect")
+			}
+		default:
+			return errors.New("a { must open a repetition count {n}, {n,} or {n,m} on this dialect; write a literal brace as \\{")
+		}
+	}
+	return nil
+}
+
+// ambiguousCountAt reports whether pattern[i:] opens with a brace that holds
+// only digits, commas and white space, at least one digit, and a space or a
+// number of more than one digit with a leading zero, such as {01,2}, {1, } or
+// { 3}, and returns the brace.
+func ambiguousCountAt(pattern string, i int) (string, bool) {
+	end := strings.IndexByte(pattern[i:], '}')
+	if end < 0 {
+		return "", false
+	}
+	body := pattern[i+1 : i+end]
+	digits, space, leadingZero := false, false, false
+	for k := 0; k < len(body); k++ {
+		c := body[k]
+		switch {
+		case isASCIIDigit(c):
+			digits = true
+			if c == '0' && (k == 0 || !isASCIIDigit(body[k-1])) && k+1 < len(body) && isASCIIDigit(body[k+1]) {
+				leadingZero = true
+			}
+		case c == ',':
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v':
+			space = true
+		default:
+			return "", false
+		}
+	}
+	if !digits || (!space && !leadingZero) {
+		return "", false
+	}
+	return pattern[i : i+end+1], true
+}
+
+func isASCIIDigit(c byte) bool { return c >= '0' && c <= '9' }
+
 // checkNestedQuantifiers rejects a quantified group that itself contains a
 // quantifier (the (a+)+ catastrophic-backtracking shape). It tracks, per open
 // group, whether a quantifier has been seen inside it, and when a group closes
@@ -242,7 +376,8 @@ func checkNestedQuantifiers(pattern string) error {
 // alternatives. A | outside every group, as in a|b+, an alternation in a
 // group that is not repeated, (?:a|b)c+, a bounded repetition, (a|b){3} or
 // (a|b)?, and a brace that opens no counted repetition, (a|b){red,blue},
-// which RE2 reads as literal text, are not refused. The pattern is the
+// which RE2 reads as literal text (checkBraces refuses it where the engine
+// does not), are not refused here. The pattern is the
 // one maskLiterals returns, so a | in a bracket expression or after a
 // backslash is no alternation.
 func hasQuantifiedAlternation(pattern string) bool {
@@ -297,32 +432,44 @@ func quantifierAt(pattern string, i int) bool {
 	return ok
 }
 
-// countedRepeatAt reports whether pattern[i:] opens with a counted
-// repetition, {n}, {n,} or {n,m}, and whether it has a comma. RE2 reads any
-// other brace, such as {red,blue}, {,3} or {2,x}, as literal text.
+// countedRepeatAt reports whether pattern[i:] opens with a well-formed
+// counted repetition, {n}, {n,} or {n,m}, and whether it has a comma. Each
+// number is ASCII digits with no leading zero unless it is 0. checkBraces
+// refuses, or lets through as literal text, every other brace.
 func countedRepeatAt(pattern string, i int) (ok, comma bool) {
 	if i >= len(pattern) || pattern[i] != '{' {
 		return false, false
 	}
-	j := i + 1
-	start := j
-	for j < len(pattern) && pattern[j] >= '0' && pattern[j] <= '9' {
-		j++
-	}
-	if j == start {
+	j, ok := countNumberEnd(pattern, i+1)
+	if !ok {
 		return false, false
 	}
 	if j < len(pattern) && pattern[j] == ',' {
 		comma = true
 		j++
-		for j < len(pattern) && pattern[j] >= '0' && pattern[j] <= '9' {
-			j++
+		if j < len(pattern) && isASCIIDigit(pattern[j]) {
+			if j, ok = countNumberEnd(pattern, j); !ok {
+				return false, false
+			}
 		}
 	}
 	if j < len(pattern) && pattern[j] == '}' {
 		return true, comma
 	}
 	return false, false
+}
+
+// countNumberEnd returns the offset just past the number of a count that
+// starts at pattern[i], and false if there is none or it has a leading zero.
+func countNumberEnd(pattern string, i int) (int, bool) {
+	j := i
+	for j < len(pattern) && isASCIIDigit(pattern[j]) {
+		j++
+	}
+	if j == i || (pattern[i] == '0' && j-i > 1) {
+		return j, false
+	}
+	return j, true
 }
 
 // maxGroupDepth returns the deepest level of nested (unescaped) groups.

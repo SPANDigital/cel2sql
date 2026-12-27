@@ -1,6 +1,7 @@
 package cel2sql_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -140,5 +141,58 @@ func TestRegexNestedQuantifierBehindBracketExpression(t *testing.T) {
 		requireConvertError(t, `name.matches("(a|[)a])*b")`, d, cel2sql.ErrInvalidRegexPattern)
 		requireConvertError(t, `name.matches("(a|(?:aa))+b")`, d, cel2sql.ErrInvalidRegexPattern)
 		requireConvertError(t, `name.matches("(?:a|(?:aa))*b")`, d, cel2sql.ErrInvalidRegexPattern)
+	}
+}
+
+// requireConverts checks that both conversions of expr succeed.
+func requireConverts(t *testing.T, expr string, d dialect.Dialect) {
+	t.Helper()
+	ast, issues := fixesEnv(t).Compile(expr)
+	require.NoError(t, issues.Err(), expr)
+	opts := append([]cel2sql.ConvertOption{cel2sql.WithDialect(d)}, fixesOpts...)
+	_, err := cel2sql.Convert(ast, opts...)
+	require.NoError(t, err, "Convert(%s) on %s", expr, d.Name())
+	_, err = cel2sql.ConvertParameterized(ast, opts...)
+	require.NoError(t, err, "ConvertParameterized(%s) on %s", expr, d.Name())
+}
+
+// An inline flag group is allowed only at the start of the pattern: after an
+// atom RE2 attaches a following quantifier to the atom, so (a+)(?i)+b is
+// (a+)+b. Extended mode (?x) is refused: Java and PostgreSQL ignore the space
+// in {1, }, which RE2 reads as literal text. A count with a leading zero or a
+// space is read differently by the engines and is refused too. Any other brace
+// that opens no count is literal text in RE2 (DuckDB, BigQuery) and, before a
+// non-digit, in PostgreSQL, and fails to compile in Java (Spark, OpenSearch)
+// and ICU (MySQL), so it is refused there.
+func TestRegexFlagGroupsAndBraces(t *testing.T) {
+	pg, my, duck, bq, sp, osd := postgres.New(), mysql.New(), duckdb.New(), bigquery.New(), spark.New(), opensearch.New()
+	all := []dialect.Dialect{pg, my, duck, bq, sp, osd}
+	for _, d := range all {
+		for _, p := range []string{
+			`abc(?i)`, `(a+)(?i)+b`, `(a|aa)(?i)+b`, `a(?U)b`,
+			`(?x)abc`, `(?x)(a+){1, }b`, `(?ix)abc`, `(?x:a b)`,
+			`(a|b){01,2}`, `a{01}`, `a{1, }`, `a{ 1}`,
+		} {
+			requireConvertError(t, `name.matches("`+strings.ReplaceAll(p, `\`, `\\`)+`")`, d, cel2sql.ErrInvalidRegexPattern)
+		}
+		for _, p := range []string{`(?i)abc`, `(?:ab)+`, `a{3}`, `a{0,10}`, `(a|b){3}`} {
+			requireConverts(t, `name.matches("`+p+`")`, d)
+		}
+	}
+	for _, p := range []string{`(a{x}b)+`, `(a+){x}`, `(a|b){red,blue}`, `(a|b){,3}x`, `a{`} {
+		for _, d := range []dialect.Dialect{pg, duck, bq} {
+			requireConverts(t, `name.matches("`+p+`")`, d)
+		}
+		for _, d := range []dialect.Dialect{my, sp, osd} {
+			requireConvertError(t, `name.matches("`+p+`")`, d, cel2sql.ErrInvalidRegexPattern)
+		}
+	}
+	for _, p := range []string{`(a|b){2,x}`, `a{2`, `a{1,2,3}`} {
+		for _, d := range []dialect.Dialect{duck, bq} {
+			requireConverts(t, `name.matches("`+p+`")`, d)
+		}
+		for _, d := range []dialect.Dialect{pg, my, sp, osd} {
+			requireConvertError(t, `name.matches("`+p+`")`, d, cel2sql.ErrInvalidRegexPattern)
+		}
 	}
 }

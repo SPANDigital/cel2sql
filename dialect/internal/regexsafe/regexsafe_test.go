@@ -38,10 +38,15 @@ func TestValidate_SafePatterns(t *testing.T) {
 		"(a|b){2,x}",
 		"(a{x}b)+",
 		"(a+){x}",
+		"a{0}", "a{0,}", "a{0,0}", "a{10}", "a{1,10}", // no leading zero on 0 or 10
+		`a\{01,2}`,                            // an escaped brace
+		`a[{]01,2}`,                           // a brace in a bracket expression
+		"(?i)abc",                             // a flag group at the start
+		"(?i:a)+b",                            // a scoped flag group
 		strings.Repeat("a", MaxPatternLength), // exactly at the length limit
 	}
 	for _, p := range safe {
-		if err := Validate(p); err != nil {
+		if err := Validate(p, BracesLiteral); err != nil {
 			t.Errorf("Validate(%q) = %v, want nil", p, err)
 		}
 	}
@@ -60,6 +65,16 @@ func TestValidate_RejectsWithDescriptiveMessage(t *testing.T) {
 		{"named_group", "(?P<name>x)", "named capture groups"},
 		{"inline_flag_m", "(?m)^x", "inline flags other than"},
 		{"inline_flag_s", "(?s).x", "inline flags other than"},
+		{"inline_flag_after_text", "abc(?i)", "only at the start"},
+		{"inline_flag_quantified_after_group", "(a+)(?i)+b", "only at the start"},
+		{"inline_flag_quantified_after_alternation", "(a|aa)(?i)+b", "only at the start"},
+		{"inline_flag_ungreedy_after_text", "a(?U)b", "only at the start"},
+		{"inline_flag_negated_after_text", "a(?-i)b", "inline flags other than"},
+		{"extended", "(?x)a b", "extended mode"},
+		{"extended_spaced_count", "(?x)(a+){1, }b", "extended mode"},
+		{"extended_combined", "(?ix)a", "extended mode"},
+		{"extended_scoped", "(?x:a b)", "extended mode"},
+		{"extended_after_text", "a(?x)", "extended mode"},
 		{"double_star", "a**", "nested quantifiers"},
 		{"double_plus", "a++", "nested quantifiers"},
 		{"nested_quantified_group", "(a+)+", "nested quantifiers"},
@@ -94,7 +109,7 @@ func TestValidate_RejectsWithDescriptiveMessage(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := Validate(tc.pattern)
+			err := Validate(tc.pattern, BracesLiteral)
 			if err == nil {
 				t.Fatalf("Validate(%q) = nil, want error containing %q", tc.pattern, tc.wantSub)
 			}
@@ -108,8 +123,56 @@ func TestValidate_RejectsWithDescriptiveMessage(t *testing.T) {
 // TestValidate_InvalidPatternCaughtByCompile covers a malformed pattern that the
 // heuristic checks do not flag but RE2 cannot compile.
 func TestValidate_InvalidPatternCaughtByCompile(t *testing.T) {
-	err := Validate("[unterminated")
+	err := Validate("[unterminated", BracesLiteral)
 	if err == nil || !strings.Contains(err.Error(), "invalid regex pattern") {
 		t.Errorf("Validate(unterminated class) = %v, want 'invalid regex pattern'", err)
+	}
+}
+
+// TestValidate_Braces covers a { that opens no well-formed counted repetition
+// in each reading of it: literal text in RE2, literal text before a non-digit
+// in PostgreSQL's ARE, and an error in Java and ICU. A count with a space or a
+// leading zero is refused in every reading.
+func TestValidate_Braces(t *testing.T) {
+	const ok, refused = true, false
+	cases := []struct {
+		pattern               string
+		literal, ARE, onlyNum bool
+	}{
+		{"a{3}", ok, ok, ok},
+		{"a{3,}", ok, ok, ok},
+		{"a{3,5}", ok, ok, ok},
+		{"(a|b){3}", ok, ok, ok},
+		{"(a|b){01,2}", refused, refused, refused},
+		{"a{01}", refused, refused, refused},
+		{"a{00}", refused, refused, refused},
+		{"a{1,02}", refused, refused, refused},
+		{"a{1, }", refused, refused, refused},
+		{"a{ 1}", refused, refused, refused},
+		{"a{1 ,2}", refused, refused, refused},
+		{"(a{x}b)+", ok, ok, refused},
+		{"(a+){x}", ok, ok, refused},
+		{"(a|b){red,blue}", ok, ok, refused},
+		{"(a|b){,3}x", ok, ok, refused},
+		{"{x}", ok, ok, refused},
+		{"a{", ok, ok, refused},
+		{"a{}", ok, ok, refused},
+		{"(a|b){2,x}", ok, refused, refused},
+		{"a{2", ok, refused, refused},
+		{"a{1,2,3}", ok, refused, refused},
+	}
+	for _, tc := range cases {
+		for _, m := range []struct {
+			mode BraceMode
+			want bool
+		}{{BracesLiteral, tc.literal}, {BracesLiteralBeforeNonDigit, tc.ARE}, {BracesCountOnly, tc.onlyNum}} {
+			err := Validate(tc.pattern, m.mode)
+			if m.want && err != nil {
+				t.Errorf("Validate(%q, %d) = %v, want nil", tc.pattern, m.mode, err)
+			}
+			if !m.want && err == nil {
+				t.Errorf("Validate(%q, %d) = nil, want an error", tc.pattern, m.mode)
+			}
+		}
 	}
 }
