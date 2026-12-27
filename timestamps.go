@@ -447,9 +447,11 @@ func (con *converter) timestampMove(expr *exprpb.Expr) (*exprpb.Expr, dialect.Ti
 
 // timestampOperand describes the timestamp expr for a
 // dialect.TimestampComparisonWriter. timestamp(s) of a string is written as
-// s alone: a literal, with Literal and Text set, and any other string too,
-// since the dialect's cast of one, such as SQLite's datetime(x), may drop
-// its fraction of a second before the comparison reads it. Anything else is
+// s alone: a literal, with Literal and Text set, and any other value that is
+// not already a timestamp too, a string column or a dyn JSON value such as
+// page.seen, since the dialect's cast of one, such as SQLite's datetime(x),
+// may drop its fraction of a second before the comparison reads it.
+// timestamp(ts) of a timestamp is ts, described as ts is. Anything else is
 // written as it otherwise is.
 func (con *converter) timestampOperand(expr *exprpb.Expr) dialect.TimestampOperand {
 	if call := expr.GetCallExpr(); call != nil && call.GetFunction() == overloads.TypeConvertTimestamp &&
@@ -464,9 +466,12 @@ func (con *converter) timestampOperand(expr *exprpb.Expr) dialect.TimestampOpera
 				}
 			}
 		}
-		if con.getType(arg).GetPrimitive() == exprpb.Type_STRING {
-			return dialect.TimestampOperand{Write: func() error { return con.visit(arg) }}
+		if isTimestampType(con.getType(arg)) {
+			// timestamp(ts) is ts: its own operand, a literal or a
+			// column, keeps the form it has without the conversion.
+			return con.timestampOperand(arg)
 		}
+		return dialect.TimestampOperand{Write: func() error { return con.visit(arg) }}
 	}
 	return dialect.TimestampOperand{Write: func() error { return con.visit(expr) }}
 }

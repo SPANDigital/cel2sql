@@ -1,6 +1,7 @@
 package cel2sql_test
 
 import (
+	"context"
 	"testing"
 
 	"cel.dev/cel-go/cel"
@@ -157,4 +158,51 @@ func TestSQLiteNonLiteralTimestampComparison(t *testing.T) {
 			sqlite.New(): {sql: `CAST(strftime('%H', datetime(pattern)) AS INTEGER) = 8`},
 		},
 	})
+}
+
+// In a comparison, timestamp(x) of a dyn value, such as a field of a JSON
+// map, is julianday(x) too, and keeps the fraction that datetime(x) would
+// drop; timestamp(ts) of a timestamp is ts, without datetime(ts).
+func TestSQLiteDynTimestampComparison(t *testing.T) {
+	env, err := cel.NewEnv(
+		cel.Variable("page", cel.MapType(cel.StringType, cel.DynType)),
+		cel.Variable("created_at", cel.TimestampType),
+	)
+	require.NoError(t, err)
+	opts := []cel2sql.ConvertOption{cel2sql.WithJSONVariables("page")}
+	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
+		`timestamp(page.seen) == created_at`: {
+			sqlite.New(): {sql: `julianday(json_extract(page, '$.seen')) = julianday(created_at)`},
+		},
+		`timestamp(page.seen) + duration("1s") > created_at`: {
+			sqlite.New(): {sql: `julianday(json_extract(page, '$.seen'), '+1 seconds') > julianday(created_at)`},
+		},
+		`timestamp(timestamp("2024-01-01T00:20:00.1Z")) < created_at`: {
+			sqlite.New(): {sql: `julianday('2024-01-01T00:20:00.1Z') < julianday(created_at)`},
+		},
+		`timestamp(created_at) == created_at`: {
+			sqlite.New(): {sql: `julianday(created_at) = julianday(created_at)`},
+		},
+	})
+	if testing.Short() {
+		return
+	}
+	// Rows on SQLite: page.seen and created_at hold fractions written with
+	// other numbers of digits. CEL selects rows 1 and 2 for the equality,
+	// and row 3 for <.
+	ctx := context.Background()
+	conn := singleConn(ctx, t, "sqlite", ":memory:")
+	for _, stmt := range []string{
+		`CREATE TABLE events (id INTEGER PRIMARY KEY, page TEXT, created_at TEXT)`,
+		`INSERT INTO events VALUES (1, '{"seen":"2024-01-01T00:20:00.100Z"}', '2024-01-01 00:20:00.1')`,
+		`INSERT INTO events VALUES (2, '{"seen":"2024-01-01 00:20:00.25"}', '2024-01-01 00:20:00.250')`,
+		`INSERT INTO events VALUES (3, '{"seen":"2024-01-01T00:20:00Z"}', '2024-01-01 00:20:00.5')`,
+	} {
+		_, err := conn.ExecContext(ctx, stmt)
+		require.NoError(t, err, stmt)
+	}
+	checkBothForms(ctx, t, conn, env, sqlite.New(), opts, "events", `timestamp(page.seen) == created_at`, []int64{1, 2})
+	checkBothForms(ctx, t, conn, env, sqlite.New(), opts, "events", `timestamp(page.seen) < created_at`, []int64{3})
+	// datetime(created_at) dropped the fraction of every row.
+	checkBothForms(ctx, t, conn, env, sqlite.New(), opts, "events", `timestamp(created_at) == created_at`, []int64{1, 2, 3})
 }

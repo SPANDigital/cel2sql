@@ -869,7 +869,8 @@ type SplitDelimiterQuoter interface {
 // converter hands it to a TimestampComparisonWriter.
 type TimestampOperand struct {
 	// Write writes the timestamp. For timestamp(s) of a string s, a literal
-	// or not, it writes s alone (a literal inline or as a bind placeholder);
+	// or not, or of a dyn value such as a JSON field, it writes s alone (a
+	// literal inline or as a bind placeholder);
 	// for any other timestamp, the expression as the dialect otherwise
 	// writes it.
 	Write func() error
