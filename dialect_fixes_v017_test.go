@@ -159,7 +159,9 @@ func requireConverts(t *testing.T, expr string, d dialect.Dialect) {
 // An inline flag group is allowed only at the start of the pattern: after an
 // atom RE2 attaches a following quantifier to the atom, so (a+)(?i)+b is
 // (a+)+b. Extended mode (?x) is refused: Java and PostgreSQL ignore the space
-// in {1, }, which RE2 reads as literal text. A count with a leading zero or a
+// in {1, }, which RE2 reads as literal text. So is a flag group with white
+// space in it, (?x ) or (? i), which Java reads, and quoted text \Q...\E:
+// (a+)\Q\E+b is (a+)+b. A count with a leading zero or a
 // space is read differently by the engines and is refused too. Any other brace
 // that opens no count is literal text in RE2 (DuckDB, BigQuery) and, before a
 // non-digit, in PostgreSQL, and fails to compile in Java (Spark, OpenSearch)
@@ -171,6 +173,8 @@ func TestRegexFlagGroupsAndBraces(t *testing.T) {
 		for _, p := range []string{
 			`abc(?i)`, `(a+)(?i)+b`, `(a|aa)(?i)+b`, `a(?U)b`,
 			`(?x)abc`, `(?x)(a+){1, }b`, `(?ix)abc`, `(?x:a b)`,
+			`(?x )(a+) +b`, `(?x :(a+) +b)`, `(?ix)a`, `(? i)a`, `(?i x)a`,
+			`(a+)\Q\E+b`, `(a|aa)\Q\E+b`, `a\Qb\Ec`, `\Q[\E(a+)+]`,
 			`(a|b){01,2}`, `a{01}`, `a{1, }`, `a{ 1}`,
 		} {
 			requireConvertError(t, `name.matches("`+strings.ReplaceAll(p, `\`, `\\`)+`")`, d, cel2sql.ErrInvalidRegexPattern)

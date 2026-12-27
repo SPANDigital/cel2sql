@@ -43,6 +43,8 @@ func TestValidate_SafePatterns(t *testing.T) {
 		`a[{]01,2}`,                           // a brace in a bracket expression
 		"(?i)abc",                             // a flag group at the start
 		"(?i:a)+b",                            // a scoped flag group
+		`\\Q`,                                 // an escaped backslash and then Q
+		"(?:a b)",                             // a space in a group, not in its flags
 		strings.Repeat("a", MaxPatternLength), // exactly at the length limit
 	}
 	for _, p := range safe {
@@ -89,7 +91,22 @@ func TestValidate_RejectsWithDescriptiveMessage(t *testing.T) {
 		{"nested_quantifier_negated_class_leading_bracket", "([^])a]+)+b", "nested quantifiers"},
 		{"nested_quantifier_class_with_posix_class", "([[:alpha:])]+)+b", "nested quantifiers"},
 		{"nested_quantifier_class_escaped_bracket", `([\])a]+)+b`, "nested quantifiers"},
-		{"nested_quantifier_after_quoted_bracket", `\Q[\E(a+)+]`, "nested quantifiers"},
+		// Quoted text is refused, empty or not: read as one character, an
+		// empty quote hid the quantifier on the group before it.
+		{"quoted_bracket", `\Q[\E(a+)+]`, "quoted text"},
+		{"quoted_empty_after_group", `(a+)\Q\E+b`, "quoted text"},
+		{"quoted_empty_after_alternation", `(a|aa)\Q\E+b`, "quoted text"},
+		{"quoted_text", `a\Qb\Ec`, "quoted text"},
+		{"quoted_to_end", `a\Qb`, "quoted text"},
+		{"quoted_in_bracket", `[\Q]\E]`, "quoted text"},
+		// White space in a flag group: Java skips it once x is on, so
+		// (?x )(a+) +b is (a+)+b there.
+		{"extended_space_in_group", "(?x )(a+) +b", "extended mode"},
+		{"extended_space_before_colon", "(?x :(a+) +b)", "extended mode"},
+		{"space_before_flag", "(? i)a", "white space"},
+		{"space_between_flags", "(?i x)a", "extended mode"},
+		{"space_in_scoped_group", "(?i :a)", "white space"},
+		{"tab_in_group", "(?i\t)a", "white space"},
 		// An alternation in a group nested in the repeated one.
 		{"quantified_alternation_nested_non_capturing", "(a|(?:aa))+b", "quantified alternation"},
 		{"quantified_alternation_both_non_capturing", "(?:a|(?:aa))*b", "quantified alternation"},

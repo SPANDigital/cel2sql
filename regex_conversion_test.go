@@ -154,6 +154,16 @@ func TestRegexConversion_UnsupportedFeatures(t *testing.T) {
 			pattern:       `(?s)test.+`,
 			wantErrorText: "inline flags other than",
 		},
+		{
+			name:          "quoted_text",
+			pattern:       `\Q\d\E\d`,
+			wantErrorText: "quoted text",
+		},
+		{
+			name:          "quoted_text_to_end",
+			pattern:       `\d\Q\d`,
+			wantErrorText: "quoted text",
+		},
 	}
 
 	for _, tt := range tests {
@@ -321,10 +331,10 @@ func TestRegexConversion_BackwardCompatibility(t *testing.T) {
 }
 
 // TestRegexConversion_PostgreSQLRewriteOnlyClassEscapes checks that on
-// PostgreSQL only a class escape outside a bracket expression, an escape and
-// \Q...\E is rewritten (conformance SPEC.md, "Rewriting regular expressions"),
-// and that \B is the zero-width \Y, not a bracket expression that consumes a
-// character.
+// PostgreSQL only a class escape outside a bracket expression or an escape is
+// rewritten (conformance SPEC.md, "Rewriting regular expressions"), and that
+// \B is the zero-width \Y, not a bracket expression that consumes a
+// character. Quoted text \Q...\E is refused (TestRegexConversion_UnsupportedFeatures).
 func TestRegexConversion_PostgreSQLRewriteOnlyClassEscapes(t *testing.T) {
 	env, err := cel.NewEnv(cel.Variable("text", cel.StringType))
 	require.NoError(t, err)
@@ -341,8 +351,6 @@ func TestRegexConversion_PostgreSQLRewriteOnlyClassEscapes(t *testing.T) {
 		{"bracket_negated_close_first", `[^]\w]\w`, `text ~ '[^]\w][[:alnum:]_]'`},
 		{"posix_class_in_bracket", `[[:alpha:]\s]\s`, `text ~ '[[:alpha:]\s][[:space:]]'`},
 		{"escaped_backslash", `\\d`, `text ~ '\\d'`},
-		{"quoted_text", `\Q\d\E\d`, `text ~ '\Q\d\E[[:digit:]]'`},
-		{"quoted_text_to_end", `\d\Q\d`, `text ~ '[[:digit:]]\Q\d'`},
 		{"group_opening_in_bracket", `^(?:[(?:])`, `text ~ '^(?:[(?:])'`},
 		{"escaped_parenthesis", `^\(?:`, `text ~ '^\(?:'`},
 	}

@@ -55,19 +55,28 @@ const (
 // Callers should strip any leading (?i) case-insensitivity flag before calling
 // Validate (the flag's handling is dialect-specific); Validate still rejects
 // inline flags other than (?i), an inline flag group anywhere but at the start
-// of the pattern, and extended mode (?x). It returns a non-nil error describing
-// the first problem found, or nil if the pattern is safe to convert.
+// of the pattern, extended mode (?x), white space in a flag group and quoted
+// text \Q...\E. It returns a non-nil error describing the first problem
+// found, or nil if the pattern is safe to convert.
 func Validate(pattern string, braces BraceMode) error {
 	// 1. Length cap to bound the cost of every subsequent scan.
 	if len(pattern) > MaxPatternLength {
 		return fmt.Errorf("pattern length %d exceeds limit of %d characters", len(pattern), MaxPatternLength)
 	}
 
+	// Quoted text, \Q...\E, is refused on every dialect: read as one
+	// character it hides a quantifier that follows an empty quote, so
+	// (a+)\Q\E+b, which is (a+)+b, passed the nested-quantifier check, and
+	// the engines do not all read it the same way.
+	if hasQuotedText(pattern) {
+		return errors.New("quoted text \\Q...\\E is not supported")
+	}
+
 	// The structural checks below read the pattern with each bracket
-	// expression, escape and quoted text replaced by one ordinary character
-	// (see maskLiterals): a ( ) | or quantifier inside [...] is a member of
-	// the set, not syntax, and read as syntax it could close a group early
-	// and hide a nested quantifier: ([)*a]+)+b is ([...]+)+b.
+	// expression and escape replaced by one ordinary character (see
+	// maskLiterals): a ( ) | or quantifier inside [...] is a member of the
+	// set, not syntax, and read as syntax it could close a group early and
+	// hide a nested quantifier: ([)*a]+)+b is ([...]+)+b.
 	masked := maskLiterals(pattern)
 
 	// 2. Reject features RE2 forbids or that cel2sql does not translate.
@@ -126,32 +135,38 @@ func Validate(pattern string, braces BraceMode) error {
 	return nil
 }
 
+// hasQuotedText reports whether pattern has a \Q escape anywhere, in a
+// bracket expression too. An escaped backslash, \\Q, is a backslash and then
+// Q, and is not one.
+func hasQuotedText(pattern string) bool {
+	for i := 0; i+1 < len(pattern); i++ {
+		if pattern[i] == '\\' {
+			if pattern[i+1] == 'Q' {
+				return true
+			}
+			i++
+		}
+	}
+	return false
+}
+
 // maskLiterals returns pattern with each piece that matches a character, and
 // holds no group, alternation or quantifier, replaced by the single character
-// x: a bracket expression from [ to the ] that closes it, an escape such as \(
-// or \d (with its braces, for \p{Greek} and \x{41}), and quoted text from \Q
-// to \E or the end. In a bracket expression a ] right after the [ or after
-// [^ is a member, and so are a class such as [:alpha:] and an escaped
-// character. The result has the groups, alternations and quantifiers of the
-// pattern and nothing else that the structural checks read as syntax. An
-// unterminated bracket expression is left as it stands: the pattern does not
-// compile, and Validate rejects it.
+// x: a bracket expression from [ to the ] that closes it, and an escape such
+// as \( or \d (with its braces, for \p{Greek} and \x{41}). Validate refuses
+// quoted text, \Q...\E, before it calls maskLiterals. In a bracket expression
+// a ] right after the [ or after [^ is a member, and so are a class such as
+// [:alpha:] and an escaped character. The result has the groups, alternations
+// and quantifiers of the pattern and nothing else that the structural checks
+// read as syntax. An unterminated bracket expression is left as it stands:
+// the pattern does not compile, and Validate rejects it.
 func maskLiterals(pattern string) string {
 	var b strings.Builder
 	b.Grow(len(pattern))
 	for i := 0; i < len(pattern); {
 		switch pattern[i] {
 		case '\\':
-			if i+1 < len(pattern) && pattern[i+1] == 'Q' {
-				end := strings.Index(pattern[i+2:], `\E`)
-				if end < 0 {
-					i = len(pattern)
-				} else {
-					i += 2 + end + 2
-				}
-			} else {
-				i = skipEscape(pattern, i)
-			}
+			i = skipEscape(pattern, i)
 			b.WriteByte('x')
 		case '[':
 			end := bracketEnd(pattern, i)
@@ -212,7 +227,11 @@ func bracketEnd(pattern string, start int) int {
 // checkInlineFlags refuses an inline flag group that the engines read
 // differently. Extended mode, (?x) alone or with other flags, makes Java and
 // PostgreSQL ignore white space in the pattern, so a{1, } is a{1,} there and
-// literal text in RE2, which does not have the flag. A standalone flag group,
+// literal text in RE2, which does not have the flag. A flag group with white
+// space in it, (?x ), (?x :...), (? i) or (?i x), is refused as well: Java
+// skips the space once x is on, so (?x )(a+) +b is (a+)+b there. The flag
+// part of a group is every letter, - and white space after the (?, so x or a
+// space anywhere in it is refused whatever follows. A standalone flag group,
 // such as (?i) or (?-s), is allowed only at the start of the pattern: after an
 // atom RE2 attaches a quantifier that follows the group to the atom, so
 // (a+)(?i)+b is (a+)+b, which the nested-quantifier check would not see, and
@@ -225,16 +244,20 @@ func checkInlineFlags(pattern string) error {
 			continue
 		}
 		j := i + 2
-		for j < len(pattern) && (isASCIILetter(pattern[j]) || pattern[j] == '-') {
+		for j < len(pattern) && (isASCIILetter(pattern[j]) || pattern[j] == '-' || isASCIISpace(pattern[j])) {
 			j++
-		}
-		if j == i+2 || j == len(pattern) || (pattern[j] != ')' && pattern[j] != ':') {
-			continue // (?:, (?=, (?P<name>, ... or no flag group
 		}
 		flags := pattern[i+2 : j]
 		switch {
 		case strings.ContainsRune(flags, 'x'):
 			return errors.New("extended mode (?x) is not supported")
+		case strings.ContainsAny(flags, " \t\n\r\f\v"):
+			return errors.New("white space in an inline flag group is not supported")
+		}
+		if j == i+2 || j == len(pattern) || (pattern[j] != ')' && pattern[j] != ':') {
+			continue // (?:, (?=, (?P<name>, ... or no flag group
+		}
+		switch {
 		case strings.ContainsAny(flags, "ms-"):
 			return errors.New("inline flags other than (?i) are not supported")
 		case pattern[j] == ')' && i > 0:
@@ -242,6 +265,10 @@ func checkInlineFlags(pattern string) error {
 		}
 	}
 	return nil
+}
+
+func isASCIISpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
 }
 
 func isASCIILetter(c byte) bool {
