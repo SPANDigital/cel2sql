@@ -63,7 +63,9 @@ func TestRegexConversion_CaseInsensitive(t *testing.T) {
 	}
 }
 
-// TestRegexConversion_NonCapturingGroups tests that (?:...) is converted to (...)
+// TestRegexConversion_NonCapturingGroups tests that (?:...) reaches PostgreSQL
+// as written: its ARE reads non-capturing groups (conformance SPEC.md,
+// "Rewriting regular expressions").
 func TestRegexConversion_NonCapturingGroups(t *testing.T) {
 	env, err := cel.NewEnv(
 		cel.Variable("text", cel.StringType),
@@ -78,17 +80,17 @@ func TestRegexConversion_NonCapturingGroups(t *testing.T) {
 		{
 			name:        "simple_non_capturing_group",
 			celExpr:     `text.matches(r"(?:abc)")`,
-			wantPattern: "(abc)",
+			wantPattern: "'(?:abc)'",
 		},
 		{
 			name:        "non_capturing_with_alternation",
 			celExpr:     `text.matches(r"(?:cat|dog)")`,
-			wantPattern: "(cat|dog)",
+			wantPattern: "'(?:cat|dog)'",
 		},
 		{
 			name:        "nested_non_capturing",
 			celExpr:     `text.matches(r"(?:(?:a|b)c)")`,
-			wantPattern: "((a|b)c)",
+			wantPattern: "'(?:(?:a|b)c)'",
 		},
 	}
 
@@ -100,9 +102,7 @@ func TestRegexConversion_NonCapturingGroups(t *testing.T) {
 			sql, err := cel2sql.Convert(ast)
 			require.NoError(t, err)
 
-			// Check that (?:) is converted to (
-			assert.NotContains(t, sql, "(?:", "Pattern should not contain (?:")
-			assert.Contains(t, sql, tt.wantPattern, "SQL should contain converted pattern %s", tt.wantPattern)
+			assert.Contains(t, sql, tt.wantPattern, "SQL should contain the pattern unchanged: %s", tt.wantPattern)
 		})
 	}
 }
@@ -153,6 +153,16 @@ func TestRegexConversion_UnsupportedFeatures(t *testing.T) {
 			name:          "dotall_flag",
 			pattern:       `(?s)test.+`,
 			wantErrorText: "inline flags other than",
+		},
+		{
+			name:          "quoted_text",
+			pattern:       `\Q\d\E\d`,
+			wantErrorText: "quoted text",
+		},
+		{
+			name:          "quoted_text_to_end",
+			pattern:       `\d\Q\d`,
+			wantErrorText: "quoted text",
 		},
 	}
 
@@ -246,8 +256,8 @@ func TestRegexConversion_CombinedFeatures(t *testing.T) {
 			name:         "case_insensitive_with_non_capturing",
 			celExpr:      `email.matches(r"(?i)(?:admin|user)@\w+\.com")`,
 			wantOperator: "~*",
-			wantContains: []string{"(admin|user)", "[[:alnum:]_]+"},
-			notContains:  []string{"(?i)", "(?:"},
+			wantContains: []string{"(?:admin|user)", "[[:alnum:]_]+"},
+			notContains:  []string{"(?i)"},
 		},
 		{
 			name:         "case_insensitive_with_char_classes",
@@ -316,6 +326,41 @@ func TestRegexConversion_BackwardCompatibility(t *testing.T) {
 			sql, err := cel2sql.Convert(ast)
 			require.NoError(t, err)
 			assert.NotEmpty(t, sql, "Should generate valid SQL")
+		})
+	}
+}
+
+// TestRegexConversion_PostgreSQLRewriteOnlyClassEscapes checks that on
+// PostgreSQL only a class escape outside a bracket expression or an escape is
+// rewritten (conformance SPEC.md, "Rewriting regular expressions"), and that
+// \B is the zero-width \Y, not a bracket expression that consumes a
+// character. Quoted text \Q...\E is refused (TestRegexConversion_UnsupportedFeatures).
+func TestRegexConversion_PostgreSQLRewriteOnlyClassEscapes(t *testing.T) {
+	env, err := cel.NewEnv(cel.Variable("text", cel.StringType))
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		pattern string
+		want    string
+	}{
+		{"word_boundary", `\bcat\b`, `text ~ '\ycat\y'`},
+		{"not_word_boundary", `\Bat\B`, `text ~ '\Yat\Y'`},
+		{"class_escape_in_bracket", `^[\d-]+$`, `text ~ '^[\d-]+$'`},
+		{"bracket_close_first", `[]\d]\d`, `text ~ '[]\d][[:digit:]]'`},
+		{"bracket_negated_close_first", `[^]\w]\w`, `text ~ '[^]\w][[:alnum:]_]'`},
+		{"posix_class_in_bracket", `[[:alpha:]\s]\s`, `text ~ '[[:alpha:]\s][[:space:]]'`},
+		{"escaped_backslash", `\\d`, `text ~ '\\d'`},
+		{"group_opening_in_bracket", `^(?:[(?:])`, `text ~ '^(?:[(?:])'`},
+		{"escaped_parenthesis", `^\(?:`, `text ~ '^\(?:'`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ast, issues := env.Compile(`text.matches(r"` + tt.pattern + `")`)
+			require.NoError(t, issues.Err())
+			sql, err := cel2sql.Convert(ast)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, sql)
 		})
 	}
 }

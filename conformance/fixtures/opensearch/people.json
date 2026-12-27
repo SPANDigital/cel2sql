@@ -42,6 +42,9 @@
       "id": {
         "type": "long"
       },
+      "mark": {
+        "type": "keyword"
+      },
       "name": {
         "type": "keyword"
       },

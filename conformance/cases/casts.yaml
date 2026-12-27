@@ -183,3 +183,45 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: casts/cast_double_string
+  note: |-
+    double() of a string with a fraction. Rows 2 and 3 are taller than 1.65; row 1 is exactly 1.65. On MySQL CAST(s AS DECIMAL), which the libraries emitted, is DECIMAL(10, 0) and rounds 1.65 to 2, so it selects nothing; CAST(s AS DOUBLE) needs MySQL 8.0.17 or later (SPEC.md, "double()").
+  cel: |-
+    height > double("1.65")
+  env: default
+  sql:
+    postgresql: |-
+      height > CAST('1.65' AS DOUBLE PRECISION)
+    mysql: |-
+      height > CAST('1.65' AS DOUBLE)
+    sqlite: |-
+      height > CAST('1.65' AS REAL)
+    duckdb: |-
+      height > CAST('1.65' AS DOUBLE)
+    bigquery: |-
+      height > CAST('1.65' AS FLOAT64)
+    spark: |-
+      height > CAST('1.65' AS DOUBLE)
+    opensearch: |-
+      height > CAST('1.65' AS DOUBLE)
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: casts/cast_double_int
+  note: |-
+    double() of an int column, divided by a double. Row 2's age is 17, half of it 8.5. Row 29's age is NULL, and CEL fails on double(null) (SPEC.md, "double()").
+  cel: double(age) / 2.0 == 8.5
+  env: default
+  sql:
+    postgresql: CAST(age AS DOUBLE PRECISION) / 2.0 = 8.5
+    mysql: CAST(age AS DOUBLE) / 2.0 = 8.5
+    sqlite: CAST(age AS REAL) / 2.0 = 8.5
+    duckdb: CAST(age AS DOUBLE) / 2.0 = 8.5
+    bigquery: CAST(age AS FLOAT64) / 2.0 = 8.5
+    spark: CAST(age AS DOUBLE) / 2.0 = 8.5
+    opensearch: CAST(age AS DOUBLE) / 2.0 = 8.5
+  rows:
+    dataset: people
+    ids: [2]

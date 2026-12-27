@@ -295,10 +295,15 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
-// WriteJSONExistence writes a BigQuery JSON key existence check.
+// WriteJSONExistence writes a BigQuery JSON key existence check,
+// JSON_QUERY(x, '$.k') IS NOT NULL. On a JSON value JSON_QUERY gives the JSON
+// value null for a key whose value is null, which is not SQL NULL, and SQL
+// NULL for a missing key; JSON_VALUE gives SQL NULL for both, and has() is
+// true of a key whose value is null (conformance SPEC.md, "has() on BigQuery
+// and Spark"). The form assumes a JSON column.
 func (d *Dialect) WriteJSONExistence(w *strings.Builder, _ bool, fieldName string, writeBase func() error) error {
 	escaped := escapeJSONFieldName(fieldName)
-	w.WriteString("JSON_VALUE(")
+	w.WriteString("JSON_QUERY(")
 	if err := writeBase(); err != nil {
 		return err
 	}
@@ -336,9 +341,10 @@ func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() erro
 	return nil
 }
 
-// WriteJSONExtractPath writes BigQuery JSON path existence using JSON_VALUE.
+// WriteJSONExtractPath writes BigQuery JSON path existence,
+// JSON_QUERY(x, '$.a.b') IS NOT NULL, as WriteJSONExistence does for one key.
 func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string, writeRoot func() error) error {
-	w.WriteString("JSON_VALUE(")
+	w.WriteString("JSON_QUERY(")
 	if err := writeRoot(); err != nil {
 		return err
 	}

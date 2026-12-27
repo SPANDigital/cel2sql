@@ -155,6 +155,13 @@ CEL uses RE2 character classes, which are automatically converted:
 | `\D` | `[^[:digit:]]` | Non-digits |
 | `\W` | `[^[:alnum:]_]` | Non-word characters |
 | `\S` | `[^[:space:]]` | Non-whitespace |
+| `\b` | `\y` | Word boundary (zero-width) |
+| `\B` | `\Y` | Not a word boundary (zero-width) |
+
+The rewrite is for PostgreSQL only, and only where the text is a class escape:
+an escape such as `\\d`, a bracket expression such as `[\d-]` (whose class
+escape PostgreSQL reads itself) and quoted text `\Q...\E` are passed as
+written. A non-capturing group `(?:...)` is passed unchanged on every dialect.
 
 ### Examples
 
@@ -230,6 +237,25 @@ field.matches(r"^[a-z]{3,5}$")
 field.matches(r"^ABC-?\d{4}$")
 // SQL: field ~ '^ABC-?[[:digit:]]{4}$'
 ```
+
+A count is ASCII digits with no spaces and no leading zero on a number of
+more than one digit. The regex engines disagree on any other brace, so it is
+refused, or passed as literal text where the dialect's engine reads it so:
+
+| Brace | DuckDB, BigQuery (RE2) | PostgreSQL | MySQL, Spark, OpenSearch |
+|-------|------------------------|------------|--------------------------|
+| `a{01,2}`, `a{1, }` (leading zero, space) | Refused | Refused | Refused |
+| `a{x}`, `(a\|b){red,blue}`, `a{` | Literal text | Literal text | Refused |
+| `a{2,x}`, `a{2` | Literal text | Refused | Refused |
+
+Write a literal brace as `\{` to match it on every dialect.
+
+## Inline Flags
+
+A flag group such as `(?i)` is accepted only at the start of the pattern:
+`abc(?i)` and `(a+)(?i)+b` are refused (RE2 attaches the `+` to the group
+before the flag, making `(a+)+b`). Extended mode `(?x)` is refused on every
+dialect, as are `(?m)`, `(?s)` and `(?-...)`.
 
 ## Groups and Alternation
 
@@ -388,10 +414,20 @@ field.matches(r"(a*)*")
 field.matches(r"(a+)*b")
 // Error: nested quantifiers detected
 
+// ❌ Rejected: a ) inside a bracket expression does not close the group
+field.matches(r"([)*a]+)+b")
+// Error: nested quantifiers detected
+
 // ✅ Allowed: Non-nested quantifiers
 field.matches(r"(abc)+")
 field.matches(r"a+b+c+")
+field.matches(r"(?:ab)+")
+field.matches(r"([+])+")
 ```
+
+A bracket expression, an escape and quoted text `\Q...\E` are each one
+character to these checks: a `(`, `)`, `|` or quantifier inside one is not
+syntax.
 
 #### 3. Capture Group Limit (20 groups)
 
@@ -415,6 +451,10 @@ field.matches(r"(a|a)+b")
 
 // ❌ Rejected: Subtle alternation issue
 field.matches(r"(x|xy)+y")
+// Error: quantified alternation detected
+
+// ❌ Rejected: the alternation is in a nested group
+field.matches(r"(a|(?:aa))+b")
 // Error: quantified alternation detected
 
 // ✅ Allowed: Safe alternation

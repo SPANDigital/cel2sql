@@ -18,12 +18,15 @@ func convertRE2ToMySQL(re2Pattern string) (string, bool, error) {
 		re2Pattern = re2Pattern[4:]
 	}
 
-	if err := regexsafe.Validate(re2Pattern); err != nil {
+	if err := regexsafe.Validate(re2Pattern, regexsafe.BracesCountOnly); err != nil {
 		return "", false, err
 	}
 
-	// Convert non-capturing groups (?:...) to regular groups (...).
-	pattern := strings.ReplaceAll(re2Pattern, "(?:", "(")
+	// The pattern reaches the engine as written: (?:...) is read natively,
+	// and rewriting the text "(?:" would also change a bracket expression
+	// such as [(?:] or an escape such as \(?: (conformance SPEC.md,
+	// "Rewriting regular expressions").
+	pattern := re2Pattern
 
 	return pattern, caseInsensitive, nil
 }

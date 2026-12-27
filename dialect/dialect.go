@@ -850,3 +850,30 @@ type ListMembershipNullPropagator interface {
 	// column is NULL.
 	ListMembershipPropagatesNull() bool
 }
+
+// SplitDelimiterQuoter is an optional interface for a dialect whose split
+// function reads its delimiter as a regular expression, where CEL's delimiter
+// is a plain string. Spark's split(s, d) takes a Java regular expression:
+// split('bob@example.com', '.') splits at every character. The converter
+// writes a string-literal delimiter as QuoteSplitDelimiter gives it, inline or
+// as the bound value, and fails with ErrUnsupportedFeature for a delimiter
+// that is not a literal, which cannot be quoted (conformance SPEC.md,
+// "Splitting a string").
+type SplitDelimiterQuoter interface {
+	// QuoteSplitDelimiter returns the pattern that matches delimiter as
+	// text. For Spark: a backslash before each of \^$.|?*+()[]{}.
+	QuoteSplitDelimiter(delimiter string) string
+}
+
+// TimestampLiteralWriter is an optional interface for a dialect whose
+// timestamp(s) of a string literal depends on the literal's fraction of a
+// second. MySQL's CAST(s AS DATETIME) is DATETIME(0), which rounds the
+// fraction, and SQLite's datetime(s) drops it (conformance SPEC.md, "Timestamp
+// literals"). The converter uses it for timestamp(s) where s is a string
+// literal, and WriteTimestampCast for any other s.
+type TimestampLiteralWriter interface {
+	// WriteTimestampLiteral writes timestamp(literal); writeLiteral writes
+	// the literal, inline or as a bind placeholder. It returns
+	// ErrUnsupportedFeature for a fraction the dialect cannot hold.
+	WriteTimestampLiteral(w *strings.Builder, literal string, writeLiteral func() error) error
+}

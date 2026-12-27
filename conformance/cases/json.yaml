@@ -75,7 +75,7 @@
 
 - id: json/json_has_field
   note: |-
-    A key whose value is JSON null is present: row 4 is selected. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch").
+    A key whose value is JSON null is present: row 4 is selected. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch"). Before v0.17.0 the case expected JSON_VALUE(product.metadata, '$.brand') IS NOT NULL on BigQuery and get_json_object(product.metadata, '$.brand') IS NOT NULL on Spark, both NULL for a JSON null, which missed row 4. BigQuery's JSON_QUERY of a JSON column gives the JSON value null for a JSON null and SQL NULL for a missing key; Spark's json_object_keys lists a key whose value is null (Spark 3.5.3). See SPEC.md, "has() on BigQuery and Spark".
   cel: has(product.metadata.brand)
   env: product
   requires: [object-types, json]
@@ -89,9 +89,9 @@
     duckdb: |-
       json_exists(product.metadata, '$.brand')
     bigquery: |-
-      JSON_VALUE(product.metadata, '$.brand') IS NOT NULL
+      JSON_QUERY(product.metadata, '$.brand') IS NOT NULL
     spark: |-
-      get_json_object(product.metadata, '$.brand') IS NOT NULL
+      array_contains(json_object_keys(product.metadata), 'brand')
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -334,7 +334,7 @@
 
 - id: json/json_has_nested_field
   note: |-
-    has() on a path of two keys. Row 5 holds JSON null under specs.color, and a key whose value is null is present (json/json_has_field), so row 5 is selected. On PostgreSQL jsonb_extract_path_text(...) IS NOT NULL is NULL for a JSON null and misses row 5; jsonb_extract_path gives the JSON value null, which is not SQL NULL. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch").
+    has() on a path of two keys. Row 5 holds JSON null under specs.color, and a key whose value is null is present (json/json_has_field), so row 5 is selected. On PostgreSQL jsonb_extract_path_text(...) IS NOT NULL is NULL for a JSON null and misses row 5; jsonb_extract_path gives the JSON value null, which is not SQL NULL. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, are NULL for a JSON null and miss row 5. On Spark the keys are those of the parent object, read with get_json_object; on Spark 3.5.3 the form selects rows 1, 2 and 5. See SPEC.md, "has() on BigQuery and Spark".
   cel: has(product.metadata.specs.color)
   env: product
   requires: [object-types, json]
@@ -347,20 +347,20 @@
       json_type(product.metadata, '$.specs.color') IS NOT NULL
     duckdb: |-
       json_exists(product.metadata, '$.specs.color')
+    bigquery: |-
+      JSON_QUERY(product.metadata, '$.specs.color') IS NOT NULL
+    spark: |-
+      array_contains(json_object_keys(get_json_object(product.metadata, '$.specs')), 'color')
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: |-
-      JSON_VALUE(product.metadata, '$.specs.color') IS NOT NULL, which the Go library emits, is NULL for a JSON null, as JSON_VALUE returns SQL NULL for any value that is not a JSON string, number or boolean, so it misses row 5. The right form cannot be run here and is not settled.
-    spark: get_json_object(...) IS NOT NULL, which the Go library emits, gives NULL for a JSON null and misses row 5. The right form cannot be run here and is not settled.
   rows:
     dataset: product
     ids: [1, 2, 5]
 
 - id: json/json_has_field_json_column
   note: |-
-    has() on a column that is json, not jsonb, on PostgreSQL. The ? operator exists only for jsonb; on json, -> gives the JSON value null for a key whose value is null (row 4), which IS NOT NULL keeps. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch").
+    has() on a column that is json, not jsonb, on PostgreSQL. The ? operator exists only for jsonb; on json, -> gives the JSON value null for a key whose value is null (row 4), which IS NOT NULL keeps. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0, where json and jsonb are not told apart; JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL miss row 4. See SPEC.md, "has() on BigQuery and Spark".
   cel: has(product.attributes.size)
   env: product
   requires: [object-types, json]
@@ -373,19 +373,20 @@
       json_type(product.attributes, '$.size') IS NOT NULL
     duckdb: |-
       json_exists(product.attributes, '$.size')
+    bigquery: |-
+      JSON_QUERY(product.attributes, '$.size') IS NOT NULL
+    spark: |-
+      array_contains(json_object_keys(product.attributes), 'size')
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: JSON_VALUE(...) IS NOT NULL misses row 4, whose size is JSON null; see json/json_has_nested_field.
-    spark: get_json_object(...) IS NOT NULL misses row 4, whose size is JSON null; see json/json_has_nested_field.
   rows:
     dataset: product
     ids: [1, 2, 4]
 
 - id: json/json_has_field_negated
   note: |-
-    Rows 3 and 5 have no brand. Row 4 has brand with the value null, which is present, so it is not selected. NOT binds more loosely than ? on PostgreSQL and than IS NOT NULL everywhere, so no parentheses are needed. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has no brand either.
+    Rows 3 and 5 have no brand. Row 4 has brand with the value null, which is present, so it is not selected. NOT binds more loosely than ? on PostgreSQL and than IS NOT NULL everywhere, so no parentheses are needed. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so a key whose value is null cannot be told from a missing key, and has() of it is true in CEL (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has no brand either. Asserted on BigQuery and Spark from v0.17.0: NOT JSON_VALUE(...) IS NOT NULL and NOT get_json_object(...) IS NOT NULL select row 4. json_object_keys of an object is never NULL, so its negation is NULL nowhere here; on Spark 3.5.3 the form selects rows 3 and 5 of the first five. See SPEC.md, "has() on BigQuery and Spark".
   cel: '!has(product.metadata.brand)'
   env: product
   requires: [object-types, json]
@@ -398,12 +399,13 @@
       NOT json_type(product.metadata, '$.brand') IS NOT NULL
     duckdb: |-
       NOT json_exists(product.metadata, '$.brand')
+    bigquery: |-
+      NOT JSON_QUERY(product.metadata, '$.brand') IS NOT NULL
+    spark: |-
+      NOT array_contains(json_object_keys(product.metadata), 'brand')
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: NOT JSON_VALUE(...) IS NOT NULL selects row 4, whose brand is JSON null; see json/json_has_nested_field.
-    spark: NOT get_json_object(...) IS NOT NULL selects row 4, whose brand is JSON null; see json/json_has_nested_field.
   rows:
     dataset: product
     ids: [3, 5, 6, 7]
@@ -737,7 +739,7 @@
 
 - id: json/json_array_objects_has_nested
   note: |-
-    has() on a path of two keys under the iteration variable of a comprehension over a JSONB array of objects. The element is a JSON value, and the path is tested as on a column (json/json_has_nested_field): a key whose value is null is present, so row 2 is selected. Reading the first step as text, i->>'sku'->'code', fails on PostgreSQL ("operator does not exist: text -> unknown"). On MySQL the JSON_TABLE column is JSON, not TEXT: a TEXT column is NULL for an element that is an object. Row 4's element has no sku, so CEL fails there and the row is not selected; row 5's sku has no code. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch").
+    has() on a path of two keys under the iteration variable of a comprehension over a JSONB array of objects. The element is a JSON value, and the path is tested as on a column (json/json_has_nested_field): a key whose value is null is present, so row 2 is selected. Reading the first step as text, i->>'sku'->'code', fails on PostgreSQL ("operator does not exist: text -> unknown"). On MySQL the JSON_TABLE column is JSON, not TEXT: a TEXT column is NULL for an element that is an object. Row 4's element has no sku, so CEL fails there and the row is not selected; row 5's sku has no code. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark".
   cel: product.items.exists(i, has(i.sku.code))
   env: product
   requires: [object-types, json]
@@ -750,19 +752,20 @@
       EXISTS (SELECT 1 FROM json_each(product.items) AS i WHERE json_type(i.value, '$.sku.code') IS NOT NULL)
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i) WHERE json_exists(i, '$.sku.code'))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE JSON_QUERY(i, '$.sku.code') IS NOT NULL)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE array_contains(json_object_keys(get_json_object(i, '$.sku')), 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: JSON_VALUE(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
-    spark: get_json_object(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
   rows:
     dataset: product
     ids: [1, 2]
 
 - id: json/json_array_objects_has_nested_json_column
   note: |-
-    As json/json_array_objects_has_nested, over a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path and no ? operator; -> gives the JSON value null for a key whose value is null, which IS NOT NULL keeps (json/json_has_field_json_column). The other dialects do not tell json from jsonb. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch").
+    As json/json_array_objects_has_nested, over a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path and no ? operator; -> gives the JSON value null for a key whose value is null, which IS NOT NULL keeps (json/json_has_field_json_column). The other dialects do not tell json from jsonb. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark".
   cel: product.parts.exists(p, has(p.sku.code))
   env: product
   requires: [object-types, json]
@@ -775,12 +778,13 @@
       EXISTS (SELECT 1 FROM json_each(product.parts) AS p WHERE json_type(p.value, '$.sku.code') IS NOT NULL)
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.parts AS JSON[])) AS _t(p) WHERE json_exists(p, '$.sku.code'))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.parts)) AS p WHERE JSON_QUERY(p, '$.sku.code') IS NOT NULL)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.parts, 'ARRAY<STRING>')) AS p WHERE array_contains(json_object_keys(get_json_object(p, '$.sku')), 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: JSON_VALUE(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
-    spark: get_json_object(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
   rows:
     dataset: product
     ids: [1, 2]
@@ -969,7 +973,7 @@
 
 - id: json/json_dyn_list_objects_has_nested
   note: |-
-    has() on a path of two keys under the iteration variable of a comprehension over a list of objects one key into a JSONB column. It is written as in json/json_array_objects_has_nested, with the list read as in json/json_dyn_list_exists. Row 2's code is JSON null, which is present. Row 1's first variant has no sku, so has() fails on it in CEL, but its second has a code and exists() is true. Row 4's only variant has no sku, so CEL fails there and the row is not selected; row 5 has no variants. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch").
+    has() on a path of two keys under the iteration variable of a comprehension over a list of objects one key into a JSONB column. It is written as in json/json_array_objects_has_nested, with the list read as in json/json_dyn_list_exists. Row 2's code is JSON null, which is present. Row 1's first variant has no sku, so has() fails on it in CEL, but its second has a code and exists() is true. Row 4's only variant has no sku, so CEL fails there and the row is not selected; row 5 has no variants. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark".
   cel: product.metadata.variants.exists(v, has(v.sku.code))
   env: product
   requires: [object-types, json]
@@ -982,19 +986,20 @@
       EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.variants')) AS v WHERE json_type(v.value, '$.sku.code') IS NOT NULL)
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'variants' AS JSON[])) AS _t(v) WHERE json_exists(v, '$.sku.code'))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE JSON_QUERY(v, '$.sku.code') IS NOT NULL)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE array_contains(json_object_keys(get_json_object(v, '$.sku')), 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: JSON_VALUE(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
-    spark: get_json_object(...) IS NOT NULL misses row 2, whose code is JSON null; see json/json_has_nested_field.
   rows:
     dataset: product
     ids: [1, 2]
 
 - id: json/json_dyn_list_objects_has_nested_json_column
   note: |-
-    As json/json_dyn_list_objects_has_nested, in a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path, so the path is a chain of -> (json/json_array_objects_has_nested_json_column). Row 2's code is B2 and row 5's is JSON null; row 1's sku is empty, and row 4's variant has no sku. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch").
+    As json/json_dyn_list_objects_has_nested, in a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path, so the path is a chain of -> (json/json_array_objects_has_nested_json_column). Row 2's code is B2 and row 5's is JSON null; row 1's sku is empty, and row 4's variant has no sku. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark".
   cel: product.attributes.variants.exists(v, has(v.sku.code))
   env: product
   requires: [object-types, json]
@@ -1007,12 +1012,13 @@
       EXISTS (SELECT 1 FROM json_each(json_extract(product.attributes, '$.variants')) AS v WHERE json_type(v.value, '$.sku.code') IS NOT NULL)
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.attributes->'variants' AS JSON[])) AS _t(v) WHERE json_exists(v, '$.sku.code'))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE JSON_QUERY(v, '$.sku.code') IS NOT NULL)
+    spark: |-
+      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v WHERE array_contains(json_object_keys(get_json_object(v, '$.sku')), 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
-  unsupported:
-    bigquery: JSON_VALUE(...) IS NOT NULL misses row 5, whose code is JSON null; see json/json_has_nested_field.
-    spark: get_json_object(...) IS NOT NULL misses row 5, whose code is JSON null; see json/json_has_nested_field.
   rows:
     dataset: product
     ids: [2, 5]

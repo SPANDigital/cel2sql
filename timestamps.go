@@ -179,9 +179,17 @@ func (con *converter) callExtractFromTimestamp(function string, target *exprpb.E
 // callTimestampFromString converts string literals to timestamps using the dialect
 func (con *converter) callTimestampFromString(_ *exprpb.Expr, args []*exprpb.Expr) error {
 	if len(args) == 1 {
-		return con.dialect.WriteTimestampCast(&con.str, func() error {
-			return con.visit(args[0])
-		})
+		writeArg := func() error { return con.visit(args[0]) }
+		// A dialect whose form depends on the fraction of a second gets the
+		// literal's text (conformance SPEC.md, "Timestamp literals").
+		if lw, ok := con.dialect.(dialect.TimestampLiteralWriter); ok {
+			if c := args[0].GetConstExpr(); c != nil {
+				if _, isString := c.GetConstantKind().(*exprpb.Constant_StringValue); isString {
+					return lw.WriteTimestampLiteral(&con.str, c.GetStringValue(), writeArg)
+				}
+			}
+		}
+		return con.dialect.WriteTimestampCast(&con.str, writeArg)
 	} else if len(args) == 2 {
 		// Handle timestamp(datetime, timezone) format
 		// For most dialects: datetime AT TIME ZONE timezone

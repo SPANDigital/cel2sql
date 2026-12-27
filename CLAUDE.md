@@ -183,6 +183,8 @@ schema := pg.NewSchema([]pg.FieldSchema{
 - Dimension lookup uses CEL typeMap for accurate type resolution in `getArrayDimension()`
 - `size()` of a `split()` goes through the optional `dialect.SplitLengthWriter` instead (no `COALESCE`, so NULL for a NULL string; `CARDINALITY` on PostgreSQL, `array_length` on DuckDB, `size` on Spark); BigQuery has no implementation and keeps `ARRAY_LENGTH` (conformance SPEC.md "Splitting a string")
 - `split(d, n)` takes an integer-literal limit only (never bound; a non-literal limit is `ErrUnsupportedOperation`): n < 0 is `WriteSplit`, n = 0 and 1 are written by the converter as `CASE WHEN s IS NOT NULL THEN <empty list | [s]> END` (rejected where `WriteSplit` errors), and n >= 2 is `WriteSplitWithLimit`, a `CASE` that keeps the rest of the string in the last piece (Spark: `split(s, d, n)`). An index puts an operand whose SQL starts with `CASE ` in parentheses
+- On a dialect that implements the optional `dialect.SplitDelimiterQuoter` (Spark, whose `split` reads a Java regex), a string-literal delimiter is written (or bound) quoted, `'\\.'`, and any other delimiter is `ErrUnsupportedDialectFeature` where the delimiter is written (no limit, or a limit of 2 or more)
+- `timestamp(s)` of a string literal goes through the optional `dialect.TimestampLiteralWriter` (MySQL: `DATETIME(6)` for a fraction that is not all zeros; SQLite: `strftime('%Y-%m-%d %H:%M:%f', s)` for 1-3 digits, unsupported for 4-6; `dialect/internal/tsfrac` counts the digits); any other `timestamp(x)` is `WriteTimestampCast` (conformance SPEC.md "Timestamp literals")
 - A DATE/TIME/DATETIME/timestamp ± `interval(n, UNIT)` goes through the optional `dialect.IntervalArithmeticWriter` where a dialect implements it (SQLite: `date()`/`time()`/`datetime()` with the modifier, negated for `-`); search-query dialects (OpenSearch) use `DATE_ADD`/`DATE_SUB` through `WriteTimestampArithmetic` (conformance SPEC.md "Intervals")
 
 **Backward Compatibility:**
@@ -220,13 +222,13 @@ Pattern recognition and conversion logic is in `comprehensions.go`.
 Supports CEL `matches()` function with automatic RE2 to POSIX regex conversion:
 - `field.matches(r"pattern")` → `field ~ 'pattern'`
 - `field.matches(r"(?i)pattern")` → `field ~* 'pattern'` (case-insensitive, `(?i)` stripped from pattern)
-- `field.matches(r"(?:abc)")` → `field ~ '(abc)'` (non-capturing groups converted to regular groups)
+- `field.matches(r"(?:abc)")` → `field ~ '(?:abc)'` (a pattern reaches the engine as written; conformance SPEC.md "Rewriting regular expressions")
 
 **Automatic Conversions:**
 - Case-insensitive flag `(?i)` → Uses `~*` operator, flag stripped from pattern
-- Non-capturing groups `(?:...)` → Converted to regular groups `(...)`
-- Character classes: `\d` → `[[:digit:]]`, `\w` → `[[:alnum:]_]`, `\s` → `[[:space:]]`
-- Word boundaries: `\b` → `\y`
+- Non-capturing groups `(?:...)` → passed unchanged on every dialect (PostgreSQL's ARE, MySQL's ICU, RE2 and Java read them)
+- PostgreSQL only (`rewriteClassEscapes` in `dialect/postgres/regex.go`): `\d` → `[[:digit:]]`, `\w` → `[[:alnum:]_]`, `\s` → `[[:space:]]` and their negations, `\b` → `\y`, `\B` → `\Y` (zero-width); an escape, a bracket expression (`[\d-]`, `[]x]`, `[[:alpha:]]`) and `\Q...\E` are copied as they stand
+- The `?` of `(?:` and `(?i)` is not a quantifier for the nested-quantifier check (`regexsafe`): `(?:ab)+` converts, `(?:a+)+` is refused
 
 **Unsupported RE2 Features (will return errors):**
 - Lookahead assertions: `(?=...)`, `(?!...)`

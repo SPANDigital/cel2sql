@@ -19,7 +19,7 @@ import (
 func convertRE2ToOpenSearch(re2Pattern string) (string, bool, error) {
 	toValidate := strings.TrimPrefix(re2Pattern, "(?i)")
 
-	if err := regexsafe.Validate(toValidate); err != nil {
+	if err := regexsafe.Validate(toValidate, regexsafe.BracesCountOnly); err != nil {
 		return "", false, err
 	}
 

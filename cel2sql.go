@@ -2155,6 +2155,23 @@ func (con *converter) callSplit(target *exprpb.Expr, args []*exprpb.Expr) error 
 	writeDelim := func() error {
 		return con.visit(delimiterExpr)
 	}
+	// A dialect whose split reads the delimiter as a regular expression
+	// (Spark) gets a literal delimiter quoted, and cannot take one that is not
+	// a literal (conformance SPEC.md, "Splitting a string").
+	if q, ok := con.dialect.(dialect.SplitDelimiterQuoter); ok && (limit < 0 || limit >= 2) {
+		constExpr := delimiterExpr.GetConstExpr()
+		if constExpr == nil || constExpr.GetConstantKind() == nil {
+			return fmt.Errorf("%w: split() with a delimiter that is not a string literal", dialect.ErrUnsupportedFeature)
+		}
+		if _, isString := constExpr.GetConstantKind().(*exprpb.Constant_StringValue); !isString {
+			return fmt.Errorf("%w: split() with a delimiter that is not a string literal", dialect.ErrUnsupportedFeature)
+		}
+		quoted := q.QuoteSplitDelimiter(constExpr.GetStringValue())
+		writeDelim = func() error {
+			con.writeStringValue(quoted)
+			return nil
+		}
+	}
 
 	switch {
 	case limit < 0:
@@ -3105,6 +3122,17 @@ func (con *converter) writeParamPlaceholder() {
 	con.dialect.WriteParamPlaceholder(&con.str, con.paramCount)
 }
 
+// writeStringValue writes a string value as a literal, or as a bind
+// placeholder with the value bound when the conversion is parameterized.
+func (con *converter) writeStringValue(str string) {
+	if con.parameterize {
+		con.writeParamPlaceholder()
+		con.parameters = append(con.parameters, str)
+	} else {
+		con.dialect.WriteStringLiteral(&con.str, str)
+	}
+}
+
 func (con *converter) visitConst(expr *exprpb.Expr) error {
 	c := expr.GetConstExpr()
 	switch c.ConstantKind.(type) {
@@ -3153,12 +3181,7 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 			return fmt.Errorf("%w: string literals cannot contain null bytes", ErrInvalidArguments)
 		}
 
-		if con.parameterize {
-			con.writeParamPlaceholder()
-			con.parameters = append(con.parameters, str)
-		} else {
-			con.dialect.WriteStringLiteral(&con.str, str)
-		}
+		con.writeStringValue(str)
 	case *exprpb.Constant_BytesValue:
 		return con.writeBytesConstant(c.GetBytesValue(), false)
 	default:
