@@ -186,7 +186,7 @@
 
 - id: strings/split_size
   note: |-
-    split() divides the string at each occurrence of the delimiter. Rows 17 and 21 have three words; rows 4 and 9 have five pieces, row 4's last one empty. MySQL has no function that splits a string into an array: JSON_ARRAY(name), which ignores the delimiter, is always one element and selects nothing, and building JSON text by replacing the delimiter breaks when the delimiter occurs inside an escape that JSON_QUOTE writes (n in the \n of row 10). So MySQL, like SQLite, must refuse it. Spark's split takes a Java regular expression (Spark SQL built-in functions, split); a space means itself there. BigQuery's SPLIT takes a literal delimiter (GoogleSQL string functions). The split of a NULL name is NULL, and so is its length, as CEL fails on null.split(); the length takes no COALESCE(..., 0), which made it 0. On PostgreSQL it is CARDINALITY, not ARRAY_LENGTH(..., 1), which is NULL for an empty array. Up to v0.14.0 the case expected COALESCE around the length on PostgreSQL, DuckDB, BigQuery and Spark (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string").
+    split() divides the string at each occurrence of the delimiter. Rows 17 and 21 have three words; rows 4 and 9 have five pieces, row 4's last one empty. MySQL has no function that splits a string into an array: JSON_ARRAY(name), which ignores the delimiter, is always one element and selects nothing, and building JSON text by replacing the delimiter breaks when the delimiter occurs inside an escape that JSON_QUOTE writes (n in the \n of row 10). So MySQL, like SQLite, must refuse it. Spark's split takes a Java regular expression (Spark SQL built-in functions, split); a space means itself there. BigQuery's SPLIT takes a literal delimiter (GoogleSQL string functions). The split of a NULL name is NULL, and so is its length, as CEL fails on null.split(); the length takes no COALESCE(..., 0), which made it 0. On PostgreSQL it is CARDINALITY, not ARRAY_LENGTH(..., 1), which is NULL for an empty array. Up to v0.14.0 the case expected COALESCE around the length on PostgreSQL, DuckDB, BigQuery and Spark (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     name.split(" ").size() == 3
   env: default
@@ -199,7 +199,7 @@
     bigquery: |-
       ARRAY_LENGTH(SPLIT(name, ' ')) = 3
     spark: |-
-      size(split(name, ' ')) = 3
+      array_size(split(name, ' ')) = 3
   error:
     kind: unsupported-dialect-feature
     dialects: [mysql, sqlite]
@@ -211,7 +211,7 @@
 
 - id: strings/split_literal_size
   note: |-
-    A literal split into three. On MySQL, JSON_LENGTH(JSON_ARRAY('a,b,c')) is 1; see strings/split_size, also for the length without COALESCE, which up to v0.14.0 the case expected on PostgreSQL, DuckDB, BigQuery and Spark. Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string").
+    A literal split into three. On MySQL, JSON_LENGTH(JSON_ARRAY('a,b,c')) is 1; see strings/split_size, also for the length without COALESCE, which up to v0.14.0 the case expected on PostgreSQL, DuckDB, BigQuery and Spark. Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     "a,b,c".split(",").size() == 3
   env: default
@@ -224,7 +224,7 @@
     bigquery: |-
       ARRAY_LENGTH(SPLIT('a,b,c', ',')) = 3
     spark: |-
-      size(split('a,b,c', ',')) = 3
+      array_size(split('a,b,c', ',')) = 3
   error:
     kind: unsupported-dialect-feature
     dialects: [mysql, sqlite]
@@ -236,7 +236,7 @@
 
 - id: strings/split_limit_negative
   note: |-
-    A negative limit means no limit (cel-go, ext/README.md, Split; Go's strings.SplitN), so the split is written as without one, and the limit is not a parameter. PostgreSQL's (regexp_split_to_array(name, '***=' || ' '))[1:-1] is empty, and BigQuery's ARRAY(SELECT ... WITH OFFSET WHERE OFFSET < -1) too, so their length is 0 and nothing is selected (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string").
+    A negative limit means no limit (cel-go, ext/README.md, Split; Go's strings.SplitN), so the split is written as without one, and the limit is not a parameter. PostgreSQL's (regexp_split_to_array(name, '***=' || ' '))[1:-1] is empty, and BigQuery's ARRAY(SELECT ... WITH OFFSET WHERE OFFSET < -1) too, so their length is 0 and nothing is selected (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     name.split(" ", -1).size() == 3
   env: default
@@ -249,14 +249,14 @@
     bigquery: |-
       ARRAY_LENGTH(SPLIT(name, ' ')) = 3
     spark: |-
-      size(split(name, ' ')) = 3
+      array_size(split(name, ' ')) = 3
   params:
     sql:
       postgresql: |-
         CARDINALITY(regexp_split_to_array(name, '***=' || $1)) = $2
       duckdb: array_length(STRING_SPLIT(name, $1)) = $2
       bigquery: ARRAY_LENGTH(SPLIT(name, @p1)) = @p2
-      spark: size(split(name, ?)) = ?
+      spark: array_size(split(name, ?)) = ?
     values:
       - string: " "
       - {int: 3}
@@ -271,7 +271,7 @@
 
 - id: strings/split_limit_negative_two
   note: |-
-    Every negative limit means no limit, not only -1 (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string").
+    Every negative limit means no limit, not only -1 (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     name.split(" ", -2).size() == 3
   env: default
@@ -284,7 +284,7 @@
     bigquery: |-
       ARRAY_LENGTH(SPLIT(name, ' ')) = 3
     spark: |-
-      size(split(name, ' ')) = 3
+      array_size(split(name, ' ')) = 3
   error:
     kind: unsupported-dialect-feature
     dialects: [mysql, sqlite]
@@ -296,7 +296,7 @@
 
 - id: strings/split_limit_zero
   note: |-
-    A limit of 0 gives the empty list, and CEL fails on null.split(), so the list must be NULL where pattern is NULL: pattern is set on rows 1, 2, 3, 13 and 21 only. A bare empty array has length 0 on every row and selected them all. On Spark split(s, d, 0) is not empty: a limit of 0 or less is no limit there (Spark SQL built-in functions, split). See SPEC.md, "Splitting a string".
+    A limit of 0 gives the empty list, and CEL fails on null.split(), so the list must be NULL where pattern is NULL: pattern is set on rows 1, 2, 3, 13 and 21 only. A bare empty array has length 0 on every row and selected them all. On Spark split(s, d, 0) is not empty: a limit of 0 or less is no limit there (Spark SQL built-in functions, split). See SPEC.md, "Splitting a string". Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     pattern.split(" ", 0).size() == 0
   env: default
@@ -305,7 +305,7 @@
     postgresql: CARDINALITY(CASE WHEN pattern IS NOT NULL THEN ARRAY[]::text[] END) = 0
     duckdb: array_length(CASE WHEN pattern IS NOT NULL THEN []::text[] END) = 0
     bigquery: ARRAY_LENGTH(CASE WHEN pattern IS NOT NULL THEN ARRAY<STRING>[] END) = 0
-    spark: size(CASE WHEN pattern IS NOT NULL THEN CAST(array() AS ARRAY<STRING>) END) = 0
+    spark: array_size(CASE WHEN pattern IS NOT NULL THEN CAST(array() AS ARRAY<STRING>) END) = 0
   error:
     kind: unsupported-dialect-feature
     dialects: [mysql, sqlite]
@@ -317,7 +317,7 @@
 
 - id: strings/split_limit_one
   note: |-
-    A limit of 1 gives the whole string as the only element, and NULL where the string is NULL, as CEL fails on null.split(). CARDINALITY(ARRAY[pattern]) is 1 for a NULL pattern, and selected every row; pattern is set on rows 1, 2, 3, 13 and 21 only (SPEC.md, "Splitting a string").
+    A limit of 1 gives the whole string as the only element, and NULL where the string is NULL, as CEL fails on null.split(). CARDINALITY(ARRAY[pattern]) is 1 for a NULL pattern, and selected every row; pattern is set on rows 1, 2, 3, 13 and 21 only (SPEC.md, "Splitting a string"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     pattern.split(" ", 1).size() == 1
   env: default
@@ -326,7 +326,7 @@
     postgresql: CARDINALITY(CASE WHEN pattern IS NOT NULL THEN ARRAY[pattern] END) = 1
     duckdb: array_length(CASE WHEN pattern IS NOT NULL THEN [pattern] END) = 1
     bigquery: ARRAY_LENGTH(CASE WHEN pattern IS NOT NULL THEN [pattern] END) = 1
-    spark: size(CASE WHEN pattern IS NOT NULL THEN array(pattern) END) = 1
+    spark: array_size(CASE WHEN pattern IS NOT NULL THEN array(pattern) END) = 1
   error:
     kind: unsupported-dialect-feature
     dialects: [mysql, sqlite]
@@ -338,7 +338,7 @@
 
 - id: strings/split_limit_size
   note: |-
-    A limit of n > 1 gives at most n pieces, the last holding the rest of the string. Rows 4 and 9 have five pieces and rows 17 and 21 three, so each has three with a limit of 3. Spark's split takes the limit itself and keeps the rest in the last piece; elsewhere the first n - 1 pieces are joined with the rest, put back together with the delimiter, when there are more than n (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string").
+    A limit of n > 1 gives at most n pieces, the last holding the rest of the string. Rows 4 and 9 have five pieces and rows 17 and 21 three, so each has three with a limit of 3. Spark's split takes the limit itself and keeps the rest in the last piece; elsewhere the first n - 1 pieces are joined with the rest, put back together with the delimiter, when there are more than n (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     name.split(" ", 3).size() == 3
   env: default
@@ -351,7 +351,7 @@
     bigquery: |-
       ARRAY_LENGTH(CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 3 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 1), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 2, -1), ' ')]) ELSE SPLIT(name, ' ') END) = 3
     spark: |-
-      size(split(name, ' ', 3)) = 3
+      array_size(split(name, ' ', 3)) = 3
   error:
     kind: unsupported-dialect-feature
     dialects: [mysql, sqlite]
@@ -363,7 +363,7 @@
 
 - id: strings/split_limit_size_null
   note: |-
-    The split with a limit of a NULL string is NULL, and so is its length, as CEL fails on null.split(); pattern is set on rows 1, 2, 3, 13 and 21 only, each one piece. On BigQuery ARRAY(SELECT x FROM UNNEST(SPLIT(pattern, ' ')) ...) is an empty array for a NULL pattern, of length 0, and selected every row (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string").
+    The split with a limit of a NULL string is NULL, and so is its length, as CEL fails on null.split(); pattern is set on rows 1, 2, 3, 13 and 21 only, each one piece. On BigQuery ARRAY(SELECT x FROM UNNEST(SPLIT(pattern, ' ')) ...) is an empty array for a NULL pattern, of length 0, and selected every row (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns"). With size() it selected every row, the NULL patterns too, on Spark 3.5.3 and on 4.3.0 with ANSI mode off.
   cel: |-
     pattern.split(" ", 2).size() < 2
   env: default
@@ -376,7 +376,7 @@
     bigquery: |-
       ARRAY_LENGTH(CASE WHEN ARRAY_LENGTH(SPLIT(pattern, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(pattern, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(pattern, ' '), 1, -1), ' ')]) ELSE SPLIT(pattern, ' ') END) < 2
     spark: |-
-      size(split(pattern, ' ', 2)) < 2
+      array_size(split(pattern, ' ', 2)) < 2
   error:
     kind: unsupported-dialect-feature
     dialects: [mysql, sqlite]
@@ -989,7 +989,7 @@
 
 - id: strings/split_empty_string
   note: |-
-    The split of an empty string. In CEL "".split(",") is [""], one empty string, and its size is 1. Row 27's title is the empty string, and rows 1, 3 and 17 have titles with no comma; the other rows have no title, and CEL fails there. PostgreSQL's STRING_TO_ARRAY('', ',') is {}, of size 0, and missed row 27; regexp_split_to_array('', '***=' || ',') is {""}, as CEL. DuckDB's STRING_SPLIT('', ',') is [''] (SPEC.md, "Splitting a string").
+    The split of an empty string. In CEL "".split(",") is [""], one empty string, and its size is 1. Row 27's title is the empty string, and rows 1, 3 and 17 have titles with no comma; the other rows have no title, and CEL fails there. PostgreSQL's STRING_TO_ARRAY('', ',') is {}, of size 0, and missed row 27; regexp_split_to_array('', '***=' || ',') is {""}, as CEL. DuckDB's STRING_SPLIT('', ',') is [''] (SPEC.md, "Splitting a string"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     page.title.split(",").size() == 1
   env: default
@@ -1002,7 +1002,7 @@
     bigquery: |-
       ARRAY_LENGTH(SPLIT(JSON_VALUE(page, '$.title'), ',')) = 1
     spark: |-
-      size(split(get_json_object(page, '$.title'), ',')) = 1
+      array_size(split(get_json_object(page, '$.title'), ',')) = 1
   params:
     sql:
       postgresql: |-
@@ -1012,7 +1012,7 @@
       bigquery: |-
         ARRAY_LENGTH(SPLIT(JSON_VALUE(page, '$.title'), @p1)) = @p2
       spark: |-
-        size(split(get_json_object(page, '$.title'), ?)) = ?
+        array_size(split(get_json_object(page, '$.title'), ?)) = ?
     values:
       - string: ','
       - {int: 1}
@@ -1051,7 +1051,7 @@
 
 - id: strings/split_regex_metacharacter
   note: |-
-    A delimiter that is a regular expression metacharacter. CEL's delimiter is a plain string, and bob@example.com splits at its one dot into two pieces. Spark's split takes a Java regular expression (Spark SQL built-in functions, split): split(name, '.') splits at every character and gives 16 empty strings on Spark 3.5.3, so a literal delimiter is written with each metacharacter escaped, '\\.' in the SQL literal, the pattern \. (SPEC.md, "Splitting a string"). PostgreSQL's '***=' makes the rest of its pattern literal; DuckDB's STRING_SPLIT and BigQuery's SPLIT take a literal delimiter. The bound value differs on Spark, which strings/split_regex_metacharacter_parameterized checks.
+    A delimiter that is a regular expression metacharacter. CEL's delimiter is a plain string, and bob@example.com splits at its one dot into two pieces. Spark's split takes a Java regular expression (Spark SQL built-in functions, split): split(name, '.') splits at every character and gives 16 empty strings on Spark 3.5.3, so a literal delimiter is written with each metacharacter escaped, '\\.' in the SQL literal, the pattern \. (SPEC.md, "Splitting a string"). PostgreSQL's '***=' makes the rest of its pattern literal; DuckDB's STRING_SPLIT and BigQuery's SPLIT take a literal delimiter. The bound value differs on Spark, which strings/split_regex_metacharacter_parameterized checks. Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     name.split(".").size() == 2
   env: default
@@ -1064,7 +1064,7 @@
     bigquery: |-
       ARRAY_LENGTH(SPLIT(name, '.')) = 2
     spark: |-
-      size(split(name, '\\.')) = 2
+      array_size(split(name, '\\.')) = 2
   params:
     sql:
       postgresql: |-
@@ -1085,14 +1085,14 @@
 
 - id: strings/split_regex_metacharacter_parameterized
   note: |-
-    The parameterized form of strings/split_regex_metacharacter on Spark, where the bound delimiter is the escaped pattern \. and not the CEL string ".", since Spark's split reads it as a regular expression (SPEC.md, "Splitting a string"). The other dialects bind "." itself, which strings/split_regex_metacharacter checks; Spark is not an engine here, so the case has no rows.
+    The parameterized form of strings/split_regex_metacharacter on Spark, where the bound delimiter is the escaped pattern \. and not the CEL string ".", since Spark's split reads it as a regular expression (SPEC.md, "Splitting a string"). The other dialects bind "." itself, which strings/split_regex_metacharacter checks; Spark is not an engine here, so the case has no rows. Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     name.split(".").size() == 2
   env: default
   requires: [strings-ext]
   params:
     sql:
-      spark: size(split(name, ?)) = ?
+      spark: array_size(split(name, ?)) = ?
     values:
       - string: |-
           \.

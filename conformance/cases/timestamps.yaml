@@ -1447,3 +1447,128 @@
   rows:
     dataset: people
     ids: [1, 2, 3, 4]
+
+- id: timestamps/timestamp_of_int_compare
+  note: |-
+    timestamp(n) of an int is the instant n seconds after the Unix epoch, 1704067200 being 2024-01-01T00:00:00Z. Rows 3, 14 and 25 are earlier. The libraries wrote CAST(n AS ...) as for a string: PostgreSQL ("cannot cast type integer to timestamp with time zone", 16 and 17) and DuckDB ("Unimplemented type for cast (INTEGER -> TIMESTAMP WITH TIME ZONE)", 1.4.5, 1.5.6, 2.0.0) reject it, MySQL's CAST(1704067200 AS DATETIME(6)) is NULL (8.0 and 8.4), OpenSearch's CAST fails ("cast_to_timestamp function expected {[STRING],[DATE],[TIME],[TIMESTAMP]}, but got [INTEGER]", 3.5.0), and SQLite's julianday(1704067200) reads the number as a Julian day number, which is out of range and NULL. Each dialect's function from Unix seconds is used instead; Spark's CAST(n AS TIMESTAMP) reads seconds, with and without ANSI mode (3.5.3 and 4.3.0) (SPEC.md, "Timestamps from numbers").
+  cel: created_at > timestamp(1704067200)
+  env: default
+  sql:
+    postgresql: created_at > to_timestamp(1704067200)
+    mysql: created_at > FROM_UNIXTIME(1704067200)
+    sqlite: |-
+      julianday(created_at) > julianday(1704067200, 'unixepoch')
+    duckdb: created_at > to_timestamp(1704067200)
+    bigquery: created_at > TIMESTAMP_SECONDS(1704067200)
+    spark: created_at > CAST(1704067200 AS TIMESTAMP)
+    opensearch: created_at > FROM_UNIXTIME(1704067200)
+  rows:
+    dataset: people
+    ids: [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 29]
+
+- id: timestamps/timestamp_of_int_expression
+  note: |-
+    timestamp(n) of an int expression. age * 60000000 seconds after the epoch is before 2024 for an age of 28 or less, and later for 29 or more; row 29's age is NULL, and CEL fails on null * 60000000. The form is the one for a literal, with the expression as the argument (SPEC.md, "Timestamps from numbers"). On SQLite, in a comparison, it is julianday(n, 'unixepoch').
+  cel: timestamp(age * 60000000) < created_at
+  env: default
+  sql:
+    postgresql: to_timestamp(age * 60000000) < created_at
+    mysql: FROM_UNIXTIME(age * 60000000) < created_at
+    sqlite: |-
+      julianday(age * 60000000, 'unixepoch') < julianday(created_at)
+    duckdb: to_timestamp(age * 60000000) < created_at
+    bigquery: TIMESTAMP_SECONDS(age * 60000000) < created_at
+    spark: CAST(age * 60000000 AS TIMESTAMP) < created_at
+    opensearch: FROM_UNIXTIME(age * 60000000) < created_at
+  rows:
+    dataset: people
+    ids: [2, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 23, 24, 25, 26, 27, 28]
+
+- id: timestamps/timestamp_of_int_getFullYear
+  note: |-
+    timestamp(n) of an int outside a comparison. Only row 2's age, 17, gives an instant in 2002 (1020000000 seconds is 2002-04-29). On SQLite outside a comparison the form is datetime(n, 'unixepoch'); datetime(n) reads n as a Julian day number, and is NULL for any of these (SPEC.md, "Timestamps from numbers").
+  cel: timestamp(age * 60000000).getFullYear() == 2002
+  env: default
+  sql:
+    postgresql: EXTRACT(YEAR FROM to_timestamp(age * 60000000)) = 2002
+    mysql: EXTRACT(YEAR FROM FROM_UNIXTIME(age * 60000000)) = 2002
+    sqlite: |-
+      CAST(strftime('%Y', datetime(age * 60000000, 'unixepoch')) AS INTEGER) = 2002
+    duckdb: EXTRACT(YEAR FROM to_timestamp(age * 60000000)) = 2002
+    bigquery: EXTRACT(YEAR FROM TIMESTAMP_SECONDS(age * 60000000)) = 2002
+    spark: EXTRACT(YEAR FROM CAST(age * 60000000 AS TIMESTAMP)) = 2002
+    opensearch: EXTRACT(YEAR FROM FROM_UNIXTIME(age * 60000000)) = 2002
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: timestamps/timestamp_plus_interval
+  note: |-
+    A CEL timestamp and an interval of the sql-datetime environment, which declares + and - between them (SPEC.md, "The sql-datetime environment"). An hour after created_at is after 10:30 on 1 January 2024 for row 1, at 10:00, and not for row 2, at 00:30. The forms are those of an interval with a datetime (SPEC.md, "Intervals"); on SQLite, in a comparison, the modifier goes to julianday() (SPEC.md, "Timestamp comparisons on SQLite"). Before v0.20.0 no case added an interval to a CEL timestamp.
+  cel: |-
+    created_at + interval(1, HOUR) > timestamp("2024-01-01T10:30:00Z")
+  env: sql-datetime
+  sql:
+    postgresql: |-
+      created_at + INTERVAL '1 HOUR' > CAST('2024-01-01T10:30:00Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at + INTERVAL 1 HOUR > CAST('2024-01-01T10:30:00Z' AS DATETIME)
+    sqlite: |-
+      julianday(created_at, '+'||1||' hours') > julianday('2024-01-01T10:30:00Z')
+    duckdb: |-
+      created_at + INTERVAL 1 HOUR > CAST('2024-01-01T10:30:00Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      created_at + INTERVAL 1 HOUR > CAST('2024-01-01T10:30:00Z' AS TIMESTAMP)
+    spark: |-
+      created_at + INTERVAL 1 HOUR > CAST('2024-01-01T10:30:00Z' AS TIMESTAMP)
+    opensearch: |-
+      DATE_ADD(created_at, INTERVAL 1 HOUR) > CAST('2024-01-01T10:30:00Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 29]
+
+- id: timestamps/timestamp_minus_interval
+  note: |-
+    An interval subtracted from a CEL timestamp. An hour before created_at is before 2024 for row 2, at 00:30 on 1 January 2024, and for rows 3, 14 and 25, which are earlier; not for row 1, at 10:00. On SQLite the modifier is negated, '-'||1||' hours' (SPEC.md, "Intervals"). Before v0.20.0 no case subtracted an interval from a CEL timestamp.
+  cel: |-
+    created_at - interval(1, HOUR) < timestamp("2024-01-01T00:00:00Z")
+  env: sql-datetime
+  sql:
+    postgresql: |-
+      created_at - INTERVAL '1 HOUR' < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at - INTERVAL 1 HOUR < CAST('2024-01-01T00:00:00Z' AS DATETIME)
+    sqlite: |-
+      julianday(created_at, '-'||1||' hours') < julianday('2024-01-01T00:00:00Z')
+    duckdb: |-
+      created_at - INTERVAL 1 HOUR < CAST('2024-01-01T00:00:00Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      created_at - INTERVAL 1 HOUR < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)
+    spark: |-
+      created_at - INTERVAL 1 HOUR < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)
+    opensearch: |-
+      DATE_SUB(created_at, INTERVAL 1 HOUR) < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [2, 3, 14, 25]
+
+- id: timestamps/timestamp_plus_interval_getMilliseconds
+  note: |-
+    A CEL timestamp moved by an interval, outside a comparison. Row 23 is at 07.123 seconds and row 26 at 00.2504, and an hour later keeps the fraction: 123 and 250 milliseconds. On SQLite arithmetic on a timestamp outside a comparison is strftime('%Y-%m-%d %H:%M:%f', x, m) whatever the modifier, interval or duration; datetime(created_at, '+'||1||' hours') drops the fraction, and selects nothing (SPEC.md, "Intervals"; "Durations"). Spark has no settled millisecond form (timestamps/timestamp_getMilliseconds_comparison).
+  cel: (created_at + interval(1, HOUR)).getMilliseconds() > 0
+  env: sql-datetime
+  sql:
+    postgresql: |-
+      FLOOR(EXTRACT(MILLISECONDS FROM created_at + INTERVAL '1 HOUR')) % 1000 > 0
+    mysql: EXTRACT(MICROSECOND FROM created_at + INTERVAL 1 HOUR) DIV 1000 > 0
+    sqlite: |-
+      CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', created_at, '+'||1||' hours')), 4) AS INTEGER) > 0
+    duckdb: EXTRACT(MILLISECONDS FROM created_at + INTERVAL 1 HOUR) % 1000 > 0
+    bigquery: EXTRACT(MILLISECOND FROM created_at + INTERVAL 1 HOUR) > 0
+    opensearch: FLOOR(MICROSECOND(DATE_ADD(created_at, INTERVAL 1 HOUR)) / 1000) > 0
+  unsupported:
+    spark: |-
+      Spark's EXTRACT has no millisecond field: the documented fields end at SECOND. The right form is not settled; see timestamps/timestamp_getMilliseconds_comparison.
+  rows:
+    dataset: people
+    ids: [23, 26]

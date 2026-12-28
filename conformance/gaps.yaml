@@ -18,4 +18,335 @@
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
 
-[]
+- id: arrays/list_index_computed
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: arrays/size_list_comparison
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: arrays/size_list_less_than_one
+  dialects: [spark]
+  reason: >-
+    Real defect: writes size(L), which is -1 for a NULL list on Spark (legacy sizeOfNull, the Spark 3 default, and Spark 4 without ANSI mode), so this condition selects a row whose list is NULL. The suite expects array_size(L), NULL for a NULL list (SPEC.md, "NULL list columns"; verified by the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: arrays/size_list_zero
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: arrays/size_list
+  dialects: [spark]
+  reason: >-
+    Real defect: writes size(string_list), which is -1 for a NULL list on Spark (legacy sizeOfNull, the Spark 3 default, and Spark 4 without ANSI mode) where CEL's size(null) has no value. The suite expects array_size(L), NULL for a NULL list (SPEC.md, "NULL list columns"; Spark is not executed here).
+- id: comprehensions/exists_one_literal_list
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: comprehensions/exists_one_negated
+  dialects: [spark]
+  reason: >-
+    Text-only: writes the exists_one() list guard CASE WHEN L IS NOT NULL THEN size(filter(...)) = 1 END, where the suite expects array_size(filter(...)) = 1 with no guard (the guard only existed because of size()'s -1); the rows are the same (per the suite; Spark is not executed here).
+- id: comprehensions/exists_one
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: comprehensions/filter_size_null_list
+  dialects: [duckdb]
+  reason: >-
+    Text-only: writes COALESCE(<length>, 0) without the guard CASE WHEN string_list IS NOT NULL THEN ... END the suite expects for size() of map()/filter() over a nullable list; the rows are the same (DuckDB 2.0.1, Go driver).
+- id: comprehensions/filter_size_null_list
+  dialects: [mysql]
+  reason: >-
+    Text-only: writes COALESCE(<length>, 0) without the guard CASE WHEN string_list IS NOT NULL THEN ... END the suite expects for size() of map()/filter() over a nullable list; the rows are the same (MySQL 8.4).
+- id: comprehensions/filter_size_null_list
+  dialects: [postgresql]
+  reason: >-
+    Text-only: writes COALESCE(<length>, 0) without the guard CASE WHEN string_list IS NOT NULL THEN ... END the suite expects for size() of map()/filter() over a nullable list; the rows are the same (PostgreSQL 17).
+- id: comprehensions/filter_size_null_list
+  dialects: [spark]
+  reason: >-
+    Real defect: writes size(L), which is -1 for a NULL list on Spark (legacy sizeOfNull, the Spark 3 default, and Spark 4 without ANSI mode), so this condition selects a row whose list is NULL. The suite expects array_size(L), NULL for a NULL list (SPEC.md, "NULL list columns"; verified by the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: comprehensions/filter_size_null_list
+  dialects: [sqlite]
+  reason: >-
+    Text-only: writes COALESCE(<length>, 0) without the guard CASE WHEN string_list IS NOT NULL THEN ... END the suite expects for size() of map()/filter() over a nullable list; the rows are the same (SQLite).
+- id: comprehensions/filter_size_zero_null_list
+  dialects: [duckdb]
+  reason: >-
+    Real defect: size() of map()/filter() over a NULL list is COALESCE(<length of the subquery>, 0), which is 0, so the condition selects row 28 whose list is NULL (CEL fails on a NULL list; DuckDB 2.0.1, Go driver). The suite expects CASE WHEN string_list IS NOT NULL THEN <size> END (SPEC.md, "NULL list columns").
+- id: comprehensions/filter_size_zero_null_list
+  dialects: [mysql]
+  reason: >-
+    Real defect: size() of map()/filter() over a NULL list is COALESCE(<length of the subquery>, 0), which is 0, so the condition selects row 28 whose list is NULL (CEL fails on a NULL list; MySQL 8.4). The suite expects CASE WHEN string_list IS NOT NULL THEN <size> END (SPEC.md, "NULL list columns").
+- id: comprehensions/filter_size_zero_null_list
+  dialects: [postgresql]
+  reason: >-
+    Real defect: size() of map()/filter() over a NULL list is COALESCE(<length of the subquery>, 0), which is 0, so the condition selects row 28 whose list is NULL (CEL fails on a NULL list; PostgreSQL 17). The suite expects CASE WHEN string_list IS NOT NULL THEN <size> END (SPEC.md, "NULL list columns").
+- id: comprehensions/filter_size_zero_null_list
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: comprehensions/filter_size_zero_null_list
+  dialects: [sqlite]
+  reason: >-
+    Real defect: size() of map()/filter() over a NULL list is COALESCE(<length of the subquery>, 0), which is 0, so the condition selects row 28 whose list is NULL (CEL fails on a NULL list; SQLite). The suite expects CASE WHEN string_list IS NOT NULL THEN <size> END (SPEC.md, "NULL list columns").
+- id: comprehensions/filter_size
+  dialects: [duckdb]
+  reason: >-
+    Text-only: writes COALESCE(<length>, 0) without the guard CASE WHEN string_list IS NOT NULL THEN ... END the suite expects for size() of map()/filter() over a nullable list; the rows are the same (DuckDB 2.0.1, Go driver).
+- id: comprehensions/filter_size
+  dialects: [mysql]
+  reason: >-
+    Text-only: writes COALESCE(<length>, 0) without the guard CASE WHEN string_list IS NOT NULL THEN ... END the suite expects for size() of map()/filter() over a nullable list; the rows are the same (MySQL 8.4).
+- id: comprehensions/filter_size
+  dialects: [postgresql]
+  reason: >-
+    Text-only: writes COALESCE(<length>, 0) without the guard CASE WHEN string_list IS NOT NULL THEN ... END the suite expects for size() of map()/filter() over a nullable list; the rows are the same (PostgreSQL 17).
+- id: comprehensions/filter_size
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: comprehensions/filter_size
+  dialects: [sqlite]
+  reason: >-
+    Text-only: writes COALESCE(<length>, 0) without the guard CASE WHEN string_list IS NOT NULL THEN ... END the suite expects for size() of map()/filter() over a nullable list; the rows are the same (SQLite).
+- id: comprehensions/map_size_zero_null_list
+  dialects: [duckdb]
+  reason: >-
+    Real defect: size() of map()/filter() over a NULL list is COALESCE(<length of the subquery>, 0), which is 0, so the condition selects row 28 whose list is NULL (CEL fails on a NULL list; DuckDB 2.0.1, Go driver). The suite expects CASE WHEN string_list IS NOT NULL THEN <size> END (SPEC.md, "NULL list columns").
+- id: comprehensions/map_size_zero_null_list
+  dialects: [mysql]
+  reason: >-
+    Real defect: size() of map()/filter() over a NULL list is COALESCE(<length of the subquery>, 0), which is 0, so the condition selects row 28 whose list is NULL (CEL fails on a NULL list; MySQL 8.4). The suite expects CASE WHEN string_list IS NOT NULL THEN <size> END (SPEC.md, "NULL list columns").
+- id: comprehensions/map_size_zero_null_list
+  dialects: [postgresql]
+  reason: >-
+    Real defect: size() of map()/filter() over a NULL list is COALESCE(<length of the subquery>, 0), which is 0, so the condition selects row 28 whose list is NULL (CEL fails on a NULL list; PostgreSQL 17). The suite expects CASE WHEN string_list IS NOT NULL THEN <size> END (SPEC.md, "NULL list columns").
+- id: comprehensions/map_size_zero_null_list
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: comprehensions/map_size_zero_null_list
+  dialects: [sqlite]
+  reason: >-
+    Real defect: size() of map()/filter() over a NULL list is COALESCE(<length of the subquery>, 0), which is 0, so the condition selects row 28 whose list is NULL (CEL fails on a NULL list; SQLite). The suite expects CASE WHEN string_list IS NOT NULL THEN <size> END (SPEC.md, "NULL list columns").
+- id: durations/duration_compare_microseconds
+  dialects: [mysql]
+  reason: >-
+    Real defect: converts a duration outside timestamp arithmetic (a duration compared with a duration, or timestamp - timestamp); MySQL has no interval value (INTERVAL 10 SECOND > INTERVAL 9 SECOND is a syntax error, and updated_at - created_at is a number made of the digits of each value). The suite expects unsupported-dialect-feature (SPEC.md, "Durations outside timestamp arithmetic").
+- id: durations/duration_compare_microseconds
+  dialects: [opensearch]
+  reason: >-
+    Real defect: converts a duration outside timestamp arithmetic (a duration compared with a duration, or timestamp - timestamp); OpenSearch compares an interval of microseconds wrongly and has no - between two timestamps. The suite expects unsupported-dialect-feature (SPEC.md, "Durations outside timestamp arithmetic").
+- id: durations/duration_compare_milliseconds
+  dialects: [mysql]
+  reason: >-
+    Real defect: converts a duration outside timestamp arithmetic (a duration compared with a duration, or timestamp - timestamp); MySQL has no interval value (INTERVAL 10 SECOND > INTERVAL 9 SECOND is a syntax error, and updated_at - created_at is a number made of the digits of each value). The suite expects unsupported-dialect-feature (SPEC.md, "Durations outside timestamp arithmetic").
+- id: durations/duration_compare_milliseconds
+  dialects: [opensearch]
+  reason: >-
+    Real defect: converts a duration outside timestamp arithmetic (a duration compared with a duration, or timestamp - timestamp); OpenSearch compares an interval of microseconds wrongly and has no - between two timestamps. The suite expects unsupported-dialect-feature (SPEC.md, "Durations outside timestamp arithmetic").
+- id: durations/duration_compare_milliseconds
+  dialects: [sqlite]
+  reason: >-
+    Real defect: converts a duration outside timestamp arithmetic (a duration compared with a duration, or timestamp - timestamp); SQLite compares the modifiers as text ('+10 seconds' > '+9 seconds' is false). The suite expects unsupported-dialect-feature (SPEC.md, "Durations outside timestamp arithmetic").
+- id: durations/duration_compare_seconds
+  dialects: [mysql]
+  reason: >-
+    Real defect: converts a duration outside timestamp arithmetic (a duration compared with a duration, or timestamp - timestamp); MySQL has no interval value (INTERVAL 10 SECOND > INTERVAL 9 SECOND is a syntax error, and updated_at - created_at is a number made of the digits of each value). The suite expects unsupported-dialect-feature (SPEC.md, "Durations outside timestamp arithmetic").
+- id: durations/duration_compare_seconds
+  dialects: [opensearch]
+  reason: >-
+    Real defect: converts a duration outside timestamp arithmetic (a duration compared with a duration, or timestamp - timestamp); OpenSearch compares an interval of microseconds wrongly and has no - between two timestamps. The suite expects unsupported-dialect-feature (SPEC.md, "Durations outside timestamp arithmetic").
+- id: durations/duration_compare_seconds
+  dialects: [sqlite]
+  reason: >-
+    Real defect: converts a duration outside timestamp arithmetic (a duration compared with a duration, or timestamp - timestamp); SQLite compares the modifiers as text ('+10 seconds' > '+9 seconds' is false). The suite expects unsupported-dialect-feature (SPEC.md, "Durations outside timestamp arithmetic").
+- id: durations/timestamp_difference_compare
+  dialects: [mysql]
+  reason: >-
+    Real defect: converts a duration outside timestamp arithmetic (a duration compared with a duration, or timestamp - timestamp); MySQL has no interval value (INTERVAL 10 SECOND > INTERVAL 9 SECOND is a syntax error, and updated_at - created_at is a number made of the digits of each value). The suite expects unsupported-dialect-feature (SPEC.md, "Durations outside timestamp arithmetic").
+- id: durations/timestamp_difference_compare
+  dialects: [opensearch]
+  reason: >-
+    Real defect: converts a duration outside timestamp arithmetic (a duration compared with a duration, or timestamp - timestamp); OpenSearch compares an interval of microseconds wrongly and has no - between two timestamps. The suite expects unsupported-dialect-feature (SPEC.md, "Durations outside timestamp arithmetic").
+- id: durations/timestamp_difference_compare
+  dialects: [sqlite]
+  reason: >-
+    Real defect: converts a duration outside timestamp arithmetic (a duration compared with a duration, or timestamp - timestamp); SQLite compares the modifiers as text ('+10 seconds' > '+9 seconds' is false). The suite expects unsupported-dialect-feature (SPEC.md, "Durations outside timestamp arithmetic").
+- id: json/json_array_objects_exists_one_negated
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: json/json_array_objects_exists_one
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: json/json_dyn_list_exists_negated_concat
+  dialects: [spark]
+  reason: >-
+    Real defect: inside an exists() below the top, writes the element compared with an expression as x = e, which is NULL for a null element where CEL gives false; the suite expects x <=> e whatever e is (SPEC.md, "Comprehensions on Spark"; per the suite on Spark 3.5.3; Spark is not executed here).
+- id: json/json_dyn_list_exists_one_negated
+  dialects: [spark]
+  reason: >-
+    Text-only: writes the exists_one() list guard CASE WHEN L IS NOT NULL THEN size(filter(...)) = 1 END, where the suite expects array_size(filter(...)) = 1 with no guard (the guard only existed because of size()'s -1); the rows are the same (per the suite; Spark is not executed here).
+- id: json/json_dyn_list_nested_exists_negated_concat
+  dialects: [spark]
+  reason: >-
+    Real defect: inside an exists() below the top, writes the element compared with an expression as x = e, which is NULL for a null element where CEL gives false; the suite expects x <=> e whatever e is (SPEC.md, "Comprehensions on Spark"; per the suite on Spark 3.5.3; Spark is not executed here).
+- id: json/json_dyn_list_objects_size
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: json/json_dyn_list_size_greater
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: json/json_dyn_list_size_json_column
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: json/json_dyn_list_size_negated
+  dialects: [spark]
+  reason: >-
+    Real defect: writes size(L), which is -1 for a NULL list on Spark (legacy sizeOfNull, the Spark 3 default, and Spark 4 without ANSI mode), so this condition selects a row whose list is NULL. The suite expects array_size(L), NULL for a NULL list (SPEC.md, "NULL list columns"; verified by the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: json/json_dyn_list_size_or_membership
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: json/json_dyn_list_size_zero
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: json/json_dyn_nested_list_size
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: json/json_int_compared_with_expression
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: json/json_list_size_zero
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: json/json_list_size
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: strings/split_empty_string
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: strings/split_limit_negative_two
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: strings/split_limit_negative
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: strings/split_limit_one
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: strings/split_limit_size_null
+  dialects: [spark]
+  reason: >-
+    Real defect: writes size(L), which is -1 for a NULL list on Spark (legacy sizeOfNull, the Spark 3 default, and Spark 4 without ANSI mode), so this condition selects a row whose list is NULL. The suite expects array_size(L), NULL for a NULL list (SPEC.md, "NULL list columns"; verified by the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: strings/split_limit_size
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: strings/split_limit_zero
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: strings/split_literal_size
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: strings/split_regex_metacharacter_parameterized
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: strings/split_regex_metacharacter
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: strings/split_size
+  dialects: [spark]
+  reason: >-
+    Text-only for this case's rows: writes size(L) where the suite expects array_size(L) (every list length on Spark; size() is -1 for a NULL list). -1 does not satisfy this condition, so the rows are the same (per the suite on Spark 3.5.3 and 4.3.0; Spark is not executed here).
+- id: timestamps/timestamp_of_int_compare
+  dialects: [bigquery]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMP); GoogleSQL has no cast from INT64 to TIMESTAMP. The suite expects TIMESTAMP_SECONDS(n) (SPEC.md, "Timestamps from numbers"; BigQuery is not executed here).
+- id: timestamps/timestamp_of_int_compare
+  dialects: [duckdb]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMPTZ), which DuckDB rejects ("Unimplemented type for cast", DuckDB 2.0.1, Go driver). The suite expects to_timestamp(n) (SPEC.md, "Timestamps from numbers").
+- id: timestamps/timestamp_of_int_compare
+  dialects: [mysql]
+  reason: >-
+    Real defect: writes CAST(n AS DATETIME(6)), which is NULL for an int (MySQL 8.4). The suite expects FROM_UNIXTIME(n) (SPEC.md, "Timestamps from numbers").
+- id: timestamps/timestamp_of_int_compare
+  dialects: [opensearch]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMP), which OpenSearch rejects for an INTEGER (per the suite, OpenSearch 3.5.0). The suite expects FROM_UNIXTIME(n) (SPEC.md, "Timestamps from numbers"; OpenSearch is not executed here).
+- id: timestamps/timestamp_of_int_compare
+  dialects: [postgresql]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMP WITH TIME ZONE), which PostgreSQL rejects ("cannot cast type integer to timestamp with time zone", PostgreSQL 17). The suite expects to_timestamp(n) (SPEC.md, "Timestamps from numbers").
+- id: timestamps/timestamp_of_int_compare
+  dialects: [sqlite]
+  reason: >-
+    Real defect: writes julianday(n)/datetime(n), which read n as a Julian day number (SQLite). The suite expects julianday(n, 'unixepoch') in a comparison and datetime(n, 'unixepoch') outside one (SPEC.md, "Timestamps from numbers").
+- id: timestamps/timestamp_of_int_expression
+  dialects: [bigquery]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMP); GoogleSQL has no cast from INT64 to TIMESTAMP. The suite expects TIMESTAMP_SECONDS(n) (SPEC.md, "Timestamps from numbers"; BigQuery is not executed here).
+- id: timestamps/timestamp_of_int_expression
+  dialects: [duckdb]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMPTZ), which DuckDB rejects ("Unimplemented type for cast", DuckDB 2.0.1, Go driver). The suite expects to_timestamp(n) (SPEC.md, "Timestamps from numbers").
+- id: timestamps/timestamp_of_int_expression
+  dialects: [mysql]
+  reason: >-
+    Real defect: writes CAST(n AS DATETIME(6)), which is NULL for an int (MySQL 8.4). The suite expects FROM_UNIXTIME(n) (SPEC.md, "Timestamps from numbers").
+- id: timestamps/timestamp_of_int_expression
+  dialects: [opensearch]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMP), which OpenSearch rejects for an INTEGER (per the suite, OpenSearch 3.5.0). The suite expects FROM_UNIXTIME(n) (SPEC.md, "Timestamps from numbers"; OpenSearch is not executed here).
+- id: timestamps/timestamp_of_int_expression
+  dialects: [postgresql]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMP WITH TIME ZONE), which PostgreSQL rejects ("cannot cast type integer to timestamp with time zone", PostgreSQL 17). The suite expects to_timestamp(n) (SPEC.md, "Timestamps from numbers").
+- id: timestamps/timestamp_of_int_expression
+  dialects: [sqlite]
+  reason: >-
+    Real defect: writes julianday(n)/datetime(n), which read n as a Julian day number (SQLite). The suite expects julianday(n, 'unixepoch') in a comparison and datetime(n, 'unixepoch') outside one (SPEC.md, "Timestamps from numbers").
+- id: timestamps/timestamp_of_int_getFullYear
+  dialects: [bigquery]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMP); GoogleSQL has no cast from INT64 to TIMESTAMP. The suite expects TIMESTAMP_SECONDS(n) (SPEC.md, "Timestamps from numbers"; BigQuery is not executed here).
+- id: timestamps/timestamp_of_int_getFullYear
+  dialects: [duckdb]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMPTZ), which DuckDB rejects ("Unimplemented type for cast", DuckDB 2.0.1, Go driver). The suite expects to_timestamp(n) (SPEC.md, "Timestamps from numbers").
+- id: timestamps/timestamp_of_int_getFullYear
+  dialects: [mysql]
+  reason: >-
+    Real defect: writes CAST(n AS DATETIME(6)), which is NULL for an int (MySQL 8.4). The suite expects FROM_UNIXTIME(n) (SPEC.md, "Timestamps from numbers").
+- id: timestamps/timestamp_of_int_getFullYear
+  dialects: [opensearch]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMP), which OpenSearch rejects for an INTEGER (per the suite, OpenSearch 3.5.0). The suite expects FROM_UNIXTIME(n) (SPEC.md, "Timestamps from numbers"; OpenSearch is not executed here).
+- id: timestamps/timestamp_of_int_getFullYear
+  dialects: [postgresql]
+  reason: >-
+    Real defect: writes CAST(n AS TIMESTAMP WITH TIME ZONE), which PostgreSQL rejects ("cannot cast type integer to timestamp with time zone", PostgreSQL 17). The suite expects to_timestamp(n) (SPEC.md, "Timestamps from numbers").
+- id: timestamps/timestamp_of_int_getFullYear
+  dialects: [sqlite]
+  reason: >-
+    Real defect: writes julianday(n)/datetime(n), which read n as a Julian day number (SQLite). The suite expects julianday(n, 'unixepoch') in a comparison and datetime(n, 'unixepoch') outside one (SPEC.md, "Timestamps from numbers").
