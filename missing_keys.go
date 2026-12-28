@@ -361,6 +361,28 @@ func (con *converter) notOperandIsCase(expr *exprpb.Expr) bool {
 	return form.guarded() || (form.anyOf && info.Type != ComprehensionExistsOne)
 }
 
+// existsOneIsBareComparison reports whether expr is an exists_one() written,
+// as an operand below the top of the condition, as a bare comparison,
+// <count> = 1, rather than in a CASE or as a scalar subquery: on a dialect
+// that writes comprehensions as higher-order functions, every exists_one()
+// that is not counted only where its predicate is not NULL (Spark has no list
+// guard since conformance suite v0.20.0); elsewhere one that is neither
+// guarded nor an any-of.
+func (con *converter) existsOneIsBareComparison(expr *exprpb.Expr) bool {
+	if expr.GetComprehensionExpr() == nil {
+		return false
+	}
+	info, err := con.identifyComprehension(expr)
+	if err != nil || info.Type != ComprehensionExistsOne {
+		return false
+	}
+	form := con.comprehensionFormOf(expr, info, false)
+	if _, ok := con.higherOrderWriter(); ok {
+		return !form.anyOf
+	}
+	return !form.guarded() && !form.anyOf
+}
+
 // writeFoldedJSONValueIn writes, below the top of the condition, the literal
 // false that foldEmptyLists put in place of elem in [], elem a JSON value
 // that may be missing: CASE WHEN <elem> IS NOT NULL THEN FALSE END, NULL where

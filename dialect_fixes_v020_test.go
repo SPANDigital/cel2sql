@@ -220,3 +220,49 @@ func TestTimestampFromListSize(t *testing.T) {
 		`timestamp(tags.size()) > created_at`: want,
 	})
 }
+
+// An exists_one() written as a bare comparison, <count> = 1, takes
+// parentheses as the operand of another comparison, not only under NOT: on
+// Spark, where it has no list guard since suite v0.20.0, and over a list
+// that takes no guard elsewhere. A guarded one is a CASE already. A
+// regression test for a case found in another port (SPEC.md, "Comprehensions
+// on Spark").
+func TestExistsOneAsComparisonOperand(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`active == tags.exists_one(x, x == "a")`: {
+			spark.New():    {sql: `active = (array_size(filter(tags, x -> x = 'a')) = 1)`},
+			bigquery.New(): {sql: `active = ((SELECT COUNT(*) FROM UNNEST(tags) AS x WHERE x = 'a') = 1)`},
+			postgres.New(): {sql: `active = CASE WHEN tags IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(tags) AS x WHERE x = 'a') = 1 END`},
+		},
+		`tags.exists_one(x, x == "a") != active`: {
+			spark.New(): {sql: `(array_size(filter(tags, x -> x = 'a')) = 1) != active`},
+		},
+		`["a", "b"].exists_one(x, x == name) == active`: {
+			postgres.New(): {sql: `((SELECT COUNT(*) FROM UNNEST(ARRAY['a', 'b']) AS x WHERE x = name) = 1) = active`},
+			spark.New():    {sql: `(array_size(filter(array('a', 'b'), x -> x = name)) = 1) = active`},
+		},
+		// Under AND it needs none.
+		`tags.exists_one(x, x == "a") && active`: {
+			spark.New(): {sql: `array_size(filter(tags, x -> x = 'a')) = 1 AND active`},
+		},
+	})
+}
+
+// size() of a conditional is NULL where the condition is NULL, as CEL fails
+// there, or where the list it picks is: it takes no COALESCE(..., 0), which
+// would make a NULL list 0. A regression test for a case found in another
+// port (SPEC.md, "NULL list columns").
+func TestSizeOfConditionalList(t *testing.T) {
+	want := map[dialect.Dialect]fixWant{
+		postgres.New(): {sql: `CARDINALITY(CASE active WHEN TRUE THEN tags WHEN FALSE THEN ARRAY['a'] END) = 0`},
+		mysql.New():    {sql: `JSON_LENGTH(CASE active WHEN TRUE THEN tags WHEN FALSE THEN JSON_ARRAY('a') END) = 0`},
+		sqlite.New():   {sql: `json_array_length(CASE active WHEN TRUE THEN tags WHEN FALSE THEN json_array('a') END) = 0`},
+		duckdb.New():   {sql: `array_length(CASE active WHEN TRUE THEN tags WHEN FALSE THEN ['a'] END) = 0`},
+		bigquery.New(): {sql: `ARRAY_LENGTH((CASE active WHEN TRUE THEN tags WHEN FALSE THEN ['a'] END)) = 0`},
+		spark.New():    {sql: `array_size(CASE active WHEN TRUE THEN tags WHEN FALSE THEN array('a') END) = 0`},
+	}
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`size(active ? tags : ["a"]) == 0`:    want,
+		`(active ? tags : ["a"]).size() == 0`: want,
+	})
+}

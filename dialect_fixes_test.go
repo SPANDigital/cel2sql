@@ -35,6 +35,7 @@ func fixesEnv(t *testing.T) *cel.Env {
 		ext.Strings(),
 		cel.Variable("name", cel.StringType),
 		cel.Variable("age", cel.IntType),
+		cel.Variable("active", cel.BoolType),
 		cel.Variable("tags", cel.ListType(cel.StringType)),
 		cel.Variable("doc", cel.MapType(cel.StringType, cel.DynType)),
 		cel.Variable("lists", cel.MapType(cel.StringType, cel.ListType(cel.StringType))),

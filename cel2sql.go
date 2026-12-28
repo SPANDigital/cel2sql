@@ -929,6 +929,14 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 	if !rhsParen && isLeftRecursive(fun) {
 		rhsParen = isSamePrecedence(fun, rhs)
 	}
+	// An exists_one() written as a bare comparison, <count> = 1, takes
+	// parentheses as the operand of a comparison or of arithmetic:
+	// active = array_size(filter(...)) = 1 would compare a boolean with an
+	// integer, or not parse.
+	if !logical {
+		lhsParen = lhsParen || con.existsOneIsBareComparison(lhs)
+		rhsParen = rhsParen || con.existsOneIsBareComparison(rhs)
+	}
 
 	// A JSON value used as a number, compared or in arithmetic, is extracted
 	// as text and converted to a number (SPEC "JSON numbers"); the conversion
@@ -2565,9 +2573,12 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 				// columns").
 				// So is the length of a list that a higher-order function
 				// builds (conformance SPEC.md, "Comprehensions on Spark").
+				// So is the length of a conditional, NULL where its condition
+				// is NULL (CEL fails there) or where the list it picks is.
 				_, higherOrder := con.higherOrderWriter()
 				higherOrder = higherOrder && argExpr.GetComprehensionExpr() != nil
-				if lw, ok := con.dialect.(dialect.ListLengthWriter); ok && (higherOrder || dimension == 1 && con.isListColumn(argExpr)) {
+				conditional := argExpr.GetCallExpr().GetFunction() == operators.Conditional
+				if lw, ok := con.dialect.(dialect.ListLengthWriter); ok && (higherOrder || dimension == 1 && (con.isListColumn(argExpr) || conditional)) {
 					return lw.WriteListLength(&con.str, func() error {
 						return con.visit(argExpr)
 					})
