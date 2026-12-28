@@ -3929,6 +3929,13 @@ func (con *converter) writeListSize(argExpr *exprpb.Expr) error {
 	// for an empty filter() or map() that an aggregate builds (JSON_ARRAYAGG
 	// on MySQL), where the length of that list by itself is 0.
 	if argExpr.GetCallExpr().GetFunction() == operators.Conditional && len(argExpr.GetCallExpr().GetArgs()) == 3 {
+		// The conditional is not visited, so it counts toward the depth limit
+		// here, one level for each conditional, as visiting it would.
+		con.depth++
+		defer func() { con.depth-- }()
+		if err := con.checkLimits(); err != nil {
+			return err
+		}
 		return con.writeConditional(argExpr, func(branch, _ *exprpb.Expr) error {
 			return con.writeListSize(branch)
 		})

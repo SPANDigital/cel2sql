@@ -306,3 +306,26 @@ func TestSizeOfConditionalEmptyComprehension(t *testing.T) {
 		},
 	})
 }
+
+// size() of a conditional, written branch by branch, counts each conditional
+// toward the depth limit, as visiting it would: size() of n nested
+// conditionals of a one-element list converts at depth n + 4 and not at
+// n + 3. Without the count it converted at depth 4 for every n. Found in
+// review of other ports.
+func TestSizeOfConditionalDepth(t *testing.T) {
+	env := fixesEnv(t)
+	for n := 1; n <= 4; n++ {
+		list := "[1]"
+		for range n {
+			list = "(active ? " + list + " : [2])"
+		}
+		ast, issues := env.Compile("size(" + list + ") == 1")
+		require.NoError(t, issues.Err())
+		for _, d := range []dialect.Dialect{postgres.New(), mysql.New()} {
+			_, err := cel2sql.Convert(ast, cel2sql.WithDialect(d), cel2sql.WithMaxDepth(n+4))
+			require.NoError(t, err, "n=%d %s", n, d.Name())
+			_, err = cel2sql.Convert(ast, cel2sql.WithDialect(d), cel2sql.WithMaxDepth(n+3))
+			require.ErrorIs(t, err, cel2sql.ErrMaxDepthExceeded, "n=%d %s", n, d.Name())
+		}
+	}
+}
