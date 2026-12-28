@@ -29,13 +29,13 @@ func TestSparkHigherOrderComprehensions(t *testing.T) {
 			spark.New(): {sql: `exists(transform(filter(tags, x -> x LIKE 'a%' ESCAPE '\\'), x -> concat(x, '!')), y -> y = 'ab!')`},
 		},
 		`size(tags.filter(x, x != "a")) > age`: {
-			spark.New(): {sql: `size(filter(tags, x -> NOT (x <=> 'a'))) > age`},
+			spark.New(): {sql: `array_size(filter(tags, x -> NOT (x <=> 'a'))) > age`},
 		},
 		`tags.all(x, tags.exists(y, x != y))`: {
 			spark.New(): {sql: `forall(tags, x -> exists(tags, y -> NOT (x <=> y)))`},
 		},
 		`tags.exists_one(x, x == "a") || age > 3`: {
-			spark.New(): {sql: `size(filter(tags, x -> x = 'a')) = 1 OR age > 3`},
+			spark.New(): {sql: `array_size(filter(tags, x -> x = 'a')) = 1 OR age > 3`},
 		},
 		`!tags.exists(x, x == name)`: {
 			spark.New(): {

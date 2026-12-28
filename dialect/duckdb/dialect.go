@@ -22,6 +22,7 @@ func init() {
 
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
+var _ dialect.TimestampFromSecondsWriter = (*Dialect)(nil)
 
 // DuckDB implements the optional bytes interfaces, and writes its own UNNEST
 // alias, nested JSON access, JSON access operands, regex match against a
@@ -230,6 +231,18 @@ func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) 
 		return err
 	}
 	w.WriteString(")::BIGINT")
+	return nil
+}
+
+// WriteTimestampFromSeconds writes timestamp(n) of an int n, the instant n
+// seconds after the Unix epoch, as to_timestamp(n) (conformance SPEC.md, "Timestamps
+// from numbers"). It implements dialect.TimestampFromSecondsWriter.
+func (d *Dialect) WriteTimestampFromSeconds(w *strings.Builder, writeSeconds func() error) error {
+	w.WriteString("to_timestamp(")
+	if err := writeSeconds(); err != nil {
+		return err
+	}
+	w.WriteString(")")
 	return nil
 }
 

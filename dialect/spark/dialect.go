@@ -241,14 +241,16 @@ func (d *Dialect) WriteArrayLiteralClose(w *strings.Builder) {
 	w.WriteString(")")
 }
 
-// WriteArrayLength writes COALESCE(size(expr), 0) for Spark.
-// Spark's size() returns -1 for null; COALESCE+ifnull-style handling matches cel2sql semantics
-// where size(null) should be 0.
+// WriteArrayLength writes COALESCE(array_size(expr), 0) for Spark.
+// array_size() is NULL for a NULL array whatever the settings, where size()
+// is -1 with spark.sql.legacy.sizeOfNull (the Spark 3 default, and Spark 4
+// without ANSI mode), which COALESCE would keep (conformance SPEC.md, "NULL
+// list columns").
 func (d *Dialect) WriteArrayLength(w *strings.Builder, dimension int, writeExpr func() error) error {
 	if dimension > 1 {
 		return fmt.Errorf("%w: spark dialect does not support multi-dimensional arrays (dimension=%d)", dialect.ErrUnsupportedFeature, dimension)
 	}
-	w.WriteString("COALESCE(size(")
+	w.WriteString("COALESCE(array_size(")
 	if err := writeExpr(); err != nil {
 		return err
 	}
@@ -256,12 +258,12 @@ func (d *Dialect) WriteArrayLength(w *strings.Builder, dimension int, writeExpr 
 	return nil
 }
 
-// WriteSplitLength writes size(expr) for Spark, implementing
-// dialect.SplitLengthWriter: the length of a NULL split is NULL with ANSI mode
-// (-1 with spark.sql.legacy.sizeOfNull), where the COALESCE of
-// WriteArrayLength would make it 0.
+// WriteSplitLength writes array_size(expr) for Spark, implementing
+// dialect.SplitLengthWriter: the length of a NULL split is NULL, where the
+// COALESCE of WriteArrayLength would make it 0 and size() is -1 with
+// spark.sql.legacy.sizeOfNull (conformance SPEC.md, "Splitting a string").
 func (d *Dialect) WriteSplitLength(w *strings.Builder, writeSplit func() error) error {
-	w.WriteString("size(")
+	w.WriteString("array_size(")
 	if err := writeSplit(); err != nil {
 		return err
 	}
@@ -344,12 +346,12 @@ func (d *Dialect) WriteJSONArrayElements(w *strings.Builder, _, _ bool, writeExp
 	return nil
 }
 
-// WriteJSONArrayLength writes size(from_json(expr, 'ARRAY<STRING>')) for Spark.
-// It takes no COALESCE, which would make a missing list 0 (conformance SPEC.md,
-// "Missing keys and JSON null"); size(NULL) is NULL with ANSI mode, the
-// default from Spark 4.0.
+// WriteJSONArrayLength writes array_size(from_json(expr, 'ARRAY<STRING>')) for
+// Spark. It takes no COALESCE, which would make a missing list 0 (conformance
+// SPEC.md, "Missing keys and JSON null"); array_size(NULL) is NULL whatever
+// the settings, where size(NULL) is -1 with spark.sql.legacy.sizeOfNull.
 func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() error) error {
-	w.WriteString("size(from_json(")
+	w.WriteString("array_size(from_json(")
 	if err := writeExpr(); err != nil {
 		return err
 	}
@@ -831,10 +833,13 @@ func (d *Dialect) WriteNullSafeComparison(w *strings.Builder, negate bool, write
 // dialect.JSONListMembershipCoalescer.
 func (d *Dialect) CoalesceJSONListMembership() bool { return true }
 
-// WriteListLength writes size(expr), the length of a list column, which is
-// NULL for a NULL list with ANSI mode. It implements dialect.ListLengthWriter.
+// WriteListLength writes array_size(expr), the length of a list column, which
+// is NULL for a NULL list whatever the settings; size() is -1 for one with
+// spark.sql.legacy.sizeOfNull, the Spark 3 default and Spark 4's without ANSI
+// mode (conformance SPEC.md, "NULL list columns"). array_size() needs Spark
+// 3.3 or later. It implements dialect.ListLengthWriter.
 func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) error {
-	w.WriteString("size(")
+	w.WriteString("array_size(")
 	if err := writeExpr(); err != nil {
 		return err
 	}

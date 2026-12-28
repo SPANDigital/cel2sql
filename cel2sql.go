@@ -905,6 +905,9 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		(isTimestampRelatedType(rhsType) && isDurationRelatedType(lhsType)) {
 		return con.callTimestampOperation(fun, lhs, rhs)
 	}
+	if err := con.checkDurationValue(fun, lhsType, rhsType); err != nil {
+		return err
+	}
 	con.markTimestampComparisonOperands(fun, lhs, rhs, lhsType, rhsType)
 	searchQuery := con.searchQuery()
 	// An operand of AND or OR is at the top where the operator is.
@@ -2569,9 +2572,17 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 						return con.visit(argExpr)
 					})
 				}
-				return con.dialect.WriteArrayLength(&con.str, dimension, func() error {
-					nested := isBinaryOrTernaryOperator(argExpr)
-					return con.visitMaybeNested(argExpr, nested)
+				// The subquery of map() or filter() over a NULL list column
+				// gives an empty list, whose length is 0, where CEL fails: the
+				// length is guarded by the column, wherever it is
+				// (conformance SPEC.md, "NULL list columns").
+				column := builtListColumn(argExpr)
+				guard := argExpr.GetComprehensionExpr() != nil && con.guardsListColumn(column, false)
+				return con.writeListColumnGuarded(column, guard, func() error {
+					return con.dialect.WriteArrayLength(&con.str, dimension, func() error {
+						nested := isBinaryOrTernaryOperator(argExpr)
+						return con.visitMaybeNested(argExpr, nested)
+					})
 				})
 			case argType.GetDyn() != nil && con.isJSONFieldAccess(argExpr):
 				// A dyn value under a JSON column is taken to be a list, as

@@ -295,3 +295,79 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: durations/duration_compare_milliseconds
+  note: |-
+    Two durations compared, outside timestamp arithmetic. On PostgreSQL, DuckDB, BigQuery and Spark a duration is an interval, and intervals compare by length: true on every row (PostgreSQL 16 and 17, DuckDB 1.4.5, 1.5.6 and 2.0.0, Spark 3.5.3 and 4.3.0). MySQL has no interval value: INTERVAL 1500000 MICROSECOND > INTERVAL 1 SECOND is a syntax error (8.0 and 8.4). On SQLite a duration is a modifier string, and '+1.5 seconds' > '+1 seconds' compares text. On OpenSearch an interval of microseconds compares wrongly: INTERVAL 1500000 MICROSECOND > INTERVAL 1 SECOND selects nothing (3.5.0). So on those three a duration outside timestamp arithmetic fails with unsupported-dialect-feature (SPEC.md, "Durations"). Before v0.20.0 no case compared two durations.
+  cel: |-
+    duration("1500ms") > duration("1s")
+  env: default
+  sql:
+    postgresql: |-
+      INTERVAL '1500 MILLISECOND' > INTERVAL '1 SECOND'
+    duckdb: INTERVAL 1500 MILLISECOND > INTERVAL 1 SECOND
+    bigquery: INTERVAL 1500 MILLISECOND > INTERVAL 1 SECOND
+    spark: INTERVAL 1500 MILLISECOND > INTERVAL 1 SECOND
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: durations/duration_compare_seconds
+  note: |-
+    Two whole-second durations compared. SQLite compared the modifiers as text, and '+10 seconds' > '+9 seconds' is false there, '1' sorting before '9'; MySQL fails on INTERVAL 10 SECOND > INTERVAL 9 SECOND as a syntax error (8.0 and 8.4). OpenSearch gives the right answer for these, but not for every duration (durations/duration_compare_milliseconds), and the rule does not depend on the value. So on MySQL, SQLite and OpenSearch a duration outside timestamp arithmetic fails with unsupported-dialect-feature (SPEC.md, "Durations").
+  cel: |-
+    duration("10s") > duration("9s")
+  env: default
+  sql:
+    postgresql: |-
+      INTERVAL '10 SECOND' > INTERVAL '9 SECOND'
+    duckdb: INTERVAL 10 SECOND > INTERVAL 9 SECOND
+    bigquery: INTERVAL 10 SECOND > INTERVAL 9 SECOND
+    spark: INTERVAL 10 SECOND > INTERVAL 9 SECOND
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: durations/duration_compare_microseconds
+  note: |-
+    Two durations compared, one not a whole number of milliseconds. On SQLite it fails as any duration outside timestamp arithmetic does, whatever its precision (SPEC.md, "Durations"); the rule for a duration finer than a millisecond is for arithmetic on a timestamp. The dialects that keep microseconds write them as for a timestamp (durations/timestamp_plus_microseconds).
+  cel: |-
+    duration("1500us") > duration("1ms")
+  env: default
+  sql:
+    postgresql: |-
+      INTERVAL '1500 MICROSECOND' > INTERVAL '1 MILLISECOND'
+    duckdb: INTERVAL 1500 MICROSECOND > INTERVAL 1 MILLISECOND
+    bigquery: INTERVAL 1500 MICROSECOND > INTERVAL 1 MILLISECOND
+    spark: INTERVAL 1500 MICROSECOND > INTERVAL 1 MILLISECOND
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: durations/timestamp_difference_compare
+  note: |-
+    The difference of two timestamps is a duration. 2904 hours is 121 days; updated_at - created_at is 120 days 22:00:07.1 for row 1, 121 days 07:30:07.12 for row 2, 121 days 08:30:07 for row 3 and negative for row 4, and updated_at is NULL elsewhere. On PostgreSQL, DuckDB, BigQuery and Spark it is the interval updated_at - created_at (PostgreSQL 16 and 17, DuckDB 1.4.5, 1.5.6 and 2.0.0, Spark 3.5.3 and 4.3.0 with and without ANSI mode). On MySQL updated_at - created_at is a number made of the digits of each DATETIME (399980007.1 for row 1, 8.0 and 8.4), and its comparison with an interval a syntax error; on SQLite it subtracts the text, which is 0 or the difference of the years; OpenSearch has no - of two timestamps ("- function expected {[BYTE,BYTE],...}, but got [TIMESTAMP,TIMESTAMP]", 3.5.0). So it fails there with unsupported-dialect-feature, as a duration outside timestamp arithmetic does (SPEC.md, "Durations").
+  cel: |-
+    updated_at - created_at > duration("2904h")
+  env: default
+  sql:
+    postgresql: |-
+      updated_at - created_at > INTERVAL '2904 HOUR'
+    duckdb: updated_at - created_at > INTERVAL 2904 HOUR
+    bigquery: updated_at - created_at > INTERVAL 2904 HOUR
+    spark: updated_at - created_at > INTERVAL 2904 HOUR
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3]

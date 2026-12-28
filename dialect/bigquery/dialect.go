@@ -22,6 +22,7 @@ func init() {
 
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
+var _ dialect.TimestampFromSecondsWriter = (*Dialect)(nil)
 
 // BigQuery writes its own regex match against a pattern expression.
 var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
@@ -209,6 +210,18 @@ func (d *Dialect) WriteStringLength(w *strings.Builder, writeExpr func() error) 
 func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) error {
 	w.WriteString("UNIX_SECONDS(")
 	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteTimestampFromSeconds writes timestamp(n) of an int n, the instant n
+// seconds after the Unix epoch, as TIMESTAMP_SECONDS(n) (conformance SPEC.md, "Timestamps
+// from numbers"). It implements dialect.TimestampFromSecondsWriter.
+func (d *Dialect) WriteTimestampFromSeconds(w *strings.Builder, writeSeconds func() error) error {
+	w.WriteString("TIMESTAMP_SECONDS(")
+	if err := writeSeconds(); err != nil {
 		return err
 	}
 	w.WriteString(")")

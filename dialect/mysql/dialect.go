@@ -23,6 +23,8 @@ func init() {
 
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
+var _ dialect.DurationValuesDialect = (*Dialect)(nil)
+var _ dialect.TimestampFromSecondsWriter = (*Dialect)(nil)
 
 // A timestamp literal with a fraction of a second is CAST(s AS DATETIME(6)).
 var _ dialect.TimestampLiteralWriter = (*Dialect)(nil)
@@ -274,6 +276,18 @@ func (d *Dialect) WriteStringLength(w *strings.Builder, writeExpr func() error) 
 func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) error {
 	w.WriteString("UNIX_TIMESTAMP(")
 	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteTimestampFromSeconds writes timestamp(n) of an int n, the instant n
+// seconds after the Unix epoch, as FROM_UNIXTIME(n) (conformance SPEC.md, "Timestamps
+// from numbers"). It implements dialect.TimestampFromSecondsWriter.
+func (d *Dialect) WriteTimestampFromSeconds(w *strings.Builder, writeSeconds func() error) error {
+	w.WriteString("FROM_UNIXTIME(")
+	if err := writeSeconds(); err != nil {
 		return err
 	}
 	w.WriteString(")")
@@ -851,3 +865,11 @@ func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) er
 // ListMembershipPropagatesNull returns true: membership in a NULL list column
 // is NULL. It implements dialect.ListMembershipNullPropagator.
 func (d *Dialect) ListMembershipPropagatesNull() bool { return true }
+
+// DurationsAreValues returns false: a comparison of two durations and the
+// difference of two timestamps are not converted. MySQL has no interval value: INTERVAL 10 SECOND > INTERVAL 9 SECOND is
+// a syntax error, and updated_at - created_at is a number made of the digits
+// of each value. (conformance SPEC.md,
+// "Durations outside timestamp arithmetic"). It implements
+// dialect.DurationValuesDialect.
+func (d *Dialect) DurationsAreValues() bool { return false }

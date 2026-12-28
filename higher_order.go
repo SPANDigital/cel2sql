@@ -14,7 +14,7 @@ import (
 //
 //	l.exists(x, p)     exists(L, x -> p)
 //	l.all(x, p)        forall(L, x -> p)
-//	l.exists_one(x, p) size(filter(L, x -> p)) = 1
+//	l.exists_one(x, p) array_size(filter(L, x -> p)) = 1
 //	l.map(x, e)        transform(L, x -> e)
 //	l.filter(x, p)     filter(L, x -> p)
 //
@@ -24,11 +24,11 @@ import (
 // nor the any-of form over a list of objects; the predicate of an exists()
 // that is not at the top of the condition, and of every forall(), is not at
 // the top either. filter() keeps an element only where the predicate is true,
-// so its predicate is at the top. exists_one() keeps its guard below the top,
-// since the length of a NULL list need not be NULL; over a list of objects
-// whose predicate reads a field it is counted only where the predicate is not
-// NULL on any element: CASE WHEN forall(L, x -> (p) IS NOT NULL) THEN
-// size(filter(L, x -> p)) = 1 END.
+// so its predicate is at the top. exists_one() takes no guard either: the
+// dialect's list length (array_size() on Spark) is NULL for a NULL list. Over
+// a list of objects whose predicate reads a field it is counted only where
+// the predicate is not NULL on any element: CASE WHEN forall(L, x -> (p) IS
+// NOT NULL) THEN array_size(filter(L, x -> p)) = 1 END.
 
 // higherOrderWriter returns the dialect's dialect.HigherOrderComprehensionWriter,
 // if it has one.
@@ -123,7 +123,9 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 		con.str.WriteString(" END")
 		return true, nil
 	}
-	return true, con.writeComprehensionGuarded(iterRange, form, func() error { return writeCount(true) })
+	// The length of filter() of a NULL list is NULL, so exists_one() needs
+	// no guard (conformance SPEC.md, "Comprehensions on Spark").
+	return true, writeCount(true)
 }
 
 // writeHigherOrderList writes the range of a comprehension as the list a
@@ -142,9 +144,9 @@ func (con *converter) writeHigherOrderList(hw dialect.HigherOrderComprehensionWr
 
 // higherOrderNotOperandIsCase reports, on a dialect that writes comprehensions
 // as higher-order functions, whether the comprehension of type info is written
-// as a CASE that NOT takes in parentheses: an exists_one() that is guarded or
-// counted only where its predicate is not NULL. exists(), forall() and
-// size(...) = 1 need none of their own.
-func higherOrderNotOperandIsCase(info *ComprehensionInfo, form comprehensionForm) bool {
-	return info.Type == ComprehensionExistsOne && (form.guarded() || form.anyOf)
+// as a comparison or a CASE that NOT takes in parentheses: every exists_one(),
+// array_size(filter(...)) = 1 or, counted only where its predicate is not
+// NULL, a CASE. exists() and forall() need none of their own.
+func higherOrderNotOperandIsCase(info *ComprehensionInfo) bool {
+	return info.Type == ComprehensionExistsOne
 }

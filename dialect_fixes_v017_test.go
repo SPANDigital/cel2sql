@@ -39,15 +39,15 @@ func requireConvertError(t *testing.T, expr string, d dialect.Dialect, want erro
 func TestSparkSplitDelimiterIsQuoted(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`name.split("a\\^$.|?*+()[]{}b").size() == 2`: {
-			spark.New(): {sql: `size(split(name, 'a\\\\\\^\\$\\.\\|\\?\\*\\+\\(\\)\\[\\]\\{\\}b')) = 2`},
+			spark.New(): {sql: `array_size(split(name, 'a\\\\\\^\\$\\.\\|\\?\\*\\+\\(\\)\\[\\]\\{\\}b')) = 2`},
 		},
 		`name.split(".", 2).size() == 2`: {
-			spark.New():    {sql: `size(split(name, '\\.', 2)) = 2`, params: `size(split(name, ?, 2)) = ?`},
+			spark.New():    {sql: `array_size(split(name, '\\.', 2)) = 2`, params: `array_size(split(name, ?, 2)) = ?`},
 			postgres.New(): {sql: `CARDINALITY(CASE WHEN CARDINALITY(regexp_split_to_array(name, '***=' || '.')) > 2 THEN (regexp_split_to_array(name, '***=' || '.'))[1:1] || ARRAY_TO_STRING((regexp_split_to_array(name, '***=' || '.'))[2:], '.') ELSE regexp_split_to_array(name, '***=' || '.') END) = 2`},
 		},
-		`name.split(" ").size() == 2`: {spark.New(): {sql: `size(split(name, ' ')) = 2`}},
+		`name.split(" ").size() == 2`: {spark.New(): {sql: `array_size(split(name, ' ')) = 2`}},
 		`name.split(pattern, 1).size() == 1`: {
-			spark.New(): {sql: `size(CASE WHEN name IS NOT NULL THEN array(name) END) = 1`},
+			spark.New(): {sql: `array_size(CASE WHEN name IS NOT NULL THEN array(name) END) = 1`},
 		},
 	})
 	// The bound value is the quoted pattern.

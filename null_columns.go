@@ -79,14 +79,35 @@ func (con *converter) isNullSafeOperand(expr *exprpb.Expr) bool {
 // isNullSafeComparison reports whether ==, != or in with the operands lhs and
 // rhs compares a nullable column with a literal, a parameter or another
 // nullable column (conformance SPEC.md, "NULL columns").
+//
+// On a dialect that writes comprehensions as higher-order functions (Spark),
+// an element compared with any other expression is null-safe too: exists()
+// is NULL where the predicate is NULL on an element and true on none, so with
+// x = concat(y, '!') a NULL element makes it NULL where CEL's is false
+// (conformance SPEC.md, "Comprehensions on Spark").
 func (con *converter) isNullSafeComparison(lhs, rhs *exprpb.Expr) bool {
 	switch {
 	case con.isNullableColumn(lhs):
-		return con.isNullSafeOperand(rhs)
+		return con.isNullSafeOperand(rhs) || con.isHigherOrderElementComparison(lhs, rhs)
 	case con.isNullableColumn(rhs):
-		return con.isNullSafeOperand(lhs)
+		return con.isNullSafeOperand(lhs) || con.isHigherOrderElementComparison(rhs, lhs)
 	}
 	return false
+}
+
+// isHigherOrderElementComparison reports, on a dialect that writes
+// comprehensions as higher-order functions, whether elem is the element of a
+// comprehension over a list of scalars and other is an expression that is
+// neither null nor a boolean literal, each of which has forms of its own.
+func (con *converter) isHigherOrderElementComparison(elem, other *exprpb.Expr) bool {
+	if _, ok := con.higherOrderWriter(); !ok {
+		return false
+	}
+	ident := elem.GetIdentExpr()
+	if ident == nil || !con.iterVars[ident.GetName()] {
+		return false
+	}
+	return !isNullLiteral(other) && !isBoolLiteral(other)
 }
 
 // writeNullSafeComparison writes x == v (negate false) or x != v (negate
@@ -233,6 +254,17 @@ func (con *converter) guardsListColumn(iterRange *exprpb.Expr, membership bool) 
 		return !ok || !p.ListMembershipPropagatesNull()
 	}
 	return true
+}
+
+// builtListColumn returns the list that map() or filter() expr, nested in
+// others or not, ranges over at the bottom: string_list for
+// string_list.map(x, f).filter(y, p). For an expr that is not a comprehension
+// it returns expr.
+func builtListColumn(expr *exprpb.Expr) *exprpb.Expr {
+	for expr.GetComprehensionExpr() != nil {
+		expr = expr.GetComprehensionExpr().GetIterRange()
+	}
+	return expr
 }
 
 // writeListColumnGuarded writes what write writes, in

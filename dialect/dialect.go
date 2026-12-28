@@ -838,6 +838,23 @@ type NonNullListColumnsDialect interface {
 	ListColumnsAreNeverNull() bool
 }
 
+// DurationValuesDialect is an optional interface for a dialect that has no
+// value for a duration outside timestamp arithmetic. MySQL has no interval
+// value (INTERVAL 10 SECOND > INTERVAL 9 SECOND is a syntax error, and
+// updated_at - created_at is a number made of the digits of each value),
+// SQLite compares its modifiers as text ('+10 seconds' > '+9 seconds' is
+// false), and OpenSearch compares an interval of microseconds wrongly and has
+// no - between two timestamps. Where DurationsAreValues returns false the
+// converter fails with ErrUnsupportedFeature for a comparison of two durations
+// and for the difference of two timestamps (conformance SPEC.md, "Durations
+// outside timestamp arithmetic"). A timestamp plus or minus a duration is
+// unaffected.
+type DurationValuesDialect interface {
+	// DurationsAreValues reports whether a duration may be used as a value
+	// outside timestamp arithmetic.
+	DurationsAreValues() bool
+}
+
 // ListMembershipNullPropagator is an optional interface for a dialect whose
 // membership in a list column (WriteArrayMembership, or a JSON array
 // membership on a dialect that holds a list as JSON) is already NULL for a
@@ -879,6 +896,11 @@ type TimestampOperand struct {
 	// literal, and Text is s.
 	Literal bool
 	Text    string
+	// UnixSeconds reports that the timestamp is timestamp(n) of an int n,
+	// the instant n seconds after the Unix epoch, and Write writes n alone
+	// (SQLite: julianday(n, 'unixepoch'); conformance SPEC.md, "Timestamps
+	// from numbers").
+	UnixSeconds bool
 	// Moves are the durations or intervals the timestamp is moved by, in
 	// order: x + d1 - d2 has two. It is empty for an operand that is not
 	// timestamp arithmetic.
@@ -921,6 +943,21 @@ type TimestampLiteralWriter interface {
 	// the literal, inline or as a bind placeholder. It returns
 	// ErrUnsupportedFeature for a fraction the dialect cannot hold.
 	WriteTimestampLiteral(w *strings.Builder, literal string, writeLiteral func() error) error
+}
+
+// TimestampFromSecondsWriter is an optional interface for a dialect whose
+// timestamp(n) of an int n, the instant n seconds after the Unix epoch, is not
+// the cast it writes for a string. PostgreSQL and DuckDB cannot cast an
+// integer to a timestamp, MySQL's cast gives NULL, SQLite's datetime(n) reads
+// a Julian day number and GoogleSQL has no such cast (conformance SPEC.md,
+// "Timestamps from numbers"). The converter uses it for timestamp(n) of an
+// int, and WriteTimestampCast where a dialect does not implement it (Spark,
+// whose CAST(n AS TIMESTAMP) reads seconds).
+type TimestampFromSecondsWriter interface {
+	// WriteTimestampFromSeconds writes timestamp(n); writeSeconds writes n.
+	// For example to_timestamp(n), FROM_UNIXTIME(n), datetime(n, 'unixepoch')
+	// or TIMESTAMP_SECONDS(n).
+	WriteTimestampFromSeconds(w *strings.Builder, writeSeconds func() error) error
 }
 
 // HigherOrderFunction names the array higher-order function that a dialect

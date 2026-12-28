@@ -555,7 +555,7 @@
 
 - id: json/json_int_compared_with_expression
   note: |-
-    A JSON number compared with an expression that is not a literal. It is written in the same numeric form as when it is compared with a literal (json/json_int_comparison; see SPEC.md, "JSON numbers"). Uncast, PostgreSQL has no = for integer and text ("operator does not exist: integer = text"), and BigQuery none for INT64 and STRING. Row 3 has one string and one equals 1. Before v0.16.0 the case expected COALESCE(..., 0) around the length of the list on every dialect but BigQuery, with ARRAY_LENGTH(..., 1) on PostgreSQL; the length of a NULL list is NULL (SPEC.md, "NULL list columns"). Row 28's string_list is NULL and its map has no one, so CEL fails there either way.
+    A JSON number compared with an expression that is not a literal. It is written in the same numeric form as when it is compared with a literal (json/json_int_comparison; see SPEC.md, "JSON numbers"). Uncast, PostgreSQL has no = for integer and text ("operator does not exist: integer = text"), and BigQuery none for INT64 and STRING. Row 3 has one string and one equals 1. Before v0.16.0 the case expected COALESCE(..., 0) around the length of the list on every dialect but BigQuery, with ARRAY_LENGTH(..., 1) on PostgreSQL; the length of a NULL list is NULL (SPEC.md, "NULL list columns"). Row 28's string_list is NULL and its map has no one, so CEL fails there either way. Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: size(string_list) == string_int_map.one
   env: default
   requires: [json]
@@ -571,7 +571,7 @@
     bigquery: |-
       ARRAY_LENGTH(string_list) = CAST(JSON_VALUE(string_int_map, '$.one') AS FLOAT64)
     spark: |-
-      size(string_list) = (get_json_object(string_int_map, '$.one')) + 0
+      array_size(string_list) = (get_json_object(string_int_map, '$.one')) + 0
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -659,7 +659,7 @@
 
 - id: json/json_list_size
   note: |-
-    size() of a list held in JSON. Rows 1 and 3 have two labels, row 2 none; the other rows have no labels key, and CEL fails there. Up to v0.12.1 the case expected COALESCE(..., 0) around the length on PostgreSQL, MySQL, SQLite, DuckDB and Spark, the form for a native array, which makes a missing list 0: it selects the same rows here, but size(doc.labels) == 0 then selects every row without labels (json/json_list_size_zero; SPEC.md, "Missing keys and JSON null").
+    size() of a list held in JSON. Rows 1 and 3 have two labels, row 2 none; the other rows have no labels key, and CEL fails there. Up to v0.12.1 the case expected COALESCE(..., 0) around the length on PostgreSQL, MySQL, SQLite, DuckDB and Spark, the form for a native array, which makes a missing list 0: it selects the same rows here, but size(doc.labels) == 0 then selects every row without labels (json/json_list_size_zero; SPEC.md, "Missing keys and JSON null"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: size(doc.labels) == 2
   env: default
   requires: [json]
@@ -675,7 +675,7 @@
     bigquery: |-
       ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(doc, '$.labels'))) = 2
     spark: |-
-      size(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>')) = 2
+      array_size(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>')) = 2
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1579,6 +1579,63 @@
     dataset: product
     ids: [2, 4, 5]
 
+- id: json/json_dyn_list_exists_negated_concat
+  note: |-
+    ! of exists() over a list read from a JSON key, comparing the element with an expression that is not a literal, a parameter or a column. Row 7's labels are [null, "new"]: CEL's null == "Odd!" is false, so exists() is false and the row is selected; so are rows 1, 2, 4 and 5, none of whose labels is the name followed by !. Rows 3 and 6 have no labels, and CEL fails there. Spark's exists() is NULL where the predicate is NULL on an element and true on none, so with l = concat(product.name, '!') it was NULL on row 7, and NOT of it did not select the row (3.5.3, with and without ANSI mode); the element is compared null-safely, as with a literal (SPEC.md, "Comprehensions on Spark"). The other dialects pass over the NULL element in EXISTS (... WHERE ...), and keep =. On OpenSearch a missing list and an empty one both have no values, so conversion must fail, as in json/json_dyn_list_exists_negated.
+  cel: |-
+    !product.metadata.labels.exists(l, l == product.name + "!")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN product.metadata->'labels' IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS l WHERE l = product.name || '!') END)
+    mysql: |-
+      NOT (CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE l.value = CONCAT(product.name, '!')) > 0 END)
+    sqlite: |-
+      NOT (CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS l WHERE l.value = product.name || '!') END)
+    duckdb: |-
+      NOT (CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(l) WHERE l = product.name || '!') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l = product.name || '!') END)
+    spark: |-
+      NOT exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> l <=> concat(product.name, '!'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 4, 5, 7]
+    except:
+      mysql: |-
+        Comparing a JSON_TABLE column with product.name fails on the fixtures' collation ("Illegal mix of collations", 8.0 and 8.4), as in comprehensions/all_literal_list_string_column. With the default collation on both sides the expected text selects rows 1, 2, 4, 5 and 7.
+
+- id: json/json_dyn_list_nested_exists_negated_concat
+  note: |-
+    ! of an exists() inside the predicate of another, comparing the inner element with the outer one followed by !. Row 7's labels are [null, "new"]: for y = "new" no label is "new!", CEL's null == "new!" being false, so the inner exists() is false, its negation true, and the row is selected, whatever y = null gives (CEL fails on null + "!"). Rows 1, 2 and 4 are selected the same way; row 5's labels are empty, and rows 3 and 6 have none. On Spark the inner exists() with x = concat(y, '!') was NULL for y = 'new' on row 7, because of the NULL element, and the row was not selected (3.5.3, with and without ANSI mode); the element is compared null-safely (SPEC.md, "Comprehensions on Spark"). On OpenSearch no comprehension is translated inside another.
+  cel: |-
+    product.metadata.labels.exists(y, !product.metadata.labels.exists(x, x == y + "!"))
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS y WHERE NOT (CASE WHEN product.metadata->'labels' IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS x WHERE x = y || '!') END))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS y WHERE NOT (CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = CONCAT(y.value, '!')) > 0 END)) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS y WHERE NOT (CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS x WHERE x.value = y.value || '!') END))
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(y) WHERE NOT (CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(x) WHERE x = y || '!') END))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS y WHERE NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS x WHERE x = y || '!') END))
+    spark: |-
+      exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), y -> NOT exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), x -> x <=> concat(y, '!')))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 4, 7]
+
 - id: json/json_dyn_list_all
   note: |-
     all() over a list read from a JSON key. all() is NOT EXISTS of the negated predicate, which is true over no rows, so without a guard it selects row 3, which has no labels and on which CEL fails, wherever the all() stands. So all() over such a list is always guarded, CASE WHEN <list> IS NOT NULL THEN ... END (SPEC.md, "Missing keys and JSON null"). Row 5's labels are empty, and all() of an empty list is true. From v0.16.0 an element of a list of scalars is compared as a column is, and l != "new" is null-safe (json/json_dyn_list_exists_not_equals_null_element; SPEC.md, "NULL columns"). Row 7's labels are [null, "new"], so all() is false there. Before v0.16.0 it was l != 'new'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
@@ -1925,7 +1982,7 @@
 
 - id: json/json_list_size_zero
   note: |-
-    size() of a list read from a JSON key, compared with 0. Only row 2 has an empty labels list; every other row but 1 and 3 has no labels key, and CEL fails there. COALESCE(jsonb_array_length(...), 0), the form for a native array (whose ARRAY_LENGTH is NULL when empty), turned the missing list into 0 and selected all of them. The length of a JSON array is 0 when it is empty, so a list held in JSON takes no COALESCE (SPEC.md, "Missing keys and JSON null"). BigQuery's ARRAY_LENGTH of a NULL array is NULL.
+    size() of a list read from a JSON key, compared with 0. Only row 2 has an empty labels list; every other row but 1 and 3 has no labels key, and CEL fails there. COALESCE(jsonb_array_length(...), 0), the form for a native array (whose ARRAY_LENGTH is NULL when empty), turned the missing list into 0 and selected all of them. The length of a JSON array is 0 when it is empty, so a list held in JSON takes no COALESCE (SPEC.md, "Missing keys and JSON null"). BigQuery's ARRAY_LENGTH of a NULL array is NULL. Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: size(doc.labels) == 0
   env: default
   requires: [json]
@@ -1939,7 +1996,7 @@
     duckdb: |-
       json_array_length(doc->'labels') = 0
     spark: |-
-      size(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>')) = 0
+      array_size(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>')) = 0
     bigquery: |-
       ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(doc, '$.labels'))) = 0
   error:
@@ -1951,7 +2008,7 @@
 
 - id: json/json_dyn_list_size_zero
   note: |-
-    size() of a dyn list read from a JSON key, compared with 0. Only row 5's labels are empty. The value's CEL type is dyn, and it is taken to be a list: its size is the length of the JSON array, read as JSON as membership reads it, in the form of json/json_list_size_zero (SPEC.md, "JSON lists", size()). Up to v0.13.0 no case covered it, and the length of the value as text, CHAR_LENGTH(product.metadata->>'$.labels') on MySQL, was emitted: '[]' has two characters, so == 0 selected nothing. Row 3 has no labels, so CEL fails there, and the length is NULL (SPEC.md, "Missing keys and JSON null"). OpenSearch has no array length (json/json_list_size).
+    size() of a dyn list read from a JSON key, compared with 0. Only row 5's labels are empty. The value's CEL type is dyn, and it is taken to be a list: its size is the length of the JSON array, read as JSON as membership reads it, in the form of json/json_list_size_zero (SPEC.md, "JSON lists", size()). Up to v0.13.0 no case covered it, and the length of the value as text, CHAR_LENGTH(product.metadata->>'$.labels') on MySQL, was emitted: '[]' has two characters, so == 0 selected nothing. Row 3 has no labels, so CEL fails there, and the length is NULL (SPEC.md, "Missing keys and JSON null"). OpenSearch has no array length (json/json_list_size). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: size(product.metadata.labels) == 0
   env: product
   requires: [object-types, json]
@@ -1967,7 +2024,7 @@
     bigquery: |-
       ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) = 0
     spark: |-
-      size(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) = 0
+      array_size(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) = 0
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1976,7 +2033,8 @@
     ids: [5]
 
 - id: json/json_dyn_list_size_greater
-  note: size() of a dyn list read from a JSON key, compared with 1. Only row 1 has two labels. The length of the value as text is more than 1 on every row with labels, which selected rows 1, 2, 4 and 5. Row 3 has no labels, and CEL fails there.
+  note: |-
+    size() of a dyn list read from a JSON key, compared with 1. Only row 1 has two labels. The length of the value as text is more than 1 on every row with labels, which selected rows 1, 2, 4 and 5. Row 3 has no labels, and CEL fails there. Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: size(product.metadata.labels) > 1
   env: product
   requires: [object-types, json]
@@ -1992,7 +2050,7 @@
     bigquery: |-
       ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) > 1
     spark: |-
-      size(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) > 1
+      array_size(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) > 1
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2002,7 +2060,7 @@
 
 - id: json/json_dyn_list_size_negated
   note: |-
-    The negation of size() of a dyn list read from a JSON key compared with 0. The length of a missing list is NULL, not 0, so the comparison is NULL on row 3, where CEL fails, and so is its negation; size() needs no guard (SPEC.md, "Missing keys and JSON null"). Row 5's labels are empty.
+    The negation of size() of a dyn list read from a JSON key compared with 0. The length of a missing list is NULL, not 0, so the comparison is NULL on row 3, where CEL fails, and so is its negation; size() needs no guard (SPEC.md, "Missing keys and JSON null"). Row 5's labels are empty. Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns"). With size() it selected rows 3 and 6 too, which have no labels, on Spark 3.5.3 and on 4.3.0 with ANSI mode off.
   cel: '!(size(product.metadata.labels) == 0)'
   env: product
   requires: [object-types, json]
@@ -2018,7 +2076,7 @@
     bigquery: |-
       NOT (ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) = 0)
     spark: |-
-      NOT (size(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) = 0)
+      NOT (array_size(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) = 0)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2028,7 +2086,7 @@
 
 - id: json/json_dyn_nested_list_size
   note: |-
-    size() of a dyn list two keys into a JSON column, read as membership reads it (json/json_dyn_nested_list_membership): on DuckDB the chain is parenthesized, as a chain always is, a function argument too (SPEC.md, "JSON access on DuckDB"). Row 2 has one finish; row 1 has two and row 5 none. Rows 3 and 4 have no specs, and CEL fails there.
+    size() of a dyn list two keys into a JSON column, read as membership reads it (json/json_dyn_nested_list_membership): on DuckDB the chain is parenthesized, as a chain always is, a function argument too (SPEC.md, "JSON access on DuckDB"). Row 2 has one finish; row 1 has two and row 5 none. Rows 3 and 4 have no specs, and CEL fails there. Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: size(product.metadata.specs.finishes) == 1
   env: product
   requires: [object-types, json]
@@ -2044,7 +2102,7 @@
     bigquery: |-
       ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes'))) = 1
     spark: |-
-      size(from_json(get_json_object(get_json_object(product.metadata, '$.specs'), '$.finishes'), 'ARRAY<STRING>')) = 1
+      array_size(from_json(get_json_object(get_json_object(product.metadata, '$.specs'), '$.finishes'), 'ARRAY<STRING>')) = 1
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2053,7 +2111,8 @@
     ids: [2]
 
 - id: json/json_dyn_list_size_json_column
-  note: As json/json_dyn_list_size_zero, in a column that is json, not jsonb, on PostgreSQL, whose length is json_array_length; jsonb_array_length does not take json. Rows 1, 2 and 4 have one label, row 5 none, and row 3 no labels key.
+  note: |-
+    As json/json_dyn_list_size_zero, in a column that is json, not jsonb, on PostgreSQL, whose length is json_array_length; jsonb_array_length does not take json. Rows 1, 2 and 4 have one label, row 5 none, and row 3 no labels key. Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: size(product.attributes.labels) == 1
   env: product
   requires: [object-types, json]
@@ -2069,7 +2128,7 @@
     bigquery: |-
       ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.labels'))) = 1
     spark: |-
-      size(from_json(get_json_object(product.attributes, '$.labels'), 'ARRAY<STRING>')) = 1
+      array_size(from_json(get_json_object(product.attributes, '$.labels'), 'ARRAY<STRING>')) = 1
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2078,7 +2137,8 @@
     ids: [1, 2, 4]
 
 - id: json/json_dyn_list_objects_size
-  note: 'size() of a dyn list of objects read from a JSON key: the length of the JSON array, whatever its elements. Rows 2 and 4 have one variant, row 1 two and row 5 none; row 3 has no variants, and CEL fails there.'
+  note: |-
+    size() of a dyn list of objects read from a JSON key: the length of the JSON array, whatever its elements. Rows 2 and 4 have one variant, row 1 two and row 5 none; row 3 has no variants, and CEL fails there. Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: size(product.metadata.variants) == 1
   env: product
   requires: [object-types, json]
@@ -2094,7 +2154,7 @@
     bigquery: |-
       ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) = 1
     spark: |-
-      size(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) = 1
+      array_size(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) = 1
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2104,7 +2164,7 @@
 
 - id: json/json_dyn_list_size_or_membership
   note: |-
-    size() of a dyn list read from a JSON key beside membership in the same list. Row 5's labels are empty and row 1's contain new; rows 2 and 4 have neither, and row 3 no labels. At the top of the condition the membership keeps its form (SPEC.md, "Missing keys and JSON null").
+    size() of a dyn list read from a JSON key beside membership in the same list. Row 5's labels are empty and row 1's contain new; rows 2 and 4 have neither, and row 3 no labels. At the top of the condition the membership keeps its form (SPEC.md, "Missing keys and JSON null"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: |-
     size(product.metadata.labels) == 0 || "new" in product.metadata.labels
   env: product
@@ -2121,7 +2181,7 @@
     bigquery: |-
       ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) = 0 OR 'new' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels')))
     spark: |-
-      size(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) = 0 OR array_contains(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), 'new')
+      array_size(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) = 0 OR array_contains(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), 'new')
   error:
     dialects: [opensearch]
   rows:
@@ -2577,7 +2637,7 @@
 
 - id: json/json_array_objects_exists_one
   note: |-
-    exists_one() over a list of objects, whose predicate reads a field of the element. In CEL exists_one() fails if the predicate fails on any element, even where another is true: row 6 has an item over 5 and one with no qty, and row 4's only item has no qty, so CEL fails on both. Rows 1 and 5 have one item over 5. (SELECT COUNT(*) ... WHERE p) = 1 passes over an element on which p is NULL, and selected row 6 even at the top. The form counts the elements on which p is not NULL, COUNT(p), and is NULL unless that is every element: (SELECT CASE WHEN COUNT(*) = COUNT(p) THEN COUNT(CASE WHEN p THEN 1 END) = 1 END FROM <elements> AS v), wherever it stands (SPEC.md, "Missing keys and JSON null"). OpenSearch translates no exists_one(). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists_one() over a list of objects, whose predicate reads a field of the element. In CEL exists_one() fails if the predicate fails on any element, even where another is true: row 6 has an item over 5 and one with no qty, and row 4's only item has no qty, so CEL fails on both. Rows 1 and 5 have one item over 5. (SELECT COUNT(*) ... WHERE p) = 1 passes over an element on which p is NULL, and selected row 6 even at the top. The form counts the elements on which p is not NULL, COUNT(p), and is NULL unless that is every element: (SELECT CASE WHEN COUNT(*) = COUNT(p) THEN COUNT(CASE WHEN p THEN 1 END) = 1 END FROM <elements> AS v), wherever it stands (SPEC.md, "Missing keys and JSON null"). OpenSearch translates no exists_one(). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: product.items.exists_one(i, i.qty > 5)
   env: product
   requires: [object-types, json]
@@ -2593,7 +2653,7 @@
     bigquery: |-
       (SELECT CASE WHEN COUNT(*) = COUNT(CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5) THEN COUNT(CASE WHEN CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 THEN 1 END) = 1 END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
     spark: |-
-      CASE WHEN forall(from_json(product.items, 'ARRAY<STRING>'), i -> ((get_json_object(i, '$.qty')) + 0 > 5) IS NOT NULL) THEN size(filter(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)) = 1 END
+      CASE WHEN forall(from_json(product.items, 'ARRAY<STRING>'), i -> ((get_json_object(i, '$.qty')) + 0 > 5) IS NOT NULL) THEN array_size(filter(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)) = 1 END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2603,7 +2663,7 @@
 
 - id: json/json_array_objects_exists_one_negated
   note: |-
-    ! of json/json_array_objects_exists_one. Rows 2 and 3 have no item over 5. NOT ((SELECT COUNT(*) ... WHERE p) = 1) selected row 4, whose only item has no qty, and row 6 (SPEC.md, "Missing keys and JSON null"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    ! of json/json_array_objects_exists_one. Rows 2 and 3 have no item over 5. NOT ((SELECT COUNT(*) ... WHERE p) = 1) selected row 4, whose only item has no qty, and row 6 (SPEC.md, "Missing keys and JSON null"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
   cel: '!product.items.exists_one(i, i.qty > 5)'
   env: product
   requires: [object-types, json]
@@ -2619,7 +2679,7 @@
     bigquery: |-
       NOT (SELECT CASE WHEN COUNT(*) = COUNT(CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5) THEN COUNT(CASE WHEN CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 THEN 1 END) = 1 END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
     spark: |-
-      NOT (CASE WHEN forall(from_json(product.items, 'ARRAY<STRING>'), i -> ((get_json_object(i, '$.qty')) + 0 > 5) IS NOT NULL) THEN size(filter(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)) = 1 END)
+      NOT (CASE WHEN forall(from_json(product.items, 'ARRAY<STRING>'), i -> ((get_json_object(i, '$.qty')) + 0 > 5) IS NOT NULL) THEN array_size(filter(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)) = 1 END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2629,7 +2689,7 @@
 
 - id: json/json_dyn_list_exists_one_negated
   note: |-
-    ! of exists_one() over a list read from a JSON key. Row 1's labels hold new once; rows 2, 4 and 5 not at all, row 5's being empty; rows 3 and 6 have no labels, so CEL fails there. The COUNT(*) is 0 over the no rows a missing list gives, and away from the top the list is guarded as for exists() (json/json_dyn_list_exists_negated; SPEC.md, "Missing keys and JSON null"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    ! of exists_one() over a list read from a JSON key. Row 1's labels hold new once; rows 2, 4 and 5 not at all, row 5's being empty; rows 3 and 6 have no labels, so CEL fails there. The COUNT(*) is 0 over the no rows a missing list gives, and away from the top the list is guarded as for exists() (json/json_dyn_list_exists_negated; SPEC.md, "Missing keys and JSON null"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns"). The list guard on Spark, CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN ... END, was there only because of that -1, and goes.
   cel: |-
     !product.metadata.labels.exists_one(l, l == "new")
   env: product
@@ -2646,7 +2706,7 @@
     bigquery: |-
       NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l = 'new') = 1 END)
     spark: |-
-      NOT (CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN size(filter(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> l = 'new')) = 1 END)
+      NOT (array_size(filter(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> l = 'new')) = 1)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
