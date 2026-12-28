@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.17.0] - 2026-12-28
 ### Fixed
 The real defects that conformance suite v0.19.0 found (its SPEC.md, "Comprehensions on Spark", "Durations", "Timestamp literals" and "Timestamp comparisons on SQLite"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand); the Spark text was run by the suite on Spark 3.5.3:
 - **On Spark a comprehension is a higher-order function.** It was a subquery over `EXPLODE`, which does not run on Spark: `AS x` names the table `EXPLODE` gives, not its column, and a subquery over `EXPLODE` of a column of the outer row cannot resolve it. `l.exists(x, p)` is now `exists(L, x -> p)`, `l.all(x, p)` `forall(L, x -> p)`, `l.exists_one(x, p)` `size(filter(L, x -> p)) = 1`, `l.map(x, e)` `transform(L, x -> e)` (with a filter, `transform(filter(L, x -> f), x -> e)`) and `l.filter(x, p)` `filter(L, x -> p)`, where `L` is a column, a literal `array(...)`, `from_json(x, 'ARRAY<STRING>')` for a JSON list, or another comprehension. `exists()` and `forall()` are three-valued, so they take no list guard and replace `TRUE IN`/`FALSE NOT IN` over a list of objects; below the top of the condition the predicate of `exists()` uses the null-safe forms (`NOT exists(string_list, x -> x <=> 'a')`). `exists_one()` keeps its guard below the top, and over a list of objects whose predicate reads a field is `CASE WHEN forall(L, x -> (p) IS NOT NULL) THEN size(filter(L, x -> p)) = 1 END`. `size()` of a built list is `size(...)` without `COALESCE`.
