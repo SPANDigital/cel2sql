@@ -3940,6 +3940,19 @@ func (con *converter) writeListSize(argExpr *exprpb.Expr) error {
 			return con.writeListSize(branch)
 		})
 	}
+	// size([]) is 0. PostgreSQL rejects ARRAY[] ("cannot determine type of
+	// empty array"), even in a branch of a conditional that is not taken, so
+	// the empty list is not written. It counts toward the depth limit as
+	// visiting it would.
+	if list := argExpr.GetListExpr(); list != nil && len(list.GetElements()) == 0 {
+		con.depth++
+		defer func() { con.depth-- }()
+		if err := con.checkLimits(); err != nil {
+			return err
+		}
+		con.str.WriteString("0")
+		return nil
+	}
 	// Check if this is a JSON array field
 	if con.isJSONArrayField(argExpr) {
 		// For JSON arrays, use dialect-specific JSON array length

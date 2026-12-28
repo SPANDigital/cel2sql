@@ -329,3 +329,27 @@ func TestSizeOfConditionalDepth(t *testing.T) {
 		}
 	}
 }
+
+// size() of an empty literal list is 0, also as a branch of a conditional:
+// PostgreSQL rejects ARRAY[] ("cannot determine type of empty array") even
+// in a branch that is not taken, so COALESCE(ARRAY_LENGTH(ARRAY[], 1), 0)
+// failed every query. Found in review of the change above.
+func TestSizeOfEmptyLiteralList(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`size(active ? tags : []) == 0`: {
+			postgres.New(): {sql: `CASE active WHEN TRUE THEN CARDINALITY(tags) WHEN FALSE THEN 0 END = 0`},
+			mysql.New():    {sql: `CASE active WHEN TRUE THEN JSON_LENGTH(tags) WHEN FALSE THEN 0 END = 0`},
+			sqlite.New():   {sql: `CASE active WHEN TRUE THEN json_array_length(tags) WHEN FALSE THEN 0 END = 0`},
+			duckdb.New():   {sql: `CASE active WHEN TRUE THEN array_length(tags) WHEN FALSE THEN 0 END = 0`},
+			bigquery.New(): {sql: `CASE active WHEN TRUE THEN ARRAY_LENGTH(tags) WHEN FALSE THEN 0 END = 0`},
+			spark.New():    {sql: `CASE active WHEN TRUE THEN array_size(tags) WHEN FALSE THEN 0 END = 0`},
+		},
+		`size([]) == 0`: {
+			postgres.New(): {sql: `0 = 0`},
+			mysql.New():    {sql: `0 = 0`},
+		},
+		`[].size() + size(tags) > 0`: {
+			postgres.New(): {sql: `0 + CARDINALITY(tags) > 0`},
+		},
+	})
+}
