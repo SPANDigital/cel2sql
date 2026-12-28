@@ -1405,3 +1405,45 @@
       sqlite: SQLite keeps milliseconds, and selects row 26.
       opensearch: |-
         OpenSearch's date keeps milliseconds, and selects row 26 (3.5.0).
+
+- id: timestamps/compare_timestamp_of_concatenation
+  note: |-
+    timestamp(x) of a string that is not a literal, in a comparison. Row 1 is at 07.1 seconds. On SQLite the comparison reads x itself, julianday(x) (SPEC.md, "Timestamp comparisons on SQLite"); julianday(datetime(x)) drops the fraction first, and selects row 3, at 07. On MySQL it is CAST(x AS DATETIME(6)) (SPEC.md, "Timestamp literals"); CAST(x AS DATETIME) rounds the fraction, and selects row 3 too (8.0 and 8.4). MySQL reads the T and the Z of the string, with a warning for the Z, as it does for a literal.
+  cel: |-
+    timestamp("2024-05-01T08:00:07" + ".100Z") == updated_at
+  env: default
+  sql:
+    postgresql: |-
+      CAST('2024-05-01T08:00:07' || '.100Z' AS TIMESTAMP WITH TIME ZONE) = updated_at
+    mysql: |-
+      CAST(CONCAT('2024-05-01T08:00:07', '.100Z') AS DATETIME(6)) = updated_at
+    sqlite: |-
+      julianday('2024-05-01T08:00:07' || '.100Z') = julianday(updated_at)
+    duckdb: |-
+      CAST('2024-05-01T08:00:07' || '.100Z' AS TIMESTAMPTZ) = updated_at
+    bigquery: |-
+      CAST('2024-05-01T08:00:07' || '.100Z' AS TIMESTAMP) = updated_at
+    spark: |-
+      CAST(concat('2024-05-01T08:00:07', '.100Z') AS TIMESTAMP) = updated_at
+    opensearch: |-
+      CAST(CONCAT('2024-05-01T08:00:07', '.100Z') AS TIMESTAMP) = updated_at
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: timestamps/compare_timestamp_of_timestamp
+  note: |-
+    timestamp(x) of a timestamp is x, and is written as x alone on every dialect (SPEC.md, "Timestamp literals"). On SQLite, in a comparison, that is julianday(updated_at) (SPEC.md, "Timestamp comparisons on SQLite"); julianday(datetime(updated_at)) drops the fraction, and selects row 3 only, the one whole second. On MySQL CAST(updated_at AS DATETIME) rounds the fraction and selects row 3 only too (8.0 and 8.4). Rows 1 to 4 have an updated_at; it is NULL elsewhere. Before v0.19.0 no case had timestamp() of a timestamp.
+  cel: timestamp(updated_at) == updated_at
+  env: default
+  sql:
+    postgresql: updated_at = updated_at
+    mysql: updated_at = updated_at
+    sqlite: julianday(updated_at) = julianday(updated_at)
+    duckdb: updated_at = updated_at
+    bigquery: updated_at = updated_at
+    spark: updated_at = updated_at
+    opensearch: updated_at = updated_at
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4]

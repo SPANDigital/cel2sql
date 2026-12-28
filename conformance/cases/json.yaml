@@ -633,7 +633,7 @@
 
 - id: json/json_list_exists
   note: |-
-    A comprehension over a list held in JSON. The list must be read as JSON and its elements as text: UNNEST(doc->>'labels') fails on PostgreSQL ("function unnest(text) does not exist") and on DuckDB ("UNNEST requires a single list as input"). PostgreSQL takes the elements with jsonb_array_elements_text; DuckDB casts the JSON array to VARCHAR[], which gives each element unquoted, on 1.4.5, 1.5.6 and 2.0.0. BigQuery and Spark read the array as in json/json_list_membership: JSON_VALUE of an array is NULL on BigQuery, and get_json_object is a string on Spark, which EXPLODE does not take. Row 3's labels contain x as text but not as an element; row 4 has no labels key. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch").
+    A comprehension over a list held in JSON. The list must be read as JSON and its elements as text: UNNEST(doc->>'labels') fails on PostgreSQL ("function unnest(text) does not exist") and on DuckDB ("UNNEST requires a single list as input"). PostgreSQL takes the elements with jsonb_array_elements_text; DuckDB casts the JSON array to VARCHAR[], which gives each element unquoted, on 1.4.5, 1.5.6 and 2.0.0. BigQuery and Spark read the array as in json/json_list_membership: JSON_VALUE of an array is NULL on BigQuery, and get_json_object is a string on Spark, which EXPLODE does not take. Row 3's labels contain x as text but not as an element; row 4 has no labels key. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     doc.labels.exists(l, l == "x")
   env: default
@@ -650,7 +650,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels'))) AS l WHERE l = 'x')
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>')) AS l WHERE l = 'x')
+      exists(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), l -> l = 'x')
     opensearch: |-
       doc.labels = 'x'
   rows:
@@ -685,7 +685,7 @@
 
 - id: json/json_array_exists
   note: |-
-    exists() over a JSON array column. On DuckDB, json_each(product.tags) AS t names the row, a struct, and t LIKE ... fails ("No function matches ... like_escape(STRUCT(...))"); the array is cast to VARCHAR[] as in json/json_list_exists. On BigQuery JSON_QUERY_ARRAY gives each element as JSON text with its quotes, which LIKE 'elec%' never matches; JSON_VALUE_ARRAY gives the strings. From v0.11.0 conversion must fail on OpenSearch: startsWith() of an element of a multi-valued field has no form there: LIKE ignores case, and LOCATE runs as a script, which sees one value of the list (SPEC.md, "OpenSearch").
+    exists() over a JSON array column. On DuckDB, json_each(product.tags) AS t names the row, a struct, and t LIKE ... fails ("No function matches ... like_escape(STRUCT(...))"); the array is cast to VARCHAR[] as in json/json_list_exists. On BigQuery JSON_QUERY_ARRAY gives each element as JSON text with its quotes, which LIKE 'elec%' never matches; JSON_VALUE_ARRAY gives the strings. From v0.11.0 conversion must fail on OpenSearch: startsWith() of an element of a multi-valued field has no form there: LIKE ignores case, and LOCATE runs as a script, which sees one value of the list (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.tags.exists(t, t.startsWith("elec"))
   env: product
@@ -702,7 +702,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE t LIKE 'elec%')
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.tags, 'ARRAY<STRING>')) AS t WHERE t LIKE 'elec%' ESCAPE '\\')
+      exists(from_json(product.tags, 'ARRAY<STRING>'), t -> t LIKE 'elec%' ESCAPE '\\')
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -712,7 +712,7 @@
 
 - id: json/json_array_all
   note: |-
-    all() over a JSON array column. Rows 3 and 5 have no tags, and all() of an empty list is true. On DuckDB, NOT (t != 'toys') with t the row of json_each fails as in json/json_array_exists. Row 6, from v0.16.0, has no tags either. From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=.
+    all() over a JSON array column. Rows 3 and 5 have no tags, and all() of an empty list is true. On DuckDB, NOT (t != 'toys') with t the row of json_each fails as in json/json_array_exists. Row 6, from v0.16.0, has no tags either. From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.tags.all(t, t != "toys")
   env: product
@@ -729,7 +729,7 @@
     bigquery: |-
       NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE NOT (t IS DISTINCT FROM 'toys'))
     spark: |-
-      NOT EXISTS (SELECT 1 FROM EXPLODE(from_json(product.tags, 'ARRAY<STRING>')) AS t WHERE NOT (NOT (t <=> 'toys')))
+      forall(from_json(product.tags, 'ARRAY<STRING>'), t -> NOT (t <=> 'toys'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -739,7 +739,7 @@
 
 - id: json/json_array_objects_has_nested
   note: |-
-    has() on a path of two keys under the iteration variable of a comprehension over a JSONB array of objects. The element is a JSON value, and the path is tested as on a column (json/json_has_nested_field): a key whose value is null is present, so row 2 is selected. Reading the first step as text, i->>'sku'->'code', fails on PostgreSQL ("operator does not exist: text -> unknown"). On MySQL the JSON_TABLE column is JSON, not TEXT: a TEXT column is NULL for an element that is an object. Row 4's element has no sku, so CEL fails there and the row is not selected; row 5's sku has no code. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark".
+    has() on a path of two keys under the iteration variable of a comprehension over a JSONB array of objects. The element is a JSON value, and the path is tested as on a column (json/json_has_nested_field): a key whose value is null is present, so row 2 is selected. Reading the first step as text, i->>'sku'->'code', fails on PostgreSQL ("operator does not exist: text -> unknown"). On MySQL the JSON_TABLE column is JSON, not TEXT: a TEXT column is NULL for an element that is an object. Row 4's element has no sku, so CEL fails there and the row is not selected; row 5's sku has no code. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark". Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.items.exists(i, has(i.sku.code))
   env: product
   requires: [object-types, json]
@@ -755,7 +755,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE JSON_QUERY(i, '$.sku.code') IS NOT NULL)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE array_contains(json_object_keys(get_json_object(i, '$.sku')), 'code'))
+      exists(from_json(product.items, 'ARRAY<STRING>'), i -> array_contains(json_object_keys(get_json_object(i, '$.sku')), 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -765,7 +765,7 @@
 
 - id: json/json_array_objects_has_nested_json_column
   note: |-
-    As json/json_array_objects_has_nested, over a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path and no ? operator; -> gives the JSON value null for a key whose value is null, which IS NOT NULL keeps (json/json_has_field_json_column). The other dialects do not tell json from jsonb. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark".
+    As json/json_array_objects_has_nested, over a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path and no ? operator; -> gives the JSON value null for a key whose value is null, which IS NOT NULL keeps (json/json_has_field_json_column). The other dialects do not tell json from jsonb. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark". Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.parts.exists(p, has(p.sku.code))
   env: product
   requires: [object-types, json]
@@ -781,7 +781,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.parts)) AS p WHERE JSON_QUERY(p, '$.sku.code') IS NOT NULL)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.parts, 'ARRAY<STRING>')) AS p WHERE array_contains(json_object_keys(get_json_object(p, '$.sku')), 'code'))
+      exists(from_json(product.parts, 'ARRAY<STRING>'), p -> array_contains(json_object_keys(get_json_object(p, '$.sku')), 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -869,7 +869,7 @@
 
 - id: json/json_dyn_list_exists
   note: |-
-    A comprehension over a list one key into a JSONB column whose CEL type is dyn. It is written as in json/json_list_exists: the list read as JSON, its elements as text. UNNEST(product.metadata->>'labels') fails on PostgreSQL ("function unnest(text) does not exist") and on DuckDB. Row 4's label is newer; row 3 has no labels key, so CEL fails there. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch").
+    A comprehension over a list one key into a JSONB column whose CEL type is dyn. It is written as in json/json_list_exists: the list read as JSON, its elements as text. UNNEST(product.metadata->>'labels') fails on PostgreSQL ("function unnest(text) does not exist") and on DuckDB. Row 4's label is newer; row 3 has no labels key, so CEL fails there. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.metadata.labels.exists(l, l == "new")
   env: product
@@ -886,7 +886,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l = 'new')
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE l = 'new')
+      exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> l = 'new')
     opensearch: |-
       product.metadata.labels = 'new'
   rows:
@@ -895,7 +895,7 @@
 
 - id: json/json_dyn_list_exists_json_column
   note: |-
-    As json/json_dyn_list_exists, in a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements_text. Only row 2 has new. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch").
+    As json/json_dyn_list_exists, in a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements_text. Only row 2 has new. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.attributes.labels.exists(l, l == "new")
   env: product
@@ -912,7 +912,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.attributes, '$.labels'))) AS l WHERE l = 'new')
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.labels'), 'ARRAY<STRING>')) AS l WHERE l = 'new')
+      exists(from_json(get_json_object(product.attributes, '$.labels'), 'ARRAY<STRING>'), l -> l = 'new')
     opensearch: |-
       product.attributes.labels = 'new'
   rows:
@@ -921,7 +921,7 @@
 
 - id: json/json_dyn_list_objects_exists
   note: |-
-    A comprehension over a list of objects one key into a JSONB column whose CEL type is dyn, reading a field of each element. The elements are JSON values, as in json/json_array_objects_has_nested, where the list is a column with an element type; here nothing but the field access says what the elements are. On PostgreSQL jsonb_array_elements gives jsonb, and jsonb_array_elements_text gives text, from which v->>'color' fails ("operator does not exist: text ->> unknown"). On MySQL the JSON_TABLE column is JSON: a TEXT column is NULL for an object, and selects nothing. On DuckDB the array is cast to JSON[], as in json/json_array_objects_has_nested. The list itself is read as in json/json_dyn_list_exists. Row 1's red variant is its second; row 4's color is reddish; row 3 has no variants, so CEL fails there. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
+    A comprehension over a list of objects one key into a JSONB column whose CEL type is dyn, reading a field of each element. The elements are JSON values, as in json/json_array_objects_has_nested, where the list is a column with an element type; here nothing but the field access says what the elements are. On PostgreSQL jsonb_array_elements gives jsonb, and jsonb_array_elements_text gives text, from which v->>'color' fails ("operator does not exist: text ->> unknown"). On MySQL the JSON_TABLE column is JSON: a TEXT column is NULL for an object, and selects nothing. On DuckDB the array is cast to JSON[], as in json/json_array_objects_has_nested. The list itself is read as in json/json_dyn_list_exists. Row 1's red variant is its second; row 4's color is reddish; row 3 has no variants, so CEL fails there. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.metadata.variants.exists(v, v.color == "red")
   env: product
@@ -938,7 +938,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE JSON_VALUE(v, '$.color') = 'red')
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE get_json_object(v, '$.color') = 'red')
+      exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> get_json_object(v, '$.color') = 'red')
     opensearch: |-
       nested(product.metadata.variants.color, product.metadata.variants) = 'red'
   rows:
@@ -947,7 +947,7 @@
 
 - id: json/json_dyn_list_objects_exists_json_column
   note: |-
-    As json/json_dyn_list_objects_exists, in a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements, whose json values have ->> as jsonb ones do. Only row 2 has a red variant; row 5's is Red, and row 4's color is null. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
+    As json/json_dyn_list_objects_exists, in a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements, whose json values have ->> as jsonb ones do. Only row 2 has a red variant; row 5's is Red, and row 4's color is null. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.attributes.variants.exists(v, v.color == "red")
   env: product
@@ -964,7 +964,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE JSON_VALUE(v, '$.color') = 'red')
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v WHERE get_json_object(v, '$.color') = 'red')
+      exists(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>'), v -> get_json_object(v, '$.color') = 'red')
     opensearch: |-
       nested(product.attributes.variants.color, product.attributes.variants) = 'red'
   rows:
@@ -973,7 +973,7 @@
 
 - id: json/json_dyn_list_objects_has_nested
   note: |-
-    has() on a path of two keys under the iteration variable of a comprehension over a list of objects one key into a JSONB column. It is written as in json/json_array_objects_has_nested, with the list read as in json/json_dyn_list_exists. Row 2's code is JSON null, which is present. Row 1's first variant has no sku, so has() fails on it in CEL, but its second has a code and exists() is true. Row 4's only variant has no sku, so CEL fails there and the row is not selected; row 5 has no variants. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark".
+    has() on a path of two keys under the iteration variable of a comprehension over a list of objects one key into a JSONB column. It is written as in json/json_array_objects_has_nested, with the list read as in json/json_dyn_list_exists. Row 2's code is JSON null, which is present. Row 1's first variant has no sku, so has() fails on it in CEL, but its second has a code and exists() is true. Row 4's only variant has no sku, so CEL fails there and the row is not selected; row 5 has no variants. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark". Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.metadata.variants.exists(v, has(v.sku.code))
   env: product
   requires: [object-types, json]
@@ -989,7 +989,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE JSON_QUERY(v, '$.sku.code') IS NOT NULL)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE array_contains(json_object_keys(get_json_object(v, '$.sku')), 'code'))
+      exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> array_contains(json_object_keys(get_json_object(v, '$.sku')), 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -999,7 +999,7 @@
 
 - id: json/json_dyn_list_objects_has_nested_json_column
   note: |-
-    As json/json_dyn_list_objects_has_nested, in a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path, so the path is a chain of -> (json/json_array_objects_has_nested_json_column). Row 2's code is B2 and row 5's is JSON null; row 1's sku is empty, and row 4's variant has no sku. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark".
+    As json/json_dyn_list_objects_has_nested, in a column that is json, not jsonb, on PostgreSQL. The elements are json, which has no jsonb_extract_path, so the path is a chain of -> (json/json_array_objects_has_nested_json_column). Row 2's code is B2 and row 5's is JSON null; row 1's sku is empty, and row 4's variant has no sku. From v0.11.0 conversion must fail on OpenSearch: OpenSearch does not index a JSON null, so has() cannot tell a key whose value is null from a missing one, and IS NOT NULL of nested() does not run ("Failed to serialize expression") (SPEC.md, "OpenSearch"). Asserted on BigQuery and Spark from v0.17.0: the element is tested as a column is (json/json_has_nested_field), and JSON_VALUE(...) IS NOT NULL and get_json_object(...) IS NOT NULL, which the libraries emitted, miss a code that is JSON null. See SPEC.md, "has() on BigQuery and Spark". Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.attributes.variants.exists(v, has(v.sku.code))
   env: product
   requires: [object-types, json]
@@ -1015,7 +1015,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE JSON_QUERY(v, '$.sku.code') IS NOT NULL)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v WHERE array_contains(json_object_keys(get_json_object(v, '$.sku')), 'code'))
+      exists(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>'), v -> array_contains(json_object_keys(get_json_object(v, '$.sku')), 'code'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1077,7 +1077,7 @@
 
 - id: json/json_array_untyped_exists
   note: |-
-    A comprehension over a JSONB array column whose schema gives no element type, compared with a string. The elements are taken as text, as in json/json_array_exists. On PostgreSQL jsonb_array_elements gives jsonb, and k = 'new' fails ("invalid input syntax for type json"); on DuckDB an element of a JSON[] is compared as JSON, and 'new' fails to parse ("Malformed JSON"). On BigQuery JSON_QUERY_ARRAY gives each element with its quotes, which never equals new. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch").
+    A comprehension over a JSONB array column whose schema gives no element type, compared with a string. The elements are taken as text, as in json/json_array_exists. On PostgreSQL jsonb_array_elements gives jsonb, and k = 'new' fails ("invalid input syntax for type json"); on DuckDB an element of a JSON[] is compared as JSON, and 'new' fails to parse ("Malformed JSON"). On BigQuery JSON_QUERY_ARRAY gives each element with its quotes, which never equals new. On OpenSearch a list of scalars is a multi-valued field, and a comparison of it with a constant matches if any value does, so exists() with such a predicate is that comparison; EXISTS (SELECT ...) does not run there (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.keywords.exists(k, k == "new")
   env: product
@@ -1094,7 +1094,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.keywords)) AS k WHERE k = 'new')
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.keywords, 'ARRAY<STRING>')) AS k WHERE k = 'new')
+      exists(from_json(product.keywords, 'ARRAY<STRING>'), k -> k = 'new')
     opensearch: |-
       product.keywords = 'new'
   rows:
@@ -1103,7 +1103,7 @@
 
 - id: json/json_array_objects_number_comparison
   note: |-
-    A field of the iteration variable of a comprehension over a JSONB array of objects, compared with a number. The element is a JSON value (json/json_array_objects_has_nested), and the field is a JSON number, converted as every JSON number compared or used in arithmetic is (SPEC.md, "JSON numbers"), with the iteration variable in place of the column. Its CEL type is dyn; it is a number because it is compared with one, and CEL compares a JSON number, a double, with the int 5. Uncast, i->>'qty' > 5 fails on PostgreSQL ("operator does not exist: text > integer") and DuckDB ("Cannot compare values of type VARCHAR and type INTEGER_LITERAL"); MySQL and SQLite compare it as a number. Compared as text, "10" is less than "5": row 1's first item has qty 10, and only row 5's 9 would be selected. Row 2's 4 is not more than 5. Row 4's item has no qty, so CEL fails there; row 3 has no items. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is.
+    A field of the iteration variable of a comprehension over a JSONB array of objects, compared with a number. The element is a JSON value (json/json_array_objects_has_nested), and the field is a JSON number, converted as every JSON number compared or used in arithmetic is (SPEC.md, "JSON numbers"), with the iteration variable in place of the column. Its CEL type is dyn; it is a number because it is compared with one, and CEL compares a JSON number, a double, with the int 5. Uncast, i->>'qty' > 5 fails on PostgreSQL ("operator does not exist: text > integer") and DuckDB ("Cannot compare values of type VARCHAR and type INTEGER_LITERAL"); MySQL and SQLite compare it as a number. Compared as text, "10" is less than "5": row 1's first item has qty 10, and only row 5's 9 would be selected. Row 2's 4 is not more than 5. Row 4's item has no qty, so CEL fails there; row 3 has no items. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.items.exists(i, i.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1119,7 +1119,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE (get_json_object(i, '$.qty')) + 0 > 5)
+      exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)
     opensearch: (nested(product.items.qty, product.items)) > 5
   rows:
     dataset: product
@@ -1127,7 +1127,7 @@
 
 - id: json/json_array_objects_number_comparison_json_column
   note: |-
-    As json/json_array_objects_number_comparison, over a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements; ->> on json gives text as on jsonb, and is converted the same way. The other dialects do not tell json from jsonb. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is.
+    As json/json_array_objects_number_comparison, over a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements; ->> on json gives text as on jsonb, and is converted the same way. The other dialects do not tell json from jsonb. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.parts.exists(p, p.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1143,7 +1143,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.parts)) AS p WHERE CAST(JSON_VALUE(p, '$.qty') AS FLOAT64) > 5)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.parts, 'ARRAY<STRING>')) AS p WHERE (get_json_object(p, '$.qty')) + 0 > 5)
+      exists(from_json(product.parts, 'ARRAY<STRING>'), p -> (get_json_object(p, '$.qty')) + 0 > 5)
     opensearch: (nested(product.parts.qty, product.parts)) > 5
   rows:
     dataset: product
@@ -1151,7 +1151,7 @@
 
 - id: json/json_array_objects_number_arithmetic
   note: |-
-    A JSON number read from the iteration variable of a comprehension over a JSONB array of objects, as an operand of *. It is written in the numeric form of json/json_array_objects_number_comparison, in parentheses because it is an operand of * (SPEC.md, "JSON numbers"): (i.value->>'$.qty') + 0 * 1.5 on MySQL is the qty plus 0, and selects nothing. Uncast, i->>'qty' * 1.5 is i->>('qty' * 1.5) on PostgreSQL ("invalid input syntax for type numeric"), and DuckDB has no * for VARCHAR and DECIMAL. The field's type is dyn, and a JSON number is a CEL double, so the literals are doubles: i.qty * 2 has no overload in CEL for a double and an int, and fails on every row. Only row 1 has an item with qty 10, which gives 15; row 5's 9 gives 13.5. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch").
+    A JSON number read from the iteration variable of a comprehension over a JSONB array of objects, as an operand of *. It is written in the numeric form of json/json_array_objects_number_comparison, in parentheses because it is an operand of * (SPEC.md, "JSON numbers"): (i.value->>'$.qty') + 0 * 1.5 on MySQL is the qty plus 0, and selects nothing. Uncast, i->>'qty' * 1.5 is i->>('qty' * 1.5) on PostgreSQL ("invalid input syntax for type numeric"), and DuckDB has no * for VARCHAR and DECIMAL. The field's type is dyn, and a JSON number is a CEL double, so the literals are doubles: i.qty * 2 has no overload in CEL for a double and an int, and fails on every row. Only row 1 has an item with qty 10, which gives 15; row 5's 9 gives 13.5. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.items.exists(i, i.qty * 1.5 > 14.5)
   env: product
   requires: [object-types, json]
@@ -1167,7 +1167,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE (CAST(JSON_VALUE(i, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE ((get_json_object(i, '$.qty')) + 0) * 1.5 > 14.5)
+      exists(from_json(product.items, 'ARRAY<STRING>'), i -> ((get_json_object(i, '$.qty')) + 0) * 1.5 > 14.5)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1177,7 +1177,7 @@
 
 - id: json/json_array_objects_number_arithmetic_json_column
   note: |-
-    As json/json_array_objects_number_arithmetic, over a column that is json, not jsonb, on PostgreSQL, with json_array_elements. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch").
+    As json/json_array_objects_number_arithmetic, over a column that is json, not jsonb, on PostgreSQL, with json_array_elements. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.parts.exists(p, p.qty * 1.5 > 14.5)
   env: product
   requires: [object-types, json]
@@ -1193,7 +1193,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.parts)) AS p WHERE (CAST(JSON_VALUE(p, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.parts, 'ARRAY<STRING>')) AS p WHERE ((get_json_object(p, '$.qty')) + 0) * 1.5 > 14.5)
+      exists(from_json(product.parts, 'ARRAY<STRING>'), p -> ((get_json_object(p, '$.qty')) + 0) * 1.5 > 14.5)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1203,7 +1203,7 @@
 
 - id: json/json_dyn_list_objects_number_comparison
   note: |-
-    A field of the iteration variable of a comprehension over a list of objects one key into a JSONB column whose CEL type is dyn, compared with a number. The list and its elements are read as in json/json_dyn_list_objects_exists, and the field is converted to a number as in json/json_array_objects_number_comparison. Uncast, v->>'qty' > 5 fails on PostgreSQL and DuckDB, as there. Row 1's first variant has qty 10, which compared as text is less than "5"; row 2's is 9. Row 4's 4 is not more than 5; row 3 has no variants, so CEL fails there, and row 5's are empty. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
+    A field of the iteration variable of a comprehension over a list of objects one key into a JSONB column whose CEL type is dyn, compared with a number. The list and its elements are read as in json/json_dyn_list_objects_exists, and the field is converted to a number as in json/json_array_objects_number_comparison. Uncast, v->>'qty' > 5 fails on PostgreSQL and DuckDB, as there. Row 1's first variant has qty 10, which compared as text is less than "5"; row 2's is 9. Row 4's 4 is not more than 5; row 3 has no variants, so CEL fails there, and row 5's are empty. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.metadata.variants.exists(v, v.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1219,7 +1219,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE CAST(JSON_VALUE(v, '$.qty') AS FLOAT64) > 5)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE (get_json_object(v, '$.qty')) + 0 > 5)
+      exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> (get_json_object(v, '$.qty')) + 0 > 5)
     opensearch: (nested(product.metadata.variants.qty, product.metadata.variants)) > 5
   rows:
     dataset: product
@@ -1227,7 +1227,7 @@
 
 - id: json/json_dyn_list_objects_number_comparison_json_column
   note: |-
-    As json/json_dyn_list_objects_number_comparison, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements. Row 4's variant has qty 10, which compared as text is less than "5", and row 1's 9; rows 2 and 5 have 2 and 3. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch").
+    As json/json_dyn_list_objects_number_comparison, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements. Row 4's variant has qty 10, which compared as text is less than "5", and row 1's 9; rows 2 and 5 have 2 and 3. On OpenSearch a list of objects is a nested field, and EXISTS (SELECT * FROM parent.field AS x ...) runs only on the SQL plugin's legacy engine, which rejects it here; exists() whose predicate is one comparison of a field of the element with a constant is that comparison of nested(field, path) (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.attributes.variants.exists(v, v.qty > 5)
   env: product
   requires: [object-types, json]
@@ -1243,7 +1243,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE CAST(JSON_VALUE(v, '$.qty') AS FLOAT64) > 5)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v WHERE (get_json_object(v, '$.qty')) + 0 > 5)
+      exists(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>'), v -> (get_json_object(v, '$.qty')) + 0 > 5)
     opensearch: (nested(product.attributes.variants.qty, product.attributes.variants)) > 5
   rows:
     dataset: product
@@ -1251,7 +1251,7 @@
 
 - id: json/json_dyn_list_objects_number_arithmetic
   note: |-
-    As json/json_array_objects_number_arithmetic, over a list of objects one key into a JSONB column whose CEL type is dyn, read as in json/json_dyn_list_objects_exists. Row 1's first variant has qty 10, which gives 15; row 2's 9 gives 13.5. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch").
+    As json/json_array_objects_number_arithmetic, over a list of objects one key into a JSONB column whose CEL type is dyn, read as in json/json_dyn_list_objects_exists. Row 1's first variant has qty 10, which gives 15; row 2's 9 gives 13.5. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.metadata.variants.exists(v, v.qty * 1.5 > 14.5)
   env: product
   requires: [object-types, json]
@@ -1267,7 +1267,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE (CAST(JSON_VALUE(v, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE ((get_json_object(v, '$.qty')) + 0) * 1.5 > 14.5)
+      exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> ((get_json_object(v, '$.qty')) + 0) * 1.5 > 14.5)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1277,7 +1277,7 @@
 
 - id: json/json_dyn_list_objects_number_arithmetic_json_column
   note: |-
-    As json/json_dyn_list_objects_number_arithmetic, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements. Only row 4's variant has qty 10, which gives 15; row 1's 9 gives 13.5. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch").
+    As json/json_dyn_list_objects_number_arithmetic, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements. Only row 4's variant has qty 10, which gives 15; row 1's 9 gives 13.5. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.attributes.variants.exists(v, v.qty * 1.5 > 14.5)
   env: product
   requires: [object-types, json]
@@ -1293,7 +1293,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE (CAST(JSON_VALUE(v, '$.qty') AS FLOAT64)) * 1.5 > 14.5)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v WHERE ((get_json_object(v, '$.qty')) + 0) * 1.5 > 14.5)
+      exists(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>'), v -> ((get_json_object(v, '$.qty')) + 0) * 1.5 > 14.5)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1345,7 +1345,7 @@
 
 - id: json/json_array_objects_number_divided_by_whole_double
   note: |-
-    A JSON number read from the iteration variable of a comprehension, divided by a double literal that is a whole number, which keeps its decimal point (SPEC.md, "Double literals"). Row 1 has an item with qty 10 and row 5 one with qty 9, which give 2.5 and 2.25. Written / 4, SQLite divides the integers json_extract gives: 2 and 2, neither more than 2.0, so nothing is selected. Rows 2 and 4 have items with qty 4 or none. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch").
+    A JSON number read from the iteration variable of a comprehension, divided by a double literal that is a whole number, which keeps its decimal point (SPEC.md, "Double literals"). Row 1 has an item with qty 10 and row 5 one with qty 9, which give 2.5 and 2.25. Written / 4, SQLite divides the integers json_extract gives: 2 and 2, neither more than 2.0, so nothing is selected. Rows 2 and 4 have items with qty 4 or none. From v0.11.0 conversion must fail on OpenSearch: a list of objects is a nested field, and nested() takes no arithmetic, inside it or around it ("Failed to serialize expression", "Illegal nested field name") (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.items.exists(i, i.qty / 4.0 > 2.0)
   env: product
   requires: [object-types, json]
@@ -1361,7 +1361,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE (CAST(JSON_VALUE(i, '$.qty') AS FLOAT64)) / 4.0 > 2.0)
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE ((get_json_object(i, '$.qty')) + 0) / 4.0 > 2.0)
+      exists(from_json(product.items, 'ARRAY<STRING>'), i -> ((get_json_object(i, '$.qty')) + 0) / 4.0 > 2.0)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1421,7 +1421,7 @@
 
 - id: json/json_array_objects_nested_path
   note: |-
-    exists() over a list of objects, comparing a field two keys down in the element. On OpenSearch it is nested(product.items.sku.code, product.items): without the second argument the plugin takes items.sku, the parent of the field, to be the nested field, and fails ("nested object under path [items.sku] is not of nested type") (SPEC.md, "OpenSearch", "Comprehensions"). Only row 1 has an item whose code is A1; row 2's code is null, row 4's only item has no sku and row 5's sku no code, so CEL fails on those two.
+    exists() over a list of objects, comparing a field two keys down in the element. On OpenSearch it is nested(product.items.sku.code, product.items): without the second argument the plugin takes items.sku, the parent of the field, to be the nested field, and fails ("nested object under path [items.sku] is not of nested type") (SPEC.md, "OpenSearch", "Comprehensions"). Only row 1 has an item whose code is A1; row 2's code is null, row 4's only item has no sku and row 5's sku no code, so CEL fails on those two. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.items.exists(i, i.sku.code == "A1")
   env: product
@@ -1438,7 +1438,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE JSON_VALUE(JSON_QUERY(i, '$.sku'), '$.code') = 'A1')
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i WHERE get_json_object(get_json_object(i, '$.sku'), '$.code') = 'A1')
+      exists(from_json(product.items, 'ARRAY<STRING>'), i -> get_json_object(get_json_object(i, '$.sku'), '$.code') = 'A1')
     opensearch: |-
       nested(product.items.sku.code, product.items) = 'A1'
   rows:
@@ -1447,7 +1447,7 @@
 
 - id: json/json_dyn_list_objects_nested_path
   note: |-
-    As json/json_array_objects_nested_path, over a list of objects one key into a JSON column, so the nested field is two steps from the column and the field compared two steps into the element: nested(product.metadata.variants.sku.code, product.metadata.variants) on OpenSearch (SPEC.md, "OpenSearch", "Comprehensions"). Row 1's second variant has code A1; its first has no sku, but exists() is true. Row 2's code is null, row 3 has no variants key and row 4's variant no sku, so CEL fails on those two.
+    As json/json_array_objects_nested_path, over a list of objects one key into a JSON column, so the nested field is two steps from the column and the field compared two steps into the element: nested(product.metadata.variants.sku.code, product.metadata.variants) on OpenSearch (SPEC.md, "OpenSearch", "Comprehensions"). Row 1's second variant has code A1; its first has no sku, but exists() is true. Row 2's code is null, row 3 has no variants key and row 4's variant no sku, so CEL fails on those two. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.metadata.variants.exists(v, v.sku.code == "A1")
   env: product
@@ -1464,7 +1464,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE JSON_VALUE(JSON_QUERY(v, '$.sku'), '$.code') = 'A1')
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v WHERE get_json_object(get_json_object(v, '$.sku'), '$.code') = 'A1')
+      exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> get_json_object(get_json_object(v, '$.sku'), '$.code') = 'A1')
     opensearch: |-
       nested(product.metadata.variants.sku.code, product.metadata.variants) = 'A1'
   rows:
@@ -1473,7 +1473,7 @@
 
 - id: json/json_array_objects_exists_negated
   note: |-
-    ! of exists() over a list of objects must fail on OpenSearch: NOT nested(product.items.qty, product.items) > 5 is a must_not query, which selects row 4, whose only item has no qty and on which CEL fails (SPEC.md, "OpenSearch", "Comprehensions"). CEL's false && error is false, so the first operand keeps row 4 out whatever the second gives. Rows 2 and 3 have no item with more than 5. Up to v0.12.1 the case expected NOT EXISTS (... WHERE qty > 5) on every dialect, which is true on row 4 and needed the first operand to keep it out; below a NOT, exists() over a list of objects is TRUE IN (SELECT <predicate> FROM ...), which is NULL there (json/json_array_objects_exists_negated_missing_field; SPEC.md, "Missing keys and JSON null"). BigQuery and Spark take the same form, by analogy from their documentation (not executed). From v0.16.0 product.name != "Blank" is null-safe, as != of a column is wherever it is (SPEC.md, "NULL columns"); no product's name is NULL. Row 7, from v0.16.0, has no items, and is selected. Before v0.16.0 it was product.name != 'Blank'.
+    ! of exists() over a list of objects must fail on OpenSearch: NOT nested(product.items.qty, product.items) > 5 is a must_not query, which selects row 4, whose only item has no qty and on which CEL fails (SPEC.md, "OpenSearch", "Comprehensions"). CEL's false && error is false, so the first operand keeps row 4 out whatever the second gives. Rows 2 and 3 have no item with more than 5. Up to v0.12.1 the case expected NOT EXISTS (... WHERE qty > 5) on every dialect, which is true on row 4 and needed the first operand to keep it out; below a NOT, exists() over a list of objects is TRUE IN (SELECT <predicate> FROM ...), which is NULL there (json/json_array_objects_exists_negated_missing_field; SPEC.md, "Missing keys and JSON null"). BigQuery and Spark take the same form, by analogy from their documentation (not executed). From v0.16.0 product.name != "Blank" is null-safe, as != of a column is wherever it is (SPEC.md, "NULL columns"); no product's name is NULL. Row 7, from v0.16.0, has no items, and is selected. Before v0.16.0 it was product.name != 'Blank'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.name != "Blank" && !product.items.exists(i, i.qty > 5)
   env: product
@@ -1490,7 +1490,7 @@
     bigquery: |-
       product.name IS DISTINCT FROM 'Blank' AND NOT (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      NOT (product.name <=> 'Blank') AND NOT (TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      NOT (product.name <=> 'Blank') AND NOT exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1554,7 +1554,7 @@
 
 - id: json/json_dyn_list_exists_negated
   note: |-
-    ! of exists() over a list read from a JSON key. Row 3 has no labels, so CEL fails there; NOT EXISTS over no rows is true on every engine, and selected it. Below a NOT the exists() is guarded as membership is, CASE WHEN <list> IS NOT NULL THEN ... END, on MySQL too, whose COUNT(*) over no rows is 0 (SPEC.md, "Missing keys and JSON null"). Row 4's label is newer, row 5's labels are empty. On OpenSearch a missing list and an empty one both have no values, and the must_not of NOT selects both, where CEL fails on one, so conversion must fail.
+    ! of exists() over a list read from a JSON key. Row 3 has no labels, so CEL fails there; NOT EXISTS over no rows is true on every engine, and selected it. Below a NOT the exists() is guarded as membership is, CASE WHEN <list> IS NOT NULL THEN ... END, on MySQL too, whose COUNT(*) over no rows is 0 (SPEC.md, "Missing keys and JSON null"). Row 4's label is newer, row 5's labels are empty. On OpenSearch a missing list and an empty one both have no values, and the must_not of NOT selects both, where CEL fails on one, so conversion must fail. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     !product.metadata.labels.exists(l, l == "new")
   env: product
@@ -1571,7 +1571,7 @@
     bigquery: |-
       NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l = 'new') END)
     spark: |-
-      NOT (CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE l = 'new') END)
+      NOT exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> l <=> 'new')
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1581,7 +1581,7 @@
 
 - id: json/json_dyn_list_all
   note: |-
-    all() over a list read from a JSON key. all() is NOT EXISTS of the negated predicate, which is true over no rows, so without a guard it selects row 3, which has no labels and on which CEL fails, wherever the all() stands. So all() over such a list is always guarded, CASE WHEN <list> IS NOT NULL THEN ... END (SPEC.md, "Missing keys and JSON null"). Row 5's labels are empty, and all() of an empty list is true. From v0.16.0 an element of a list of scalars is compared as a column is, and l != "new" is null-safe (json/json_dyn_list_exists_not_equals_null_element; SPEC.md, "NULL columns"). Row 7's labels are [null, "new"], so all() is false there. Before v0.16.0 it was l != 'new'.
+    all() over a list read from a JSON key. all() is NOT EXISTS of the negated predicate, which is true over no rows, so without a guard it selects row 3, which has no labels and on which CEL fails, wherever the all() stands. So all() over such a list is always guarded, CASE WHEN <list> IS NOT NULL THEN ... END (SPEC.md, "Missing keys and JSON null"). Row 5's labels are empty, and all() of an empty list is true. From v0.16.0 an element of a list of scalars is compared as a column is, and l != "new" is null-safe (json/json_dyn_list_exists_not_equals_null_element; SPEC.md, "NULL columns"). Row 7's labels are [null, "new"], so all() is false there. Before v0.16.0 it was l != 'new'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.metadata.labels.all(l, l != "new")
   env: product
@@ -1598,7 +1598,7 @@
     bigquery: |-
       CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE NOT (l IS DISTINCT FROM 'new')) END
     spark: |-
-      CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE NOT (NOT (l <=> 'new'))) END
+      forall(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> NOT (l <=> 'new'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1608,7 +1608,7 @@
 
 - id: json/json_dyn_list_objects_exists_negated
   note: |-
-    ! of exists() over a list of objects read from a JSON key, comparing a field of the element. Row 3 has no variants, so CEL fails there, and the list is guarded as in json/json_dyn_list_exists_negated. Below a NOT, exists() over a list of objects is TRUE IN (SELECT <predicate> FROM ...), which is NULL where no element matches and one has no such field, as CEL's exists() fails there (json/json_array_objects_exists_negated_missing_field); the predicate is then not in a WHERE, and is written as in SPEC.md, "Missing keys and JSON null", with a JSON null under the field read as false. Row 1 has a red variant; rows 2 and 4 have blue and reddish, and row 5 none.
+    ! of exists() over a list of objects read from a JSON key, comparing a field of the element. Row 3 has no variants, so CEL fails there, and the list is guarded as in json/json_dyn_list_exists_negated. Below a NOT, exists() over a list of objects is TRUE IN (SELECT <predicate> FROM ...), which is NULL where no element matches and one has no such field, as CEL's exists() fails there (json/json_array_objects_exists_negated_missing_field); the predicate is then not in a WHERE, and is written as in SPEC.md, "Missing keys and JSON null", with a JSON null under the field read as false. Row 1 has a red variant; rows 2 and 4 have blue and reddish, and row 5 none. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     !product.metadata.variants.exists(v, v.color == "red")
   env: product
@@ -1625,7 +1625,7 @@
     bigquery: |-
       NOT (CASE WHEN JSON_QUERY(product.metadata, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' THEN FALSE ELSE JSON_VALUE(v, '$.color') = 'red' END FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v) END)
     spark: |-
-      NOT (CASE WHEN get_json_object(product.metadata, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN is_variant_null(variant_get(parse_json(v), '$.color')) THEN FALSE ELSE get_json_object(v, '$.color') = 'red' END FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v) END)
+      NOT exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> CASE WHEN is_variant_null(variant_get(parse_json(v), '$.color')) THEN FALSE ELSE get_json_object(v, '$.color') = 'red' END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1635,7 +1635,7 @@
 
 - id: json/json_dyn_list_objects_exists_negated_json_column
   note: |-
-    As json/json_dyn_list_objects_exists_negated, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements and json_typeof. Row 4's only variant has color null: null == "red" is false in CEL, so exists() is false and its negation true. v->>'color' is NULL there, and without the JSON null test TRUE IN (NULL) is NULL and row 4 is lost. Row 2's variant is red; row 3 has no variants, so CEL fails there; row 5's is Red.
+    As json/json_dyn_list_objects_exists_negated, in a column that is json, not jsonb, on PostgreSQL, with json_array_elements and json_typeof. Row 4's only variant has color null: null == "red" is false in CEL, so exists() is false and its negation true. v->>'color' is NULL there, and without the JSON null test TRUE IN (NULL) is NULL and row 4 is lost. Row 2's variant is red; row 3 has no variants, so CEL fails there; row 5's is Red. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     !product.attributes.variants.exists(v, v.color == "red")
   env: product
@@ -1652,7 +1652,7 @@
     bigquery: |-
       NOT (CASE WHEN JSON_QUERY(product.attributes, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' THEN FALSE ELSE JSON_VALUE(v, '$.color') = 'red' END FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v) END)
     spark: |-
-      NOT (CASE WHEN get_json_object(product.attributes, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN is_variant_null(variant_get(parse_json(v), '$.color')) THEN FALSE ELSE get_json_object(v, '$.color') = 'red' END FROM EXPLODE(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>')) AS v) END)
+      NOT exists(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>'), v -> CASE WHEN is_variant_null(variant_get(parse_json(v), '$.color')) THEN FALSE ELSE get_json_object(v, '$.color') = 'red' END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1662,7 +1662,7 @@
 
 - id: json/json_array_objects_exists_negated_missing_field
   note: |-
-    ! of exists() over a list of objects, one of whose elements lacks the field compared. Row 4's only item has no qty, so CEL's exists() fails there: no element is true and one fails. NOT EXISTS (... WHERE qty > 5) is true there, the predicate being NULL, and selected row 4. TRUE IN (SELECT <predicate> FROM ...) is SQL's own any-of: true if one element is, NULL if none is and one is NULL, false otherwise, false over no elements too, which is CEL's exists() (SPEC.md, "Missing keys and JSON null"). Rows 1 and 5 have an item over 5. items is a column, so there is no list guard.
+    ! of exists() over a list of objects, one of whose elements lacks the field compared. Row 4's only item has no qty, so CEL's exists() fails there: no element is true and one fails. NOT EXISTS (... WHERE qty > 5) is true there, the predicate being NULL, and selected row 4. TRUE IN (SELECT <predicate> FROM ...) is SQL's own any-of: true if one element is, NULL if none is and one is NULL, false otherwise, false over no elements too, which is CEL's exists() (SPEC.md, "Missing keys and JSON null"). Rows 1 and 5 have an item over 5. items is a column, so there is no list guard. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '!product.items.exists(i, i.qty > 5)'
   env: product
   requires: [object-types, json]
@@ -1678,7 +1678,7 @@
     bigquery: |-
       NOT (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      NOT (TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      NOT exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1688,7 +1688,7 @@
 
 - id: json/json_array_objects_all_missing_field
   note: |-
-    all() over a list of objects, one of whose elements lacks the field compared. Row 4's only item has no qty, so CEL's all() fails there. NOT EXISTS (... WHERE NOT (qty < 10)) is true there, NOT NULL being NULL, and selected row 4 wherever the all() stood. FALSE NOT IN (SELECT <predicate> FROM ...) is false if an element is false, NULL if none is and one is NULL, true otherwise, true over no elements too, which is CEL's all() (SPEC.md, "Missing keys and JSON null"). Row 1 has an item with qty 10; row 3 has no items.
+    all() over a list of objects, one of whose elements lacks the field compared. Row 4's only item has no qty, so CEL's all() fails there. NOT EXISTS (... WHERE NOT (qty < 10)) is true there, NOT NULL being NULL, and selected row 4 wherever the all() stood. FALSE NOT IN (SELECT <predicate> FROM ...) is false if an element is false, NULL if none is and one is NULL, true otherwise, true over no elements too, which is CEL's all() (SPEC.md, "Missing keys and JSON null"). Row 1 has an item with qty 10; row 3 has no items. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.items.all(i, i.qty < 10)
   env: product
   requires: [object-types, json]
@@ -1704,7 +1704,7 @@
     bigquery: |-
       FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
     spark: |-
-      FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)
+      forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2130,7 +2130,7 @@
 
 - id: json/json_array_objects_all_negated
   note: |-
-    ! of all() over a list of objects. all() is FALSE NOT IN (SELECT <predicate> FROM ...) wherever it is (json/json_array_objects_all_missing_field). Under NOT that is FALSE IN (...), and MySQL 8.0 and 8.4 make a semijoin of it over a correlated JSON_TABLE that selects no row; compared with TRUE it runs as written, so on MySQL the form is (<form>) = TRUE everywhere but in the two places of SPEC.md, "Missing keys and JSON null", MySQL. Row 1 has an item with qty 10; rows 2, 3 and 5 have none, and row 4's item has no qty, so CEL fails there. OpenSearch has no all() (SPEC.md, "OpenSearch", "Comprehensions").
+    ! of all() over a list of objects. all() is FALSE NOT IN (SELECT <predicate> FROM ...) wherever it is (json/json_array_objects_all_missing_field). Under NOT that is FALSE IN (...), and MySQL 8.0 and 8.4 make a semijoin of it over a correlated JSON_TABLE that selects no row; compared with TRUE it runs as written, so on MySQL the form is (<form>) = TRUE everywhere but in the two places of SPEC.md, "Missing keys and JSON null", MySQL. Row 1 has an item with qty 10; rows 2, 3 and 5 have none, and row 4's item has no qty, so CEL fails there. OpenSearch has no all() (SPEC.md, "OpenSearch", "Comprehensions"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '!product.items.all(i, i.qty < 10)'
   env: product
   requires: [object-types, json]
@@ -2146,7 +2146,7 @@
     bigquery: |-
       NOT (FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      NOT (FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      NOT forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2156,7 +2156,7 @@
 
 - id: json/json_array_objects_all_negated_disjunction
   note: |-
-    all() over a list of objects inside a disjunction under NOT. NOT (a OR b) is NOT a AND NOT b to MySQL's optimizer, so the bare FALSE NOT IN becomes a semijoin and selects nothing on 8.0 and 8.4; the form is not at the top, and on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Only row 1 is neither Thing nor has every qty under 10; row 4's item has no qty, so CEL fails there. From v0.16.0 product.name == "Thing", below the NOT, is null-safe, as == of a column is away from the top (SPEC.md, "NULL columns"); no product's name is NULL. Before v0.16.0 it was product.name = 'Thing'.
+    all() over a list of objects inside a disjunction under NOT. NOT (a OR b) is NOT a AND NOT b to MySQL's optimizer, so the bare FALSE NOT IN becomes a semijoin and selects nothing on 8.0 and 8.4; the form is not at the top, and on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Only row 1 is neither Thing nor has every qty under 10; row 4's item has no qty, so CEL fails there. From v0.16.0 product.name == "Thing", below the NOT, is null-safe, as == of a column is away from the top (SPEC.md, "NULL columns"); no product's name is NULL. Before v0.16.0 it was product.name = 'Thing'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     !(product.name == "Thing" || product.items.all(i, i.qty < 10))
   env: product
@@ -2173,7 +2173,7 @@
     bigquery: |-
       NOT (product.name IS NOT DISTINCT FROM 'Thing' OR FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      NOT (product.name <=> 'Thing' OR FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      NOT (product.name <=> 'Thing' OR forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2183,7 +2183,7 @@
 
 - id: json/json_array_objects_all_negated_conjunction
   note: |-
-    all() over a list of objects inside a conjunction under NOT. The form is not at the top, and on MySQL it is (<form>) = TRUE, as everywhere but the two places of SPEC.md, "Missing keys and JSON null", MySQL; the bare form happens to select the right rows here. Row 1 has an item with qty 10; row 3 costs 1.0; row 4's item has no qty, so CEL fails there.
+    all() over a list of objects inside a conjunction under NOT. The form is not at the top, and on MySQL it is (<form>) = TRUE, as everywhere but the two places of SPEC.md, "Missing keys and JSON null", MySQL; the bare form happens to select the right rows here. Row 1 has an item with qty 10; row 3 costs 1.0; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '!(product.price > 1.0 && product.items.all(i, i.qty < 10))'
   env: product
   requires: [object-types, json]
@@ -2199,7 +2199,7 @@
     bigquery: |-
       NOT (product.price > 1.0 AND FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      NOT (product.price > 1.0 AND FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      NOT (product.price > 1.0 AND forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2209,7 +2209,7 @@
 
 - id: json/json_array_objects_exists_negated_disjunction
   note: |-
-    exists() over a list of objects inside a disjunction under NOT, written TRUE IN (...) below the top (SPEC.md, "Missing keys and JSON null"). Its NOT is not directly above it, so on MySQL it is (<form>) = TRUE. Row 2 is not Thing and has no item over 5; row 4's item has no qty, so CEL fails there. OpenSearch cannot negate an exists() over a list of objects (json/json_array_objects_exists_negated). From v0.16.0 product.name == "Thing", below the NOT, is null-safe, as == of a column is away from the top (SPEC.md, "NULL columns"); no product's name is NULL. Before v0.16.0 it was product.name = 'Thing'.
+    exists() over a list of objects inside a disjunction under NOT, written TRUE IN (...) below the top (SPEC.md, "Missing keys and JSON null"). Its NOT is not directly above it, so on MySQL it is (<form>) = TRUE. Row 2 is not Thing and has no item over 5; row 4's item has no qty, so CEL fails there. OpenSearch cannot negate an exists() over a list of objects (json/json_array_objects_exists_negated). From v0.16.0 product.name == "Thing", below the NOT, is null-safe, as == of a column is away from the top (SPEC.md, "NULL columns"); no product's name is NULL. Before v0.16.0 it was product.name = 'Thing'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     !(product.name == "Thing" || product.items.exists(i, i.qty > 5))
   env: product
@@ -2226,7 +2226,7 @@
     bigquery: |-
       NOT (product.name IS NOT DISTINCT FROM 'Thing' OR TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      NOT (product.name <=> 'Thing' OR TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      NOT (product.name <=> 'Thing' OR exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2236,7 +2236,7 @@
 
 - id: json/json_array_objects_exists_negated_conjunction
   note: |-
-    exists() over a list of objects inside a conjunction under NOT. On MySQL it is (<form>) = TRUE, as in json/json_array_objects_exists_negated_disjunction. Row 2 has no item over 5 and row 3 costs 1.0; row 4's item has no qty, so CEL fails there.
+    exists() over a list of objects inside a conjunction under NOT. On MySQL it is (<form>) = TRUE, as in json/json_array_objects_exists_negated_disjunction. Row 2 has no item over 5 and row 3 costs 1.0; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '!(product.price > 1.0 && product.items.exists(i, i.qty > 5))'
   env: product
   requires: [object-types, json]
@@ -2252,7 +2252,7 @@
     bigquery: |-
       NOT (product.price > 1.0 AND TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      NOT (product.price > 1.0 AND TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      NOT (product.price > 1.0 AND exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2262,7 +2262,7 @@
 
 - id: json/json_array_objects_all_disjunction
   note: |-
-    all() over a list of objects as an operand of OR at the top of the condition. It keeps the bare FALSE NOT IN form on MySQL: a subquery under OR is never made a semijoin (SPEC.md, "Missing keys and JSON null", MySQL). Row 1 is Widget; rows 2, 3 and 5 have every qty under 10, and row 4's item has no qty, so CEL fails there.
+    all() over a list of objects as an operand of OR at the top of the condition. It keeps the bare FALSE NOT IN form on MySQL: a subquery under OR is never made a semijoin (SPEC.md, "Missing keys and JSON null", MySQL). Row 1 is Widget; rows 2, 3 and 5 have every qty under 10, and row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.name == "Widget" || product.items.all(i, i.qty < 10)
   env: product
@@ -2279,7 +2279,7 @@
     bigquery: |-
       product.name = 'Widget' OR FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
     spark: |-
-      product.name = 'Widget' OR FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)
+      product.name = 'Widget' OR forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2289,7 +2289,7 @@
 
 - id: json/json_array_objects_exists_negated_in_disjunction
   note: |-
-    ! of exists() over a list of objects as an operand of OR at the top of the condition. The NOT is at the top, so on MySQL it keeps the bare NOT (TRUE IN (...)) form, as in json/json_array_objects_exists_negated (SPEC.md, "Missing keys and JSON null", MySQL). Row 2 has no item over 5 and row 3 is Thing; row 4's item has no qty, so CEL fails there.
+    ! of exists() over a list of objects as an operand of OR at the top of the condition. The NOT is at the top, so on MySQL it keeps the bare NOT (TRUE IN (...)) form, as in json/json_array_objects_exists_negated (SPEC.md, "Missing keys and JSON null", MySQL). Row 2 has no item over 5 and row 3 is Thing; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.name == "Thing" || !product.items.exists(i, i.qty > 5)
   env: product
@@ -2306,7 +2306,7 @@
     bigquery: |-
       product.name = 'Thing' OR NOT (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      product.name = 'Thing' OR NOT (TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      product.name = 'Thing' OR NOT exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2316,7 +2316,7 @@
 
 - id: json/json_array_objects_all_equals_false
   note: |-
-    all() over a list of objects compared with false, which is IS FALSE. MySQL reads IS FALSE of FALSE NOT IN (...) as FALSE IN (...) and makes a semijoin of it that selects nothing on 8.0 and 8.4; the form is not at the top, and is (<form>) = TRUE there (SPEC.md, "Missing keys and JSON null", MySQL). Row 1 has an item with qty 10; row 4's item has no qty, so CEL fails there.
+    all() over a list of objects compared with false, which is IS FALSE. MySQL reads IS FALSE of FALSE NOT IN (...) as FALSE IN (...) and makes a semijoin of it that selects nothing on 8.0 and 8.4; the form is not at the top, and is (<form>) = TRUE there (SPEC.md, "Missing keys and JSON null", MySQL). Row 1 has an item with qty 10; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.items.all(i, i.qty < 10) == false
   env: product
   requires: [object-types, json]
@@ -2332,7 +2332,7 @@
     bigquery: |-
       FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) IS FALSE
     spark: |-
-      FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i) IS FALSE
+      forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10) IS FALSE
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2342,7 +2342,7 @@
 
 - id: json/json_array_objects_exists_equals_true
   note: |-
-    exists() over a list of objects compared with true, which is IS TRUE. The exists() is not at the top, so it is TRUE IN (...), and MySQL 8.0 and 8.4 make a semijoin of TRUE IN (...) IS TRUE that selects nothing; on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Rows 1 and 5 have an item over 5; row 4's item has no qty, so CEL fails there. On OpenSearch an exists() over a list of objects is a nested query and has no value to compare: (nested(product.items.qty, product.items)) > 5 = true fails ("Failed to serialize expression"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is.
+    exists() over a list of objects compared with true, which is IS TRUE. The exists() is not at the top, so it is TRUE IN (...), and MySQL 8.0 and 8.4 make a semijoin of TRUE IN (...) IS TRUE that selects nothing; on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Rows 1 and 5 have an item over 5; row 4's item has no qty, so CEL fails there. On OpenSearch an exists() over a list of objects is a nested query and has no value to compare: (nested(product.items.qty, product.items)) > 5 = true fails ("Failed to serialize expression"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.items.exists(i, i.qty > 5) == true
   env: product
   requires: [object-types, json]
@@ -2358,7 +2358,7 @@
     bigquery: |-
       TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) IS TRUE
     spark: |-
-      TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i) IS TRUE
+      exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5) IS TRUE
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2368,7 +2368,7 @@
 
 - id: json/json_array_objects_all_conditional
   note: |-
-    all() over a list of objects as the condition of a conditional. The condition is not at the top: it is FALSE NOT IN (...), (<form>) = TRUE on MySQL, and the conditional is CASE c WHEN TRUE THEN a WHEN FALSE THEN b END, NULL where the condition is (SPEC.md, "Conditionals"). Rows 2, 3 and 5 have every qty under 10; row 4's item has no qty, so CEL fails there.
+    all() over a list of objects as the condition of a conditional. The condition is not at the top: it is FALSE NOT IN (...), (<form>) = TRUE on MySQL, and the conditional is CASE c WHEN TRUE THEN a WHEN FALSE THEN b END, NULL where the condition is (SPEC.md, "Conditionals"). Rows 2, 3 and 5 have every qty under 10; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '(product.items.all(i, i.qty < 10) ? 1 : 0) == 1'
   env: product
   requires: [object-types, json]
@@ -2384,7 +2384,7 @@
     bigquery: |-
       (CASE FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     spark: |-
-      (CASE FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2394,7 +2394,7 @@
 
 - id: json/json_array_objects_exists_conditional
   note: |-
-    exists() over a list of objects as the condition of a conditional: TRUE IN (...), NULL on row 4, whose item has no qty and on which CEL fails. CASE WHEN c THEN 1 ELSE 0 END took the ELSE there and selected row 4; CASE c WHEN TRUE THEN 1 WHEN FALSE THEN 0 END is NULL (SPEC.md, "Conditionals"). On MySQL the condition is (<form>) = TRUE. Rows 2 and 3 have no item over 5. On OpenSearch an exists() over a list of objects is a nested query, and has no value inside a CASE ("Failed to serialize expression").
+    exists() over a list of objects as the condition of a conditional: TRUE IN (...), NULL on row 4, whose item has no qty and on which CEL fails. CASE WHEN c THEN 1 ELSE 0 END took the ELSE there and selected row 4; CASE c WHEN TRUE THEN 1 WHEN FALSE THEN 0 END is NULL (SPEC.md, "Conditionals"). On MySQL the condition is (<form>) = TRUE. Rows 2 and 3 have no item over 5. On OpenSearch an exists() over a list of objects is a nested query, and has no value inside a CASE ("Failed to serialize expression"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '(product.items.exists(i, i.qty > 5) ? 1 : 0) == 0'
   env: product
   requires: [object-types, json]
@@ -2410,7 +2410,7 @@
     bigquery: |-
       (CASE TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
     spark: |-
-      (CASE TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+      (CASE exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2420,7 +2420,7 @@
 
 - id: json/json_dyn_list_objects_all_negated
   note: |-
-    ! of all() over a list of objects read from a JSON key. all() is guarded wherever it is, and the FALSE NOT IN (...) inside the guard's CASE runs as written on MySQL, and is not compared with TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Row 1 has a variant with qty 10; rows 2 and 4 have one under 10 and row 5 none; row 3 has no variants, so CEL fails there.
+    ! of all() over a list of objects read from a JSON key. all() is guarded wherever it is, and the FALSE NOT IN (...) inside the guard's CASE runs as written on MySQL, and is not compared with TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Row 1 has a variant with qty 10; rows 2 and 4 have one under 10 and row 5 none; row 3 has no variants, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '!product.metadata.variants.all(v, v.qty < 10)'
   env: product
   requires: [object-types, json]
@@ -2436,7 +2436,7 @@
     bigquery: |-
       NOT (CASE WHEN JSON_QUERY(product.metadata, '$.variants') IS NOT NULL THEN FALSE NOT IN (SELECT CAST(JSON_VALUE(v, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v) END)
     spark: |-
-      NOT (CASE WHEN get_json_object(product.metadata, '$.variants') IS NOT NULL THEN FALSE NOT IN (SELECT (get_json_object(v, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>')) AS v) END)
+      NOT forall(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> (get_json_object(v, '$.qty')) + 0 < 10)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2499,7 +2499,7 @@
 
 - id: json/json_array_objects_exists_equals_false_negated
   note: |-
-    exists() over a list of objects compared with false, under !. Rows 1 and 5 have an item over 5, and so does row 6, whose other item has no qty: exists() is true there, as one element is; rows 2 and 3 have none, and row 4's item has no qty, so CEL fails there. NOT (TRUE IN (...) IS FALSE) selected row 4: IS FALSE gives FALSE for the NULL that TRUE IN (...) is there. Away from the top it is (<form>) = FALSE, and on MySQL the form is first compared with TRUE (SPEC.md, "Comparisons with true and false"; "Missing keys and JSON null", MySQL). OpenSearch has no value for such an exists().
+    exists() over a list of objects compared with false, under !. Rows 1 and 5 have an item over 5, and so does row 6, whose other item has no qty: exists() is true there, as one element is; rows 2 and 3 have none, and row 4's item has no qty, so CEL fails there. NOT (TRUE IN (...) IS FALSE) selected row 4: IS FALSE gives FALSE for the NULL that TRUE IN (...) is there. Away from the top it is (<form>) = FALSE, and on MySQL the form is first compared with TRUE (SPEC.md, "Comparisons with true and false"; "Missing keys and JSON null", MySQL). OpenSearch has no value for such an exists(). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '!(product.items.exists(i, i.qty > 5) == false)'
   env: product
   requires: [object-types, json]
@@ -2515,7 +2515,7 @@
     bigquery: |-
       NOT ((TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) = FALSE)
     spark: |-
-      NOT ((TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)) = FALSE)
+      NOT ((exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)) = FALSE)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2525,7 +2525,7 @@
 
 - id: json/json_array_objects_exists_not_equals_true
   note: |-
-    exists() over a list of objects compared with true by !=. Rows 2 and 3 have no item over 5; row 4's item has no qty, so CEL fails there, and TRUE IN (...) IS NOT TRUE selected it. It is (<form>) != TRUE, wherever it is (SPEC.md, "Comparisons with true and false").
+    exists() over a list of objects compared with true by !=. Rows 2 and 3 have no item over 5; row 4's item has no qty, so CEL fails there, and TRUE IN (...) IS NOT TRUE selected it. It is (<form>) != TRUE, wherever it is (SPEC.md, "Comparisons with true and false"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.items.exists(i, i.qty > 5) != true
   env: product
   requires: [object-types, json]
@@ -2541,7 +2541,7 @@
     bigquery: |-
       (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) != TRUE
     spark: |-
-      (TRUE IN (SELECT (get_json_object(i, '$.qty')) + 0 > 5 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)) != TRUE
+      (exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)) != TRUE
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2551,7 +2551,7 @@
 
 - id: json/json_array_objects_all_not_equals_false
   note: |-
-    all() over a list of objects compared with false by !=. Row 1 has an item with qty 10; rows 2, 3 and 5 have none of 10 or more, row 3 no items at all; row 4's item has no qty, so CEL fails there, and FALSE NOT IN (...) IS NOT FALSE selected it. It is (<form>) != FALSE (SPEC.md, "Comparisons with true and false").
+    all() over a list of objects compared with false by !=. Row 1 has an item with qty 10; rows 2, 3 and 5 have none of 10 or more, row 3 no items at all; row 4's item has no qty, so CEL fails there, and FALSE NOT IN (...) IS NOT FALSE selected it. It is (<form>) != FALSE (SPEC.md, "Comparisons with true and false"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.items.all(i, i.qty < 10) != false
   env: product
   requires: [object-types, json]
@@ -2567,7 +2567,7 @@
     bigquery: |-
       (FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) != FALSE
     spark: |-
-      (FALSE NOT IN (SELECT (get_json_object(i, '$.qty')) + 0 < 10 FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)) != FALSE
+      (forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10)) != FALSE
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2577,7 +2577,7 @@
 
 - id: json/json_array_objects_exists_one
   note: |-
-    exists_one() over a list of objects, whose predicate reads a field of the element. In CEL exists_one() fails if the predicate fails on any element, even where another is true: row 6 has an item over 5 and one with no qty, and row 4's only item has no qty, so CEL fails on both. Rows 1 and 5 have one item over 5. (SELECT COUNT(*) ... WHERE p) = 1 passes over an element on which p is NULL, and selected row 6 even at the top. The form counts the elements on which p is not NULL, COUNT(p), and is NULL unless that is every element: (SELECT CASE WHEN COUNT(*) = COUNT(p) THEN COUNT(CASE WHEN p THEN 1 END) = 1 END FROM <elements> AS v), wherever it stands (SPEC.md, "Missing keys and JSON null"). OpenSearch translates no exists_one().
+    exists_one() over a list of objects, whose predicate reads a field of the element. In CEL exists_one() fails if the predicate fails on any element, even where another is true: row 6 has an item over 5 and one with no qty, and row 4's only item has no qty, so CEL fails on both. Rows 1 and 5 have one item over 5. (SELECT COUNT(*) ... WHERE p) = 1 passes over an element on which p is NULL, and selected row 6 even at the top. The form counts the elements on which p is not NULL, COUNT(p), and is NULL unless that is every element: (SELECT CASE WHEN COUNT(*) = COUNT(p) THEN COUNT(CASE WHEN p THEN 1 END) = 1 END FROM <elements> AS v), wherever it stands (SPEC.md, "Missing keys and JSON null"). OpenSearch translates no exists_one(). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: product.items.exists_one(i, i.qty > 5)
   env: product
   requires: [object-types, json]
@@ -2593,7 +2593,7 @@
     bigquery: |-
       (SELECT CASE WHEN COUNT(*) = COUNT(CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5) THEN COUNT(CASE WHEN CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 THEN 1 END) = 1 END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
     spark: |-
-      (SELECT CASE WHEN COUNT(*) = COUNT((get_json_object(i, '$.qty')) + 0 > 5) THEN COUNT(CASE WHEN (get_json_object(i, '$.qty')) + 0 > 5 THEN 1 END) = 1 END FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)
+      CASE WHEN forall(from_json(product.items, 'ARRAY<STRING>'), i -> ((get_json_object(i, '$.qty')) + 0 > 5) IS NOT NULL) THEN size(filter(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)) = 1 END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2603,7 +2603,7 @@
 
 - id: json/json_array_objects_exists_one_negated
   note: |-
-    ! of json/json_array_objects_exists_one. Rows 2 and 3 have no item over 5. NOT ((SELECT COUNT(*) ... WHERE p) = 1) selected row 4, whose only item has no qty, and row 6 (SPEC.md, "Missing keys and JSON null").
+    ! of json/json_array_objects_exists_one. Rows 2 and 3 have no item over 5. NOT ((SELECT COUNT(*) ... WHERE p) = 1) selected row 4, whose only item has no qty, and row 6 (SPEC.md, "Missing keys and JSON null"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '!product.items.exists_one(i, i.qty > 5)'
   env: product
   requires: [object-types, json]
@@ -2619,7 +2619,7 @@
     bigquery: |-
       NOT (SELECT CASE WHEN COUNT(*) = COUNT(CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5) THEN COUNT(CASE WHEN CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 THEN 1 END) = 1 END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
     spark: |-
-      NOT (SELECT CASE WHEN COUNT(*) = COUNT((get_json_object(i, '$.qty')) + 0 > 5) THEN COUNT(CASE WHEN (get_json_object(i, '$.qty')) + 0 > 5 THEN 1 END) = 1 END FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i)
+      NOT (CASE WHEN forall(from_json(product.items, 'ARRAY<STRING>'), i -> ((get_json_object(i, '$.qty')) + 0 > 5) IS NOT NULL) THEN size(filter(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)) = 1 END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2629,7 +2629,7 @@
 
 - id: json/json_dyn_list_exists_one_negated
   note: |-
-    ! of exists_one() over a list read from a JSON key. Row 1's labels hold new once; rows 2, 4 and 5 not at all, row 5's being empty; rows 3 and 6 have no labels, so CEL fails there. The COUNT(*) is 0 over the no rows a missing list gives, and away from the top the list is guarded as for exists() (json/json_dyn_list_exists_negated; SPEC.md, "Missing keys and JSON null").
+    ! of exists_one() over a list read from a JSON key. Row 1's labels hold new once; rows 2, 4 and 5 not at all, row 5's being empty; rows 3 and 6 have no labels, so CEL fails there. The COUNT(*) is 0 over the no rows a missing list gives, and away from the top the list is guarded as for exists() (json/json_dyn_list_exists_negated; SPEC.md, "Missing keys and JSON null"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     !product.metadata.labels.exists_one(l, l == "new")
   env: product
@@ -2646,7 +2646,7 @@
     bigquery: |-
       NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l = 'new') = 1 END)
     spark: |-
-      NOT (CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN (SELECT COUNT(*) FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE l = 'new') = 1 END)
+      NOT (CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN size(filter(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> l = 'new')) = 1 END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2656,7 +2656,7 @@
 
 - id: json/json_array_objects_field_in_empty_list_negated
   note: |-
-    Membership of a field of the iteration variable in an empty list, below a NOT. x in [] is false whatever x is, but CEL fails on i.qty where the item has no qty: on row 4's only item, and on row 6's second, whose first is not in [] either, so exists() fails on both rows. Rows 1, 2 and 5 have qty on every item and row 3 no items. The predicate is not at the top, and is written as for a JSON value outside a comprehension (json/json_value_not_in_empty_list, json/json_field_not_in_list_null): the JSON null test, then CASE WHEN <value> IS NOT NULL THEN FALSE END. FALSE, the form at the top, made exists() false on rows 4 and 6, and selected them; the constant must not be written before the iteration variable is known (SPEC.md, "Empty lists").
+    Membership of a field of the iteration variable in an empty list, below a NOT. x in [] is false whatever x is, but CEL fails on i.qty where the item has no qty: on row 4's only item, and on row 6's second, whose first is not in [] either, so exists() fails on both rows. Rows 1, 2 and 5 have qty on every item and row 3 no items. The predicate is not at the top, and is written as for a JSON value outside a comprehension (json/json_value_not_in_empty_list, json/json_field_not_in_list_null): the JSON null test, then CASE WHEN <value> IS NOT NULL THEN FALSE END. FALSE, the form at the top, made exists() false on rows 4 and 6, and selected them; the constant must not be written before the iteration variable is known (SPEC.md, "Empty lists"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: '!product.items.exists(i, i.qty in [])'
   env: product
   requires: [object-types, json]
@@ -2672,7 +2672,7 @@
     bigquery: |-
       NOT (TRUE IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(i, '$.qty')) = 'null' THEN FALSE ELSE CASE WHEN JSON_VALUE(i, '$.qty') IS NOT NULL THEN FALSE END END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
     spark: |-
-      NOT (TRUE IN (SELECT CASE WHEN is_variant_null(variant_get(parse_json(i), '$.qty')) THEN FALSE ELSE CASE WHEN get_json_object(i, '$.qty') IS NOT NULL THEN FALSE END END FROM EXPLODE(from_json(product.items, 'ARRAY<STRING>')) AS i))
+      NOT exists(from_json(product.items, 'ARRAY<STRING>'), i -> CASE WHEN is_variant_null(variant_get(parse_json(i), '$.qty')) THEN FALSE ELSE CASE WHEN get_json_object(i, '$.qty') IS NOT NULL THEN FALSE END END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2717,7 +2717,7 @@
 
 - id: json/json_dyn_list_exists_not_equals_null_element
   note: |-
-    exists() with != over a list holding a JSON null. Row 7's labels are [null, "new"]: in CEL null != "new" is true, so exists() is true there. The elements are read as text, a JSON null as NULL, and l != 'new' is NULL for it and missed row 7 even at the top. An element of a list of scalars is compared as a column is, null-safe for != wherever it is (SPEC.md, "NULL columns"). Rows 1, 2 and 4 have a label other than new; row 5's labels are empty, and rows 3 and 6 have none, so CEL fails there. On OpenSearch != of a multi-valued field runs as a script.
+    exists() with != over a list holding a JSON null. Row 7's labels are [null, "new"]: in CEL null != "new" is true, so exists() is true there. The elements are read as text, a JSON null as NULL, and l != 'new' is NULL for it and missed row 7 even at the top. An element of a list of scalars is compared as a column is, null-safe for != wherever it is (SPEC.md, "NULL columns"). Rows 1, 2 and 4 have a label other than new; row 5's labels are empty, and rows 3 and 6 have none, so CEL fails there. On OpenSearch != of a multi-valued field runs as a script. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.metadata.labels.exists(l, l != "new")
   env: product
@@ -2734,7 +2734,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l IS DISTINCT FROM 'new')
     spark: |-
-      EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE NOT (l <=> 'new'))
+      exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> NOT (l <=> 'new'))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2744,7 +2744,7 @@
 
 - id: json/json_dyn_list_all_equals_null_element
   note: |-
-    all() with == over a list holding a JSON null. Row 7's labels are [null, "new"]: in CEL null == "new" is false, so all() is false there. all() is NOT EXISTS of the negated predicate, and NOT (l = 'new') is NULL for the null element, which passed over it and selected row 7. Below the NOT the predicate is not at the top, and == of an element there is null-safe (SPEC.md, "NULL columns"). Only row 5, whose labels are empty, is selected; the list is guarded as in json/json_dyn_list_all.
+    all() with == over a list holding a JSON null. Row 7's labels are [null, "new"]: in CEL null == "new" is false, so all() is false there. all() is NOT EXISTS of the negated predicate, and NOT (l = 'new') is NULL for the null element, which passed over it and selected row 7. Below the NOT the predicate is not at the top, and == of an element there is null-safe (SPEC.md, "NULL columns"). Only row 5, whose labels are empty, is selected; the list is guarded as in json/json_dyn_list_all. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
   cel: |-
     product.metadata.labels.all(l, l == "new")
   env: product
@@ -2761,7 +2761,7 @@
     bigquery: |-
       CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE NOT (l IS NOT DISTINCT FROM 'new')) END
     spark: |-
-      CASE WHEN get_json_object(product.metadata, '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM EXPLODE(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>')) AS l WHERE NOT (l <=> 'new')) END
+      forall(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> l <=> 'new')
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
