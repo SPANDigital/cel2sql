@@ -124,8 +124,12 @@ func TestDurationsOutsideTimestampArithmetic(t *testing.T) {
 // arithmetic").
 func TestDifferenceWithMovedTimestamp(t *testing.T) {
 	const expr = `created_at - (created_at + duration("1h")) == created_at - (created_at + duration("2h"))`
+	// The outer comparison here is of two timestamps, so the refusal must come
+	// from the difference itself, not from a comparison of durations.
+	const bare = `created_at + (created_at - (created_at + duration("1h"))) > created_at`
 	for _, d := range []dialect.Dialect{mysql.New(), sqlite.New(), opensearch.New()} {
 		requireConvertError(t, expr, d, cel2sql.ErrUnsupportedDialectFeature)
+		requireConvertError(t, bare, d, cel2sql.ErrUnsupportedDialectFeature)
 	}
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		expr: {
