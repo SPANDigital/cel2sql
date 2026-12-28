@@ -75,6 +75,15 @@ var fixesChecks = []struct {
 	{cel: `tags.all(t, t != "x")`, ids: []int64{1, 3, 4}},
 	{cel: `tags.exists_one(t, t == "x")`, ids: []int64{2}},
 	{cel: `size(tags.filter(t, t != "x")) == 1`, ids: []int64{2, 4}},
+	// size() of a conditional: CARDINALITY of the whole CASE counted every
+	// scalar of a list of lists on PostgreSQL, and JSON_LENGTH of it was NULL
+	// for an empty filter() on MySQL, whose JSON_ARRAYAGG is NULL.
+	{cel: `size(name == "alice" ? [[1, 2], [3, 4]] : [[5, 6]]) == 2`, ids: []int64{1}},
+	{cel: `size(name == "alice" ? ["a"].filter(t, t == "z") : ["c"]) == 0`, ids: []int64{1}},
+	{cel: `size(name == "bob" ? tags.filter(t, t == "z") : tags) == 0`, ids: []int64{2, 3}},
+	// PostgreSQL rejected ARRAY[] in a branch that is not taken.
+	{cel: `size(name == "alice" ? tags : []) == 0`, ids: []int64{2, 3, 4}},
+	{cel: `size([]) == 0`, ids: []int64{1, 2, 3, 4}},
 	{cel: `tags.exists(a, tags.exists(b, b == a + "!"))`, ids: []int64{2}},
 	{cel: `"x!_s" in tags.map(t, t + "_s")`, ids: []int64{2}, skip: map[string]string{
 		"duckdb": "DuckDB 2.0 rejects 'v' = ANY(ARRAY(SELECT ...)); a separate defect " +
