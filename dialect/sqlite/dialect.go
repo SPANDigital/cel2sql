@@ -25,6 +25,8 @@ func init() {
 
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
+var _ dialect.DurationValuesDialect = (*Dialect)(nil)
+var _ dialect.TimestampFromSecondsWriter = (*Dialect)(nil)
 
 // A timestamp literal with a fraction of a second is written with strftime.
 var _ dialect.TimestampLiteralWriter = (*Dialect)(nil)
@@ -184,6 +186,18 @@ func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) 
 	return nil
 }
 
+// WriteTimestampFromSeconds writes timestamp(n) of an int n, the instant n
+// seconds after the Unix epoch, as datetime(n, 'unixepoch') (conformance SPEC.md, "Timestamps
+// from numbers"). It implements dialect.TimestampFromSecondsWriter.
+func (d *Dialect) WriteTimestampFromSeconds(w *strings.Builder, writeSeconds func() error) error {
+	w.WriteString("datetime(")
+	if err := writeSeconds(); err != nil {
+		return err
+	}
+	w.WriteString(", 'unixepoch')")
+	return nil
+}
+
 // WriteTimestampCast writes a SQLite datetime cast.
 func (d *Dialect) WriteTimestampCast(w *strings.Builder, writeExpr func() error) error {
 	w.WriteString("datetime(")
@@ -219,7 +233,7 @@ func (d *Dialect) WriteTimestampLiteral(w *strings.Builder, literal string, writ
 // WriteTimestampComparisonOperand writes one side of a comparison of two
 // timestamps as its julianday(): julianday(x) for a column or another
 // timestamp expression, julianday(s) for a literal timestamp(s), written as
-// it is, and julianday(x, m1, m2, ...) for x moved by durations or intervals
+// it is, julianday(n, 'unixepoch') for timestamp(n) of an int n, and julianday(x, m1, m2, ...) for x moved by durations or intervals
 // whose modifiers are m1, m2, ...
 // SQLite holds a timestamp as text, which compares as time only when both
 // sides have as many digits in their fraction, and julianday() reads either
@@ -233,6 +247,9 @@ func (d *Dialect) WriteTimestampComparisonOperand(w *strings.Builder, operand di
 	w.WriteString("julianday(")
 	if err := operand.Write(); err != nil {
 		return err
+	}
+	if operand.UnixSeconds {
+		w.WriteString(", 'unixepoch'")
 	}
 	for _, move := range operand.Moves {
 		w.WriteString(", ")
@@ -960,3 +977,10 @@ func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) er
 	w.WriteString(")")
 	return nil
 }
+
+// DurationsAreValues returns false: a comparison of two durations and the
+// difference of two timestamps are not converted. SQLite would compare the modifiers as text, and '+10 seconds' >
+// '+9 seconds' is false. (conformance SPEC.md,
+// "Durations outside timestamp arithmetic"). It implements
+// dialect.DurationValuesDialect.
+func (d *Dialect) DurationsAreValues() bool { return false }

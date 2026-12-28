@@ -35,6 +35,8 @@ func init() {
 
 // Compile-time interface check.
 var _ dialect.Dialect = (*Dialect)(nil)
+var _ dialect.DurationValuesDialect = (*Dialect)(nil)
+var _ dialect.TimestampFromSecondsWriter = (*Dialect)(nil)
 
 // OpenSearch writes its own regex match against a pattern expression.
 var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
@@ -292,6 +294,18 @@ func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) 
 		return err
 	}
 	w.WriteString(") AS LONG)")
+	return nil
+}
+
+// WriteTimestampFromSeconds writes timestamp(n) of an int n, the instant n
+// seconds after the Unix epoch, as FROM_UNIXTIME(n) (conformance SPEC.md, "Timestamps
+// from numbers"). It implements dialect.TimestampFromSecondsWriter.
+func (d *Dialect) WriteTimestampFromSeconds(w *strings.Builder, writeSeconds func() error) error {
+	w.WriteString("FROM_UNIXTIME(")
+	if err := writeSeconds(); err != nil {
+		return err
+	}
+	w.WriteString(")")
 	return nil
 }
 
@@ -683,3 +697,10 @@ func (d *Dialect) WriteTimeIntervalArithmetic(w *strings.Builder, op string, wri
 	w.WriteString(" AS TIME)")
 	return nil
 }
+
+// DurationsAreValues returns false: a comparison of two durations and the
+// difference of two timestamps are not converted. OpenSearch compares an interval of microseconds wrongly and has no -
+// between two timestamps. (conformance SPEC.md,
+// "Durations outside timestamp arithmetic"). It implements
+// dialect.DurationValuesDialect.
+func (d *Dialect) DurationsAreValues() bool { return false }

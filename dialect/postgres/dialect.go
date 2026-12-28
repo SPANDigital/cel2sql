@@ -23,6 +23,7 @@ func init() {
 
 // Ensure Dialect implements dialect.Dialect at compile time.
 var _ dialect.Dialect = (*Dialect)(nil)
+var _ dialect.TimestampFromSecondsWriter = (*Dialect)(nil)
 
 // PostgreSQL implements the optional typed bytes interfaces, needs a
 // subscripted list literal or function call, and a JSON access on the right
@@ -212,6 +213,18 @@ func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) 
 		return err
 	}
 	w.WriteString(")::bigint")
+	return nil
+}
+
+// WriteTimestampFromSeconds writes timestamp(n) of an int n, the instant n
+// seconds after the Unix epoch, as to_timestamp(n) (conformance SPEC.md, "Timestamps
+// from numbers"). It implements dialect.TimestampFromSecondsWriter.
+func (d *Dialect) WriteTimestampFromSeconds(w *strings.Builder, writeSeconds func() error) error {
+	w.WriteString("to_timestamp(")
+	if err := writeSeconds(); err != nil {
+		return err
+	}
+	w.WriteString(")")
 	return nil
 }
 

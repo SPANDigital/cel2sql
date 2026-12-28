@@ -28,6 +28,11 @@ func isTimestampType(typ *exprpb.Type) bool {
 	return typ.GetWellKnown() == exprpb.Type_TIMESTAMP
 }
 
+// isIntType reports whether typ is CEL's int.
+func isIntType(typ *exprpb.Type) bool {
+	return typ.GetPrimitive() == exprpb.Type_INT64
+}
+
 // isDurationRelatedType checks if a type is duration-related (INTERVAL, DURATION)
 func isDurationRelatedType(typ *exprpb.Type) bool {
 	abstractType := typ.GetAbstractType()
@@ -36,6 +41,24 @@ func isDurationRelatedType(typ *exprpb.Type) bool {
 		return name == "INTERVAL"
 	}
 	return typ.GetWellKnown() == exprpb.Type_DURATION
+}
+
+// checkDurationValue fails, on a dialect whose durations are not values
+// (dialect.DurationValuesDialect), for the operator fun when it compares two
+// durations or subtracts a timestamp from a timestamp (conformance SPEC.md,
+// "Durations outside timestamp arithmetic").
+func (con *converter) checkDurationValue(fun string, lhsType, rhsType *exprpb.Type) error {
+	d, ok := con.dialect.(dialect.DurationValuesDialect)
+	if !ok || d.DurationsAreValues() {
+		return nil
+	}
+	switch {
+	case isNumericComparison(fun) && (lhsType.GetWellKnown() == exprpb.Type_DURATION || rhsType.GetWellKnown() == exprpb.Type_DURATION):
+		return fmt.Errorf("%w: a comparison of durations on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
+	case fun == operators.Subtract && isTimestampType(lhsType) && isTimestampType(rhsType):
+		return fmt.Errorf("%w: the difference of two timestamps on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
+	}
+	return nil
 }
 
 // callTimestampOperation handles timestamp arithmetic (addition/subtraction with durations)
@@ -210,6 +233,14 @@ func (con *converter) callTimestampFromString(_ *exprpb.Expr, args []*exprpb.Exp
 			return con.visitMaybeNested(args[0], isBinaryOrTernaryOperator(args[0]))
 		}
 		writeArg := func() error { return con.visit(args[0]) }
+		// timestamp(n) of an int is n seconds after the Unix epoch, which
+		// is not the cast of a string on most engines (conformance SPEC.md,
+		// "Timestamps from numbers").
+		if isIntType(con.getType(args[0])) {
+			if sw, ok := con.dialect.(dialect.TimestampFromSecondsWriter); ok {
+				return sw.WriteTimestampFromSeconds(&con.str, writeArg)
+			}
+		}
 		// A dialect whose form depends on the fraction of a second gets the
 		// literal's text (conformance SPEC.md, "Timestamp literals").
 		if lw, ok := con.dialect.(dialect.TimestampLiteralWriter); ok {
@@ -527,6 +558,9 @@ func (con *converter) timestampOperand(expr *exprpb.Expr) dialect.TimestampOpera
 					Text:    c.GetStringValue(),
 				}
 			}
+		}
+		if isIntType(con.getType(arg)) {
+			return dialect.TimestampOperand{Write: func() error { return con.visit(arg) }, UnixSeconds: true}
 		}
 		if !isTimestampType(con.getType(arg)) {
 			return dialect.TimestampOperand{Write: func() error { return con.visit(arg) }}

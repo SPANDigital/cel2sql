@@ -1,0 +1,112 @@
+package cel2sql_test
+
+import (
+	"testing"
+
+	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect"
+	"github.com/spandigital/cel2sql/v4/dialect/bigquery"
+	"github.com/spandigital/cel2sql/v4/dialect/duckdb"
+	"github.com/spandigital/cel2sql/v4/dialect/mysql"
+	"github.com/spandigital/cel2sql/v4/dialect/opensearch"
+	"github.com/spandigital/cel2sql/v4/dialect/postgres"
+	"github.com/spandigital/cel2sql/v4/dialect/spark"
+	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
+)
+
+// timestamp(n) of an int is the instant n seconds after the Unix epoch,
+// written with each dialect's function from Unix seconds; Spark's cast reads
+// seconds. On SQLite, in a comparison, a move of it follows 'unixepoch'
+// (SPEC.md, "Timestamps from numbers").
+func TestTimestampFromSeconds(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`timestamp(age) < created_at`: {
+			postgres.New():   {sql: `to_timestamp(age) < created_at`},
+			mysql.New():      {sql: `FROM_UNIXTIME(age) < created_at`},
+			sqlite.New():     {sql: `julianday(age, 'unixepoch') < julianday(created_at)`},
+			duckdb.New():     {sql: `to_timestamp(age) < created_at`},
+			bigquery.New():   {sql: `TIMESTAMP_SECONDS(age) < created_at`},
+			spark.New():      {sql: `CAST(age AS TIMESTAMP) < created_at`},
+			opensearch.New(): {sql: `FROM_UNIXTIME(age) < created_at`},
+		},
+		`timestamp(1704067200) + duration("1h") < created_at`: {
+			sqlite.New(): {
+				sql:    `julianday(1704067200, 'unixepoch', '+1 hours') < julianday(created_at)`,
+				params: `julianday(?, 'unixepoch', '+1 hours') < julianday(created_at)`,
+			},
+			postgres.New(): {
+				sql:    `to_timestamp(1704067200) + INTERVAL '1 HOUR' < created_at`,
+				params: `to_timestamp($1) + INTERVAL '1 HOUR' < created_at`,
+			},
+		},
+		`timestamp(age).getHours() == 1`: {
+			sqlite.New(): {sql: `CAST(strftime('%H', datetime(age, 'unixepoch')) AS INTEGER) = 1`},
+		},
+		// A string is still a cast.
+		`timestamp(name) < created_at`: {
+			postgres.New(): {sql: `CAST(name AS TIMESTAMP WITH TIME ZONE) < created_at`},
+		},
+	})
+}
+
+// On Spark every list length is array_size(), NULL for a NULL array whatever
+// the settings, and exists_one() takes no list guard; size() of map() or
+// filter() over a list column is guarded on PostgreSQL, MySQL, SQLite and
+// DuckDB, chained ones by the list at the bottom (SPEC.md, "NULL list
+// columns", "Comprehensions on Spark").
+func TestListLengthsOfNullLists(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`!(tags.exists_one(x, x == "a") && age > 1)`: {
+			spark.New(): {sql: `NOT (array_size(filter(tags, x -> x = 'a')) = 1 AND age > 1)`},
+		},
+		`!["a", "b"].exists_one(x, x == name)`: {
+			spark.New(): {sql: `NOT (array_size(filter(array('a', 'b'), x -> x = name)) = 1)`},
+		},
+		`size(tags.map(x, x + "!").filter(y, y != "a!")) == 0`: {
+			postgres.New(): {sql: `CASE WHEN tags IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT y FROM UNNEST(ARRAY(SELECT x || '!' FROM UNNEST(tags) AS x)) AS y WHERE y IS DISTINCT FROM 'a!'), 1), 0) END = 0`},
+			bigquery.New(): {sql: `ARRAY_LENGTH(ARRAY(SELECT y FROM UNNEST(ARRAY(SELECT x || '!' FROM UNNEST(tags) AS x)) AS y WHERE y IS DISTINCT FROM 'a!')) = 0`},
+			spark.New():    {sql: `array_size(filter(transform(tags, x -> concat(x, '!')), y -> NOT (y <=> 'a!'))) = 0`},
+		},
+		// filter() keeps an element only where the predicate is true, so it
+		// stays plain; a literal list is never NULL.
+		`size(["a", "b"].filter(x, x != name)) == 0`: {
+			duckdb.New(): {sql: `COALESCE(array_length(ARRAY(SELECT x FROM UNNEST(['a', 'b']) AS _t(x) WHERE x IS DISTINCT FROM name)), 0) = 0`},
+		},
+	})
+}
+
+// On Spark an element compared with any expression is null-safe where the
+// comparison is not at the top, in forall() as in exists() (SPEC.md,
+// "Comprehensions on Spark").
+func TestSparkElementComparedWithExpression(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`tags.all(x, x == name + "!")`: {
+			spark.New():    {sql: `forall(tags, x -> x <=> concat(name, '!'))`},
+			postgres.New(): {sql: `CASE WHEN tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(tags) AS x WHERE NOT (x = name || '!')) END`},
+		},
+		`tags.exists(x, x == name + "!")`: {
+			spark.New(): {sql: `exists(tags, x -> x = concat(name, '!'))`},
+		},
+	})
+}
+
+// On MySQL, SQLite and OpenSearch a duration outside timestamp arithmetic, a
+// comparison of two durations or the difference of two timestamps, has no
+// value and is refused; a timestamp plus or minus a duration is not (SPEC.md,
+// "Durations outside timestamp arithmetic").
+func TestDurationsOutsideTimestampArithmetic(t *testing.T) {
+	for _, d := range []dialect.Dialect{mysql.New(), sqlite.New(), opensearch.New()} {
+		requireConvertError(t, `duration("2h") > duration("1h")`, d, cel2sql.ErrUnsupportedDialectFeature)
+		requireConvertError(t, `created_at - created_at == duration("0s")`, d, cel2sql.ErrUnsupportedDialectFeature)
+		requireConvertError(t, `created_at - (created_at - created_at) < created_at`, d, cel2sql.ErrUnsupportedDialectFeature)
+	}
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`created_at - duration("1h") < timestamp("2024-01-01T00:00:00Z")`: {
+			mysql.New(): {sql: `created_at - INTERVAL 1 HOUR < CAST('2024-01-01T00:00:00Z' AS DATETIME)`},
+		},
+		`duration("2h") > duration("1h")`: {
+			duckdb.New():   {sql: `INTERVAL 2 HOUR > INTERVAL 1 HOUR`},
+			postgres.New(): {sql: `INTERVAL '2 HOUR' > INTERVAL '1 HOUR'`},
+		},
+	})
+}

@@ -581,7 +581,7 @@ func TestSplitSizeTakesNoCoalesce(t *testing.T) {
 			postgres.New(): {sql: "CARDINALITY(CASE WHEN CARDINALITY(regexp_split_to_array(name, '***=' || ' ')) > 2 THEN (regexp_split_to_array(name, '***=' || ' '))[1:1] || ARRAY_TO_STRING((regexp_split_to_array(name, '***=' || ' '))[2:], ' ') ELSE regexp_split_to_array(name, '***=' || ' ') END) = 2"},
 			duckdb.New():   {sql: "array_length(CASE WHEN array_length(STRING_SPLIT(name, ' ')) > 2 THEN STRING_SPLIT(name, ' ')[1:1] || [array_to_string(STRING_SPLIT(name, ' ')[2:], ' ')] ELSE STRING_SPLIT(name, ' ') END) = 2"},
 			bigquery.New(): {sql: "ARRAY_LENGTH(CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END) = 2"},
-			spark.New():    {sql: "size(split(name, ' ', 2)) = 2"},
+			spark.New():    {sql: "array_size(split(name, ' ', 2)) = 2"},
 		},
 		`name.split(" ", 0).size() == 0`: {
 			postgres.New(): {sql: "CARDINALITY(CASE WHEN name IS NOT NULL THEN ARRAY[]::text[] END) = 0"},
@@ -590,7 +590,7 @@ func TestSplitSizeTakesNoCoalesce(t *testing.T) {
 			postgres.New(): {sql: "CARDINALITY(tags) = 2"},
 			duckdb.New():   {sql: "array_length(tags) = 2"},
 			bigquery.New(): {sql: "ARRAY_LENGTH(tags) = 2"},
-			spark.New():    {sql: "size(tags) = 2"},
+			spark.New():    {sql: "array_size(tags) = 2"},
 		},
 	})
 }
