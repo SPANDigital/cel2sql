@@ -219,6 +219,15 @@ var fixesChecks = []struct {
 	{cel: `created_at < timestamp("2023-12-31T00:20:00.600Z") + interval(1, DAY)`, ids: []int64{1, 3}},
 	{cel: `timestamp("2024-03-08T15:25:07.500Z") + duration("1s") == timestamp("2024-03-08T15:25:08.500Z")`, ids: []int64{1, 2, 3, 4}},
 	{cel: `timestamp("2024-03-08T15:25:09.500Z") - duration("1s") == timestamp("2024-03-08T15:25:08.500Z")`, ids: []int64{1, 2, 3, 4}},
+	// SQLite: in a comparison, timestamp(x) of a string that is not a
+	// literal was julianday(datetime(x)), and datetime() dropped the
+	// fraction of x: 00:20:00.500 was 00:20:00, and row 1 was not selected,
+	// and the equality below selected nothing. MySQL keeps
+	// CAST(x AS DATETIME) for such an x, which rounds the fraction (SPEC.md,
+	// "Timestamp literals").
+	{cel: `created_at < timestamp("2024-01-01T00:20:00" + ".500Z")`, ids: []int64{1, 3}},
+	{cel: `timestamp("2024-05-01T08:00:07" + ".100Z") + duration("100ms") == timestamp("2024-05-01T08:00:07.200Z")`, ids: []int64{1, 2, 3, 4},
+		skip: map[string]string{"mysql": "CAST(x AS DATETIME) of a string that is not a literal rounds its fraction"}},
 }
 
 // noRegex skips a check of matches() on SQLite, which has no regex.

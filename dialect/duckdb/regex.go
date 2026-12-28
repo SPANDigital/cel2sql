@@ -17,7 +17,7 @@ func convertRE2ToDuckDB(re2Pattern string) (string, bool, error) {
 		re2Pattern = re2Pattern[4:]
 	}
 
-	if err := regexsafe.Validate(re2Pattern, regexsafe.BracesLiteral); err != nil {
+	if err := regexsafe.Validate(re2Pattern, regexsafe.BracesLiteral, regexsafe.SetsFlat); err != nil {
 		return "", false, err
 	}
 

@@ -557,9 +557,14 @@ type converter struct {
 	// whose element is a JSON value that may be missing. The literal is
 	// false at the top; elsewhere it is NULL where the value is missing.
 	foldedJSONValueIn map[int64]*exprpb.Expr
-	parameterize      bool  // Enable parameterized output
-	parameters        []any // Collected parameters for parameterized queries
-	paramCount        int   // Parameter counter for placeholders
+	// timestampComparisonOperands holds, by id, the operands of the
+	// comparisons of two timestamps being written on a dialect that
+	// implements dialect.TimestampComparisonWriter. visit writes such an
+	// operand through it.
+	timestampComparisonOperands map[int64]bool
+	parameterize                bool  // Enable parameterized output
+	parameters                  []any // Collected parameters for parameterized queries
+	paramCount                  int   // Parameter counter for placeholders
 }
 
 // checkContext checks if the context has been cancelled or expired.
@@ -579,7 +584,26 @@ func (con *converter) visit(expr *exprpb.Expr) error {
 	// Track recursion depth
 	con.depth++
 	defer func() { con.depth-- }()
+	if err := con.checkLimits(); err != nil {
+		return err
+	}
 
+	con.exprIsWhole = con.nextIsWhole
+	con.nextIsWhole = false
+	con.exprAtTop = con.nextAtTop
+	con.nextAtTop = false
+	con.exprUnderNot = con.nextUnderNot
+	con.nextUnderNot = false
+
+	if con.timestampComparisonOperands[expr.GetId()] {
+		return con.writeTimestampComparisonOperand(expr)
+	}
+	return con.visitKind(expr)
+}
+
+// checkLimits applies the guards of visit at the current depth: the depth
+// limit, cancellation of the context and the output length limit.
+func (con *converter) checkLimits() error {
 	// Check depth limit before context check (fail fast)
 	// Allow depths up to and including maxDepth
 	if con.depth > con.maxDepth {
@@ -595,14 +619,12 @@ func (con *converter) visit(expr *exprpb.Expr) error {
 	if con.str.Len() > con.maxOutputLen {
 		return fmt.Errorf("%w: %d bytes exceeds limit of %d", ErrMaxOutputLengthExceeded, con.str.Len(), con.maxOutputLen)
 	}
+	return nil
+}
 
-	con.exprIsWhole = con.nextIsWhole
-	con.nextIsWhole = false
-	con.exprAtTop = con.nextAtTop
-	con.nextAtTop = false
-	con.exprUnderNot = con.nextUnderNot
-	con.nextUnderNot = false
-
+// visitKind writes expr, which visit has entered (counted toward the depth
+// limit and checked), by its kind.
+func (con *converter) visitKind(expr *exprpb.Expr) error {
 	switch expr.ExprKind.(type) {
 	case *exprpb.Expr_CallExpr:
 		return con.visitCall(expr)
@@ -883,6 +905,7 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		(isTimestampRelatedType(rhsType) && isDurationRelatedType(lhsType)) {
 		return con.callTimestampOperation(fun, lhs, rhs)
 	}
+	con.markTimestampComparisonOperands(fun, lhs, rhs, lhsType, rhsType)
 	searchQuery := con.searchQuery()
 	// An operand of AND or OR is at the top where the operator is.
 	logical := fun == operators.LogicalAnd || fun == operators.LogicalOr

@@ -73,39 +73,41 @@ func TestTimestampLiteralFraction(t *testing.T) {
 		},
 		`created_at == timestamp("2024-03-08T15:25:07.10Z")`: {
 			sqlite.New(): {
-				sql:    `created_at = strftime('%Y-%m-%d %H:%M:%f', '2024-03-08T15:25:07.10Z')`,
-				params: `created_at = strftime('%Y-%m-%d %H:%M:%f', ?)`,
+				sql:    `julianday(created_at) = julianday('2024-03-08T15:25:07.10Z')`,
+				params: `julianday(created_at) = julianday(?)`,
 			},
 			mysql.New(): {sql: `created_at = CAST('2024-03-08T15:25:07.10Z' AS DATETIME(6))`},
 		},
 		`created_at == timestamp("2024-03-08T15:25:07.000000Z")`: {
-			sqlite.New(): {sql: `created_at = datetime('2024-03-08T15:25:07.000000Z')`},
+			sqlite.New(): {sql: `julianday(created_at) = julianday('2024-03-08T15:25:07.000000Z')`},
 			mysql.New():  {sql: `created_at = CAST('2024-03-08T15:25:07.000000Z' AS DATETIME)`},
 		},
 		`created_at == timestamp(pattern)`: {
-			sqlite.New(): {sql: `created_at = datetime(pattern)`},
+			sqlite.New(): {sql: `julianday(created_at) = julianday(pattern)`},
 			mysql.New():  {sql: `created_at = CAST(pattern AS DATETIME)`},
 		},
-		// On SQLite arithmetic on a literal with a fraction keeps it, where
-		// datetime() would drop it; arithmetic on anything else keeps
-		// datetime() (SPEC.md, "Intervals").
+		// On SQLite each side of a comparison of two timestamps is
+		// julianday(): a literal is written as it is, and arithmetic on a
+		// literal or a column is julianday(x, m1, m2, ...) (SPEC.md,
+		// "Timestamp comparisons on SQLite"). Outside a comparison see
+		// TestSQLiteTimestampOutsideComparison.
 		`timestamp("2024-03-08T15:25:07.500Z") + duration("1s") == timestamp("2024-03-08T15:25:08.500Z")`: {
 			sqlite.New(): {
-				sql:    `strftime('%Y-%m-%d %H:%M:%f', strftime('%Y-%m-%d %H:%M:%f', '2024-03-08T15:25:07.500Z'), '+1 seconds') = strftime('%Y-%m-%d %H:%M:%f', '2024-03-08T15:25:08.500Z')`,
-				params: `strftime('%Y-%m-%d %H:%M:%f', strftime('%Y-%m-%d %H:%M:%f', ?), '+1 seconds') = strftime('%Y-%m-%d %H:%M:%f', ?)`,
+				sql:    `julianday('2024-03-08T15:25:07.500Z', '+1 seconds') = julianday('2024-03-08T15:25:08.500Z')`,
+				params: `julianday(?, '+1 seconds') = julianday(?)`,
 			},
 		},
 		`created_at < timestamp("2024-01-01T00:19:59.600Z") - duration("1h") - duration("-1h")`: {
-			sqlite.New(): {sql: `created_at < strftime('%Y-%m-%d %H:%M:%f', strftime('%Y-%m-%d %H:%M:%f', strftime('%Y-%m-%d %H:%M:%f', '2024-01-01T00:19:59.600Z'), '-1 hours'), '+1 hours')`},
+			sqlite.New(): {sql: `julianday(created_at) < julianday('2024-01-01T00:19:59.600Z', '-1 hours', '+1 hours')`},
 		},
 		`created_at < timestamp("2023-12-31T00:20:00.600Z") + interval(1, DAY)`: {
-			sqlite.New(): {sql: `created_at < strftime('%Y-%m-%d %H:%M:%f', strftime('%Y-%m-%d %H:%M:%f', '2023-12-31T00:20:00.600Z'), '+'||1||' days')`},
+			sqlite.New(): {sql: `julianday(created_at) < julianday('2023-12-31T00:20:00.600Z', '+'||1||' days')`},
 		},
 		`created_at + duration("1s") < timestamp("2024-01-01T00:20:00.600Z")`: {
-			sqlite.New(): {sql: `datetime(created_at, '+1 seconds') < strftime('%Y-%m-%d %H:%M:%f', '2024-01-01T00:20:00.600Z')`},
+			sqlite.New(): {sql: `julianday(created_at, '+1 seconds') < julianday('2024-01-01T00:20:00.600Z')`},
 		},
 		`timestamp("2024-01-01T00:20:00Z") + duration("1s") > created_at`: {
-			sqlite.New(): {sql: `datetime(datetime('2024-01-01T00:20:00Z'), '+1 seconds') > created_at`},
+			sqlite.New(): {sql: `julianday('2024-01-01T00:20:00Z', '+1 seconds') > julianday(created_at)`},
 		},
 	})
 	requireConvertError(t, `created_at == timestamp("2024-03-08T15:25:07.123456Z")`, sqlite.New(), cel2sql.ErrUnsupportedDialectFeature)

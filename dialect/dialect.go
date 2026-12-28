@@ -865,6 +865,50 @@ type SplitDelimiterQuoter interface {
 	QuoteSplitDelimiter(delimiter string) string
 }
 
+// TimestampOperand is one side of a comparison of two timestamps, as the
+// converter hands it to a TimestampComparisonWriter.
+type TimestampOperand struct {
+	// Write writes the timestamp. For timestamp(s) of a string s, a literal
+	// or not, or of a dyn value such as a JSON field, it writes s alone (a
+	// literal inline or as a bind placeholder);
+	// for any other timestamp, the expression as the dialect otherwise
+	// writes it.
+	Write func() error
+	// Literal reports that the timestamp is timestamp(s) of a string
+	// literal, and Text is s.
+	Literal bool
+	Text    string
+	// Moves are the durations or intervals the timestamp is moved by, in
+	// order: x + d1 - d2 has two. It is empty for an operand that is not
+	// timestamp arithmetic.
+	Moves []TimestampMove
+}
+
+// TimestampMove is a duration or an interval added to or subtracted from a
+// timestamp in a TimestampOperand.
+type TimestampMove struct {
+	// Op is "+" or "-".
+	Op string
+	// Write writes the duration or interval, as WriteDuration or
+	// WriteInterval does.
+	Write func() error
+}
+
+// TimestampComparisonWriter is an optional interface for a dialect that
+// compares two timestamps by a value computed from each side rather than as
+// they are written. SQLite holds a timestamp as text, which compares as time
+// only when both sides have as many digits in their fraction of a second, so
+// it compares the julianday() of each side (conformance SPEC.md, "Timestamp
+// comparisons on SQLite"). The converter writes each operand of ==, !=, <,
+// <=, > and >= whose two sides are timestamps through it, the null-safe forms
+// of == and != included.
+type TimestampComparisonWriter interface {
+	// WriteTimestampComparisonOperand writes one operand of a comparison of
+	// two timestamps. It returns ErrUnsupportedFeature for a literal whose
+	// fraction the dialect cannot hold.
+	WriteTimestampComparisonOperand(w *strings.Builder, operand TimestampOperand) error
+}
+
 // TimestampLiteralWriter is an optional interface for a dialect whose
 // timestamp(s) of a string literal depends on the literal's fraction of a
 // second. MySQL's CAST(s AS DATETIME) is DATETIME(0), which rounds the

@@ -429,6 +429,13 @@ A bracket expression, an escape and quoted text `\Q...\E` are each one
 character to these checks: a `(`, `)`, `|` or quantifier inside one is not
 syntax.
 
+On MySQL, Spark and OpenSearch a bracket expression that holds a `[` (a
+POSIX class such as `[:alpha:]` included) or `&&` is refused: ICU and Java
+read a nested class and an intersection there, where RE2 reads members, so
+`^[[(]` does not compile and `[[:alpha:]]` is the set of `:`, `a`, `l`, `p`
+and `h` in Java. An escaped `\[` is a member everywhere: `^[\[(]` converts.
+A pattern that does not compile as RE2 is refused on every dialect.
+
 #### 3. Capture Group Limit (20 groups)
 
 ```go

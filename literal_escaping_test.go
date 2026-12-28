@@ -153,7 +153,7 @@ func TestDurationArithmeticPerDialect(t *testing.T) {
 			expr: `created_at - duration("60m") < timestamp("2021-09-01T18:00:00Z")`,
 			want: map[string]string{
 				"postgres": `created_at - INTERVAL '1 HOUR' < CAST('2021-09-01T18:00:00Z' AS TIMESTAMP WITH TIME ZONE)`,
-				"sqlite":   `datetime(created_at, '-1 hours') < datetime('2021-09-01T18:00:00Z')`,
+				"sqlite":   `julianday(created_at, '-1 hours') < julianday('2021-09-01T18:00:00Z')`,
 				"mysql":    `created_at - INTERVAL 1 HOUR < CAST('2021-09-01T18:00:00Z' AS DATETIME)`,
 			},
 		},
@@ -161,7 +161,7 @@ func TestDurationArithmeticPerDialect(t *testing.T) {
 			expr: `created_at + duration("90s") < timestamp("2021-09-01T18:00:00Z")`,
 			want: map[string]string{
 				"postgres": `created_at + INTERVAL '90 SECOND' < CAST('2021-09-01T18:00:00Z' AS TIMESTAMP WITH TIME ZONE)`,
-				"sqlite":   `datetime(created_at, '+90 seconds') < datetime('2021-09-01T18:00:00Z')`,
+				"sqlite":   `julianday(created_at, '+90 seconds') < julianday('2021-09-01T18:00:00Z')`,
 				"mysql":    `created_at + INTERVAL 90 SECOND < CAST('2021-09-01T18:00:00Z' AS DATETIME)`,
 			},
 		},

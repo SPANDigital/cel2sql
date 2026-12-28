@@ -28,6 +28,7 @@ default:
     pattern: string
     doc: map<string,list<string>>
     mark: string
+    updated_at: timestamp
   # Conversions CEL does not define, which cel2sql translates to a SQL CAST.
   functions:
     - bool(int) -> bool

@@ -18,7 +18,7 @@ import (
 func convertRE2ToSpark(re2Pattern string) (string, bool, error) {
 	toValidate := strings.TrimPrefix(re2Pattern, "(?i)")
 
-	if err := regexsafe.Validate(toValidate, regexsafe.BracesCountOnly); err != nil {
+	if err := regexsafe.Validate(toValidate, regexsafe.BracesCountOnly, regexsafe.SetsNested); err != nil {
 		return "", false, err
 	}
 

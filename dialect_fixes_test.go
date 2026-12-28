@@ -654,13 +654,13 @@ func TestIntervalArithmeticOnTimeAndTimestamp(t *testing.T) {
 	require.NoError(t, err)
 	runFixes(t, res.Env, res.Opts, map[string]map[dialect.Dialect]fixWant{
 		`created_at + interval(-2, DAY) > created_at`: {
-			sqlite.New():     {sql: "datetime(created_at, (-2)||' days') > created_at", params: "datetime(created_at, (?)||' days') > created_at"},
+			sqlite.New():     {sql: "julianday(created_at, (-2)||' days') > julianday(created_at)", params: "julianday(created_at, (?)||' days') > julianday(created_at)"},
 			opensearch.New(): {sql: "DATE_ADD(created_at, INTERVAL -2 DAY) > created_at", params: "DATE_ADD(created_at, INTERVAL ? DAY) > created_at"},
 			spark.New():      {sql: "created_at + INTERVAL -2 DAY > created_at", params: "created_at + (?) * INTERVAL 1 DAY > created_at"},
 			postgres.New():   {sql: "created_at + INTERVAL '-2 DAY' > created_at", params: "created_at + ($1) * INTERVAL '1 DAY' > created_at"},
 		},
 		`created_at - interval(age - 19, DAY) > created_at`: {
-			sqlite.New():     {sql: "datetime(created_at, -(age - 19)||' days') > created_at"},
+			sqlite.New():     {sql: "julianday(created_at, -(age - 19)||' days') > julianday(created_at)"},
 			opensearch.New(): {sql: "DATE_SUB(created_at, INTERVAL age - 19 DAY) > created_at"},
 			spark.New():      {sql: "created_at - (age - 19) * INTERVAL 1 DAY > created_at"},
 		},

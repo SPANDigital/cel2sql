@@ -342,3 +342,545 @@
   rows:
     dataset: people
     ids: [5, 19]
+
+- id: regex/nested_quantifier
+  note: |-
+    A quantified group that holds a quantifier, the shape that backtracks catastrophically on engines that backtrack, is refused on every dialect (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(a+)+")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/nested_quantifier_not_last
+  note: |-
+    The quantifier inside the group need not be its last item: (a+a)+b repeats a group that holds a+ (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(a+a)+b")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/nested_quantifier_hidden_by_bracket_expression
+  note: |-
+    A bracket expression is one character to the structural checks: the ) and * in [)*a] are members of the set, so the pattern is ([...]+)+b, a nested quantifier. Read as syntax, the ) would close the group early and hide it (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("([)*a]+)+b")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/nested_quantifier_after_escaped_parenthesis
+  note: |-
+    An escape is one character to the structural checks: \) is a parenthesis to match, not the end of the group, so the pattern is (x+)+, a nested quantifier (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(\\)+)+")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/quantified_alternation
+  note: |-
+    A group holding an alternation and repeated by *, +, {n,} or {n,m} is refused: each repetition can take either branch (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(a|b)+")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/quantified_alternation_in_nested_group
+  note: |-
+    The alternation may be at any depth inside the repeated group: (a|(aa))+b holds a|(aa) (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(a|(aa))+b")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/alternation_repeated_at_least
+  note: |-
+    {n,} repeats without bound, as + does (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(a|b){2,}")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/alternation_repeated_range
+  note: |-
+    {n,m} is refused around an alternation as {n,} is; only {n} and ? leave it (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(a|b){1,3}")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/count_with_leading_zero
+  note: |-
+    A count with a leading zero on a number of more than one digit is not a count in RE2, which reads a{01} as text, and is a count on the other engines; it is refused on every dialect (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("a{01}")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/count_with_space
+  note: |-
+    A count with white space in it is text in RE2 and a count, or an error, elsewhere: Java rejects a{1, } (Unclosed counted closure). It is refused on every dialect (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("a{1, }")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/quoted_text
+  note: |-
+    Quoted text, \Q to \E, is refused on every dialect, wherever it is: the engines do not all read it, and an empty \Q\E can hide a quantifier from the structural checks (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("\\Qa.b\\E")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/inline_flag_after_start
+  note: |-
+    An inline flag group is accepted only at the very start of the pattern. After an atom RE2 lets a quantifier that follows the group apply to the atom, and PostgreSQL, MySQL and Java reject it (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("a(?i)b")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/extended_mode_flag
+  note: |-
+    Extended mode, (?x), makes Java and PostgreSQL ignore white space in the pattern, and RE2 does not have it (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(?x)a b")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/space_in_flag_group
+  note: |-
+    White space in a flag group is refused: Java skips it once x is on (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(?i )a")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/inline_flag_other_than_i
+  note: |-
+    Of the inline flags only (?i) is translated; (?s), (?m) and (?-...) are refused (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(?s)a.b")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/lookahead
+  note: |-
+    Lookahead is not RE2, and is refused (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("a(?=b)")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/lookbehind
+  note: |-
+    Lookbehind is not RE2, and is refused (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(?<=a)b")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/backreference
+  note: |-
+    A backreference is not RE2, and is refused (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(a)\\1")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/named_group
+  note: |-
+    A named group, (?P<name>...), is refused (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(?P<x>a)")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/pattern_too_long
+  note: |-
+    A pattern of more than 500 characters is refused. This one has 501; regex/pattern_at_length_limit has 500 (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("^ax?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?b")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/too_many_groups
+  note: |-
+    A pattern with more than 20 groups is refused. This one has 21; regex/groups_and_nesting_at_limit has 20 (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("((((((((((a))))))))))((((((((((b))))))))))(c)")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/nesting_too_deep
+  note: |-
+    Groups nested more than 10 deep are refused. These are 11 deep; regex/groups_and_nesting_at_limit has 10 (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(((((((((((a)))))))))))")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/nested_quantifier_hidden_by_nested_class
+  note: |-
+    On Java (Spark, OpenSearch) and ICU (MySQL) [a[b]c)] is one class, the union of a, [b] and c), so the pattern is ([...]+)+b, a nested quantifier. RE2 ends the set at the first ], and so reads [a[b] and then c), an unbalanced parenthesis: the pattern is not RE2. It is refused on every dialect: on MySQL, Spark and OpenSearch for the [ inside a bracket expression, and everywhere as a pattern that does not compile in RE2 (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("([a[b]c)]+)+b")
+  env: default
+  requires: [regex]
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, duckdb, bigquery, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex; either failure may come first.
+
+- id: regex/pattern_at_length_limit
+  note: |-
+    A pattern of exactly 500 characters converts. Compare regex/pattern_too_long (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("^ax?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      name ~ '^ax?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?'
+    mysql: |-
+      name REGEXP '^ax?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?'
+    duckdb: |-
+      regexp_matches(name, '^ax?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?')
+    bigquery: |-
+      REGEXP_CONTAINS(name, '^ax?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?')
+    spark: |-
+      name RLIKE '^ax?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?'
+    opensearch: |-
+      (name REGEXP '[\\s\\S]*(?:^ax?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?)[\\s\\S]*') = 1
+  unsupported:
+    sqlite: SQLite does not support regex
+  rows:
+    dataset: people
+    ids: [10, 11, 12, 15, 21]
+
+- id: regex/groups_and_nesting_at_limit
+  note: |-
+    20 groups, nested 10 deep, convert. Compare regex/too_many_groups and regex/nesting_too_deep. The groups are counted with every (, a non-capturing group's too (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("((((((((((a))))))))))((((((((((b))))))))))")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      name ~ '((((((((((a))))))))))((((((((((b))))))))))'
+    mysql: |-
+      name REGEXP '((((((((((a))))))))))((((((((((b))))))))))'
+    duckdb: |-
+      regexp_matches(name, '((((((((((a))))))))))((((((((((b))))))))))')
+    bigquery: |-
+      REGEXP_CONTAINS(name, '((((((((((a))))))))))((((((((((b))))))))))')
+    spark: |-
+      name RLIKE '((((((((((a))))))))))((((((((((b))))))))))'
+    opensearch: |-
+      (name REGEXP '[\\s\\S]*(?:((((((((((a))))))))))((((((((((b)))))))))))[\\s\\S]*') = 1
+  unsupported:
+    sqlite: SQLite does not support regex
+  rows:
+    dataset: people
+    ids: [15]
+
+- id: regex/alternation_repeated_exactly
+  note: |-
+    A group holding an alternation repeated a fixed number of times, {n}, converts: the count bounds the backtracking. bob@example.com holds bob (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("(b|o){3}")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      name ~ '(b|o){3}'
+    mysql: |-
+      name REGEXP '(b|o){3}'
+    duckdb: |-
+      regexp_matches(name, '(b|o){3}')
+    bigquery: |-
+      REGEXP_CONTAINS(name, '(b|o){3}')
+    spark: |-
+      name RLIKE '(b|o){3}'
+    opensearch: |-
+      (name REGEXP '[\\s\\S]*(?:(b|o){3})[\\s\\S]*') = 1
+  unsupported:
+    sqlite: SQLite does not support regex
+  rows:
+    dataset: people
+    ids: [20]
+
+- id: regex/alternation_optional
+  note: |-
+    A group holding an alternation made optional by ? converts (SPEC.md, "Regular expression safety").
+  cel: |-
+    name.matches("^ab(c|x)?z$")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      name ~ '^ab(c|x)?z$'
+    mysql: |-
+      name REGEXP '^ab(c|x)?z$'
+    duckdb: |-
+      regexp_matches(name, '^ab(c|x)?z$')
+    bigquery: |-
+      REGEXP_CONTAINS(name, '^ab(c|x)?z$')
+    spark: |-
+      name RLIKE '^ab(c|x)?z$'
+    opensearch: |-
+      (name REGEXP '[\\s\\S]*(?:^ab(c|x)?z$)[\\s\\S]*') = 1
+  unsupported:
+    sqlite: SQLite does not support regex
+  rows:
+    dataset: people
+    ids: [15]
+
+- id: regex/brace_text_not_a_count
+  note: |-
+    A brace that opens no count, here a{x}, is literal text in RE2 (DuckDB, BigQuery) and in PostgreSQL's ARE, where a { before a character other than a digit is literal. ICU (MySQL) and Java (Spark, OpenSearch) reject it (Incorrect description of a {min,max} interval; Illegal repetition), and conversion fails there. Row 4's mark is a{x} (SPEC.md, "Regular expression safety").
+  cel: |-
+    mark.matches("a{x}")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      mark ~ 'a{x}'
+    duckdb: |-
+      regexp_matches(mark, 'a{x}')
+    bigquery: |-
+      REGEXP_CONTAINS(mark, 'a{x}')
+  error:
+    kind: invalid-regex
+    dialects: [mysql, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: regex/brace_count_not_well_formed
+  note: |-
+    A { followed by a digit that does not open a well-formed count, a{2,x}, is literal text in RE2 and an error on PostgreSQL (invalid repetition count(s)), MySQL and Java. It converts on DuckDB and BigQuery only. Row 6's mark is a{2,x} (SPEC.md, "Regular expression safety").
+  cel: |-
+    mark.matches("a{2,x}")
+  env: default
+  requires: [regex]
+  sql:
+    duckdb: |-
+      regexp_matches(mark, 'a{2,x}')
+    bigquery: |-
+      REGEXP_CONTAINS(mark, 'a{2,x}')
+  error:
+    kind: invalid-regex
+    dialects: [postgresql, mysql, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex
+  rows:
+    dataset: people
+    ids: [6]
+
+- id: regex/bracket_in_bracket_expression
+  note: |-
+    [ inside a bracket expression is a member of the set in RE2 and in PostgreSQL's ARE: ^[[(] matches a string that begins with [ or (. ICU (MySQL) and Java (Spark, OpenSearch) read it as the start of a nested class, and reject the pattern (unclosed bracket expression; Unclosed character class), so conversion fails there. Row 2's mark is (, row 5's [b] (SPEC.md, "Regular expression safety").
+  cel: |-
+    mark.matches("^[[(]")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      mark ~ '^[[(]'
+    duckdb: |-
+      regexp_matches(mark, '^[[(]')
+    bigquery: |-
+      REGEXP_CONTAINS(mark, '^[[(]')
+  error:
+    kind: invalid-regex
+    dialects: [mysql, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex
+  rows:
+    dataset: people
+    ids: [2, 5]
+
+- id: regex/escaped_bracket_in_bracket_expression
+  note: |-
+    An escaped [ in a bracket expression is a member of the set on every engine, and converts on every dialect: it is how to write regex/bracket_in_bracket_expression for MySQL, Spark and OpenSearch (SPEC.md, "Regular expression safety").
+  cel: |-
+    mark.matches("^[\\[(]")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      mark ~ '^[\[(]'
+    mysql: |-
+      mark REGEXP '^[\\[(]'
+    duckdb: |-
+      regexp_matches(mark, '^[\[(]')
+    bigquery: |-
+      REGEXP_CONTAINS(mark, '^[\\[(]')
+    spark: |-
+      mark RLIKE '^[\\[(]'
+    opensearch: |-
+      (mark REGEXP '[\\s\\S]*(?:^[\\[(])[\\s\\S]*') = 1
+  unsupported:
+    sqlite: SQLite does not support regex
+  rows:
+    dataset: people
+    ids: [2, 5]
+
+- id: regex/posix_class_in_bracket_expression
+  note: |-
+    [[:alpha:]] is a letter in RE2, PostgreSQL and ICU, and in Java the union of a class of :, a, l, p and h: on Java ^[[:alpha:]]$ matches : and not b. A [ inside a bracket expression is refused on MySQL, Spark and OpenSearch, a POSIX class included. Rows 4 and 6 begin with a letter (SPEC.md, "Regular expression safety").
+  cel: |-
+    mark.matches("^[[:alpha:]]")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      mark ~ '^[[:alpha:]]'
+    duckdb: |-
+      regexp_matches(mark, '^[[:alpha:]]')
+    bigquery: |-
+      REGEXP_CONTAINS(mark, '^[[:alpha:]]')
+  error:
+    kind: invalid-regex
+    dialects: [mysql, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex
+  rows:
+    dataset: people
+    ids: [4, 6]
+
+- id: regex/intersection_in_bracket_expression
+  note: |-
+    && in a bracket expression is two members of the set in RE2 and PostgreSQL, and intersection in ICU and Java, where [a&&b] matches nothing (MySQL 8.4, Java). It is refused on MySQL, Spark and OpenSearch. Rows 4 and 6 begin with a (SPEC.md, "Regular expression safety").
+  cel: |-
+    mark.matches("^[a&&b]")
+  env: default
+  requires: [regex]
+  sql:
+    postgresql: |-
+      mark ~ '^[a&&b]'
+    duckdb: |-
+      regexp_matches(mark, '^[a&&b]')
+    bigquery: |-
+      REGEXP_CONTAINS(mark, '^[a&&b]')
+  error:
+    kind: invalid-regex
+    dialects: [mysql, spark, opensearch]
+  unsupported:
+    sqlite: SQLite does not support regex
+  rows:
+    dataset: people
+    ids: [4, 6]

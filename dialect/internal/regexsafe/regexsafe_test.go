@@ -48,7 +48,7 @@ func TestValidate_SafePatterns(t *testing.T) {
 		strings.Repeat("a", MaxPatternLength), // exactly at the length limit
 	}
 	for _, p := range safe {
-		if err := Validate(p, BracesLiteral); err != nil {
+		if err := Validate(p, BracesLiteral, SetsFlat); err != nil {
 			t.Errorf("Validate(%q) = %v, want nil", p, err)
 		}
 	}
@@ -126,7 +126,7 @@ func TestValidate_RejectsWithDescriptiveMessage(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := Validate(tc.pattern, BracesLiteral)
+			err := Validate(tc.pattern, BracesLiteral, SetsFlat)
 			if err == nil {
 				t.Fatalf("Validate(%q) = nil, want error containing %q", tc.pattern, tc.wantSub)
 			}
@@ -140,7 +140,7 @@ func TestValidate_RejectsWithDescriptiveMessage(t *testing.T) {
 // TestValidate_InvalidPatternCaughtByCompile covers a malformed pattern that the
 // heuristic checks do not flag but RE2 cannot compile.
 func TestValidate_InvalidPatternCaughtByCompile(t *testing.T) {
-	err := Validate("[unterminated", BracesLiteral)
+	err := Validate("[unterminated", BracesLiteral, SetsFlat)
 	if err == nil || !strings.Contains(err.Error(), "invalid regex pattern") {
 		t.Errorf("Validate(unterminated class) = %v, want 'invalid regex pattern'", err)
 	}
@@ -183,12 +183,55 @@ func TestValidate_Braces(t *testing.T) {
 			mode BraceMode
 			want bool
 		}{{BracesLiteral, tc.literal}, {BracesLiteralBeforeNonDigit, tc.ARE}, {BracesCountOnly, tc.onlyNum}} {
-			err := Validate(tc.pattern, m.mode)
+			err := Validate(tc.pattern, m.mode, SetsFlat)
 			if m.want && err != nil {
 				t.Errorf("Validate(%q, %d) = %v, want nil", tc.pattern, m.mode, err)
 			}
 			if !m.want && err == nil {
 				t.Errorf("Validate(%q, %d) = nil, want an error", tc.pattern, m.mode)
+			}
+		}
+	}
+}
+
+// TestValidate_NestedSets checks rule 8 of the suite's "Regular expression
+// safety": with SetsNested (ICU, Java) a bracket expression holding an
+// unescaped [, a POSIX class among them, or && is refused; with SetsFlat
+// (RE2, PostgreSQL's ARE) it is a set like any other. Escapes are members,
+// and a [ or && outside a bracket expression is not read here.
+func TestValidate_NestedSets(t *testing.T) {
+	const ok, refused = true, false
+	cases := []struct {
+		pattern      string
+		flat, nested bool
+	}{
+		{`^[[(]`, ok, refused},
+		{`^[[:alpha:]]`, ok, refused},
+		{`[^[:digit:]x]`, ok, refused},
+		{`[a&&b]`, ok, refused},
+		{`[]&&]`, ok, refused},
+		{`[^[]`, ok, refused},
+		{`^[\[(]`, ok, ok},
+		{`[a\&&b]`, ok, ok},
+		{`[a&b]`, ok, ok},
+		{`[]a]`, ok, ok},
+		{`a&&b`, ok, ok},
+		{`\[a&&b`, ok, ok},
+		{`[a]b[c]`, ok, ok},
+		{`[\p{L}]`, ok, ok},
+		{`([a[b]c)]+)+b`, refused, refused},
+	}
+	for _, tc := range cases {
+		for _, m := range []struct {
+			mode SetMode
+			want bool
+		}{{SetsFlat, tc.flat}, {SetsNested, tc.nested}} {
+			err := Validate(tc.pattern, BracesLiteral, m.mode)
+			if m.want && err != nil {
+				t.Errorf("Validate(%q, sets %d) = %v, want nil", tc.pattern, m.mode, err)
+			}
+			if !m.want && err == nil {
+				t.Errorf("Validate(%q, sets %d) = nil, want an error", tc.pattern, m.mode)
 			}
 		}
 	}

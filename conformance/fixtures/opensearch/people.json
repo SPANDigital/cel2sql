@@ -88,6 +88,9 @@
       },
       "tags": {
         "type": "keyword"
+      },
+      "updated_at": {
+        "type": "date"
       }
     }
   },

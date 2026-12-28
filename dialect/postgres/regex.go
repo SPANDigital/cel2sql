@@ -19,7 +19,7 @@ func convertRE2ToPOSIX(re2Pattern string) (string, bool, error) {
 		re2Pattern = strings.TrimPrefix(re2Pattern, "(?i)")
 	}
 
-	if err := regexsafe.Validate(re2Pattern, regexsafe.BracesLiteralBeforeNonDigit); err != nil {
+	if err := regexsafe.Validate(re2Pattern, regexsafe.BracesLiteralBeforeNonDigit, regexsafe.SetsFlat); err != nil {
 		return "", false, err
 	}
 
