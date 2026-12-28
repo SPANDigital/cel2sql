@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.18.0] - 2026-12-28
 ### Fixed
 The real defects that conformance suite v0.20.0 found (its SPEC.md, "Timestamps from numbers", "NULL list columns", "Comprehensions on Spark" and "Durations outside timestamp arithmetic"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand); the Spark text was run by the suite on Spark 3.5.3 and 4.3.0:
 - **`timestamp(n)` of an int is `n` seconds after the Unix epoch.** It was written as the cast for a string, which PostgreSQL and DuckDB reject, MySQL makes NULL, SQLite reads as a Julian day number, and GoogleSQL and OpenSearch do not have. It is now `to_timestamp(n)` on PostgreSQL and DuckDB, `FROM_UNIXTIME(n)` on MySQL and OpenSearch, `datetime(n, 'unixepoch')` on SQLite (`julianday(n, 'unixepoch')` in a comparison of two timestamps, with any moves after `'unixepoch'`), and `TIMESTAMP_SECONDS(n)` on BigQuery. Spark keeps `CAST(n AS TIMESTAMP)`, which reads seconds. `FROM_UNIXTIME` is NULL for a negative `n` on MySQL and OpenSearch.
