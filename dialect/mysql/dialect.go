@@ -280,13 +280,25 @@ func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) 
 	return nil
 }
 
-// WriteTimestampCast writes a MySQL CAST to DATETIME.
+// WriteTimestampCast writes CAST(x AS DATETIME(6)), timestamp(x) of a string
+// that is not a literal. Its form cannot depend on a fraction known only when
+// the query runs, so it keeps up to six digits of one, as a literal with a
+// fraction does: CAST(x AS DATETIME) is DATETIME(0), and rounds it
+// (conformance SPEC.md, "Timestamp literals"). A DATETIME(6) compares by
+// value, so a whole second in x still equals a whole second stored.
 func (d *Dialect) WriteTimestampCast(w *strings.Builder, writeExpr func() error) error {
+	return writeDateTimeCast(w, writeExpr, "DATETIME(6)")
+}
+
+// writeDateTimeCast writes CAST(expr AS typeName).
+func writeDateTimeCast(w *strings.Builder, writeExpr func() error, typeName string) error {
 	w.WriteString("CAST(")
 	if err := writeExpr(); err != nil {
 		return err
 	}
-	w.WriteString(" AS DATETIME)")
+	w.WriteString(" AS ")
+	w.WriteString(typeName)
+	w.WriteString(")")
 	return nil
 }
 
@@ -298,14 +310,9 @@ func (d *Dialect) WriteTimestampCast(w *strings.Builder, writeExpr func() error)
 // dialect.TimestampLiteralWriter.
 func (d *Dialect) WriteTimestampLiteral(w *strings.Builder, literal string, writeLiteral func() error) error {
 	if tsfrac.Digits(literal) == 0 {
-		return d.WriteTimestampCast(w, writeLiteral)
+		return writeDateTimeCast(w, writeLiteral, "DATETIME")
 	}
-	w.WriteString("CAST(")
-	if err := writeLiteral(); err != nil {
-		return err
-	}
-	w.WriteString(" AS DATETIME(6))")
-	return nil
+	return writeDateTimeCast(w, writeLiteral, "DATETIME(6)")
 }
 
 // --- Arrays ---

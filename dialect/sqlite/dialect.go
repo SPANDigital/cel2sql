@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spandigital/cel2sql/v4/dialect"
 	"github.com/spandigital/cel2sql/v4/dialect/internal/tsfrac"
@@ -27,6 +28,8 @@ var _ dialect.Dialect = (*Dialect)(nil)
 
 // A timestamp literal with a fraction of a second is written with strftime.
 var _ dialect.TimestampLiteralWriter = (*Dialect)(nil)
+
+var _ dialect.DurationPrecisionDialect = (*Dialect)(nil)
 
 // Optional interfaces the converter checks for.
 var (
@@ -250,20 +253,25 @@ func (d *Dialect) WriteTimestampComparisonOperand(w *strings.Builder, operand di
 // on such a value (writeDateTimeArithmetic).
 const fractionalTimestampOpen = "strftime('%Y-%m-%d %H:%M:%f', "
 
-// writeDateTimeArithmetic writes datetime(x, m), the timestamp x moved by the
-// modifier m, which writeModifier writes. datetime() drops a fraction of a
-// second, so where the result has one the form is
-// strftime('%Y-%m-%d %H:%M:%f', x, m) instead: where x is itself written in
-// fractionalTimestampOpen form, a timestamp literal with a fraction or
-// arithmetic on one, and where m is a duration with a fraction of a second,
-// such as '+0.1 seconds' (WriteDuration), which datetime() would add and then
-// drop (SPEC.md, "Durations"). Any other x and m keep datetime(), as the suite
-// asserts (SPEC.md, "Intervals"). This is the form of arithmetic outside a
-// comparison, such as the operand of an accessor; in a comparison of two
-// timestamps each side is julianday(x, m) instead
-// (WriteTimestampComparisonOperand; SPEC.md, "Timestamp comparisons on
-// SQLite").
-func writeDateTimeArithmetic(w *strings.Builder, op string, writeValue, writeModifier func() error) error {
+// writeDateTimeArithmetic writes the timestamp or datetime x, which
+// writeValue writes, moved by the modifier m, which writeModifier writes.
+//
+// A CEL timestamp (timestamp set) is always strftime('%Y-%m-%d %H:%M:%f', x, m):
+// datetime(x, m) drops any fraction of a second, the one x holds as well as one
+// m adds, so datetime() is not used for arithmetic on a timestamp. Each move is
+// one call, so moves nest (SPEC.md, "Durations", Outside a comparison on
+// SQLite).
+//
+// A datetime of the sql-datetime environment keeps datetime(x, m) (SPEC.md,
+// "Intervals"), except where the result has a fraction of a second: where x is
+// itself written in fractionalTimestampOpen form, and where m is a modifier
+// with a fraction of a second, such as '+0.1 seconds' (WriteDuration).
+//
+// This is the form of arithmetic outside a comparison, such as the operand of
+// an accessor; in a comparison of two timestamps each side is julianday(x, m)
+// instead (WriteTimestampComparisonOperand; SPEC.md, "Timestamp comparisons
+// on SQLite").
+func writeDateTimeArithmetic(w *strings.Builder, op string, timestamp bool, writeValue, writeModifier func() error) error {
 	open := w.Len()
 	w.WriteString("datetime(")
 	valueStart := w.Len()
@@ -280,7 +288,7 @@ func writeDateTimeArithmetic(w *strings.Builder, op string, writeValue, writeMod
 		negateModifier(w, start)
 	}
 	w.WriteString(")")
-	if fractional || isFractionalSecondsModifier(w.String()[start:w.Len()-1]) {
+	if timestamp || fractional || isFractionalSecondsModifier(w.String()[start:w.Len()-1]) {
 		all := w.String()
 		w.Reset()
 		w.WriteString(all[:open])
@@ -502,6 +510,11 @@ func (d *Dialect) WriteDuration(w *strings.Builder, value int64, unit string) {
 	fmt.Fprintf(w, "'%+d %s'", value, strings.ToLower(unit)+"s")
 }
 
+// DurationPrecision returns time.Millisecond: SQLite computes a time to the
+// millisecond, so a duration that is not a whole number of them cannot be
+// added exactly. It implements dialect.DurationPrecisionDialect.
+func (d *Dialect) DurationPrecision() time.Duration { return time.Millisecond }
+
 // writeFractionalSeconds writes the modifier of value units of 10^-digits
 // seconds as a signed number of seconds with no trailing zeros in its
 // fraction: 100 milliseconds is '+0.1 seconds'.
@@ -591,7 +604,7 @@ func (d *Dialect) WriteIntervalArithmetic(w *strings.Builder, op, valueType stri
 	case "TIME":
 		w.WriteString("time(")
 	default:
-		return writeDateTimeArithmetic(w, op, writeValue, writeInterval)
+		return writeDateTimeArithmetic(w, op, valueType == "TIMESTAMP", writeValue, writeInterval)
 	}
 	if err := writeValue(); err != nil {
 		return err
@@ -637,8 +650,8 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	return nil
 }
 
-// WriteTimestampArithmetic writes SQLite timestamp arithmetic using datetime(),
-// or strftime() for a timestamp with a fraction of a second (see
+// WriteTimestampArithmetic writes SQLite timestamp arithmetic as
+// strftime('%Y-%m-%d %H:%M:%f', x, m), which keeps a fraction of a second (see
 // writeDateTimeArithmetic).
 //
 // SQLite has no interval type: a duration is a datetime() modifier such as
@@ -646,7 +659,7 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 // sign. Prefixing the modifier with another sign does not work, because
 // '-+1 hours' is not a valid modifier and makes datetime() return NULL.
 func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeTS, writeDur func() error) error {
-	return writeDateTimeArithmetic(w, op, writeTS, writeDur)
+	return writeDateTimeArithmetic(w, op, true, writeTS, writeDur)
 }
 
 // negateModifier negates the datetime() modifier that begins at offset start

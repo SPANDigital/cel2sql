@@ -1,0 +1,150 @@
+package cel2sql
+
+import (
+	"fmt"
+
+	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
+
+	"github.com/spandigital/cel2sql/v4/dialect"
+)
+
+// This file writes comprehensions as array higher-order functions, on a
+// dialect that implements dialect.HigherOrderComprehensionWriter (conformance
+// SPEC.md, "Comprehensions on Spark"):
+//
+//	l.exists(x, p)     exists(L, x -> p)
+//	l.all(x, p)        forall(L, x -> p)
+//	l.exists_one(x, p) size(filter(L, x -> p)) = 1
+//	l.map(x, e)        transform(L, x -> e)
+//	l.filter(x, p)     filter(L, x -> p)
+//
+// exists() and forall() are three-valued: NULL where no element decides and
+// the predicate is NULL on one, as CEL's fail, and NULL for a NULL list. So
+// neither takes the guard of a list read from a JSON key or of a list column,
+// nor the any-of form over a list of objects; the predicate of an exists()
+// that is not at the top of the condition, and of every forall(), is not at
+// the top either. filter() keeps an element only where the predicate is true,
+// so its predicate is at the top. exists_one() keeps its guard below the top,
+// since the length of a NULL list need not be NULL; over a list of objects
+// whose predicate reads a field it is counted only where the predicate is not
+// NULL on any element: CASE WHEN forall(L, x -> (p) IS NOT NULL) THEN
+// size(filter(L, x -> p)) = 1 END.
+
+// higherOrderWriter returns the dialect's dialect.HigherOrderComprehensionWriter,
+// if it has one.
+func (con *converter) higherOrderWriter() (dialect.HigherOrderComprehensionWriter, bool) {
+	hw, ok := con.dialect.(dialect.HigherOrderComprehensionWriter)
+	return hw, ok
+}
+
+// visitHigherOrderComprehension writes the comprehension expr, of the type
+// info names, as a higher-order function. It reports false, having written
+// nothing, for a type it does not write that way.
+func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderComprehensionWriter, expr *exprpb.Expr, info *ComprehensionInfo, top bool) (bool, error) {
+	switch info.Type {
+	case ComprehensionAll, ComprehensionExists, ComprehensionExistsOne, ComprehensionMap, ComprehensionFilter:
+	default:
+		return false, nil
+	}
+	comprehension := expr.GetComprehensionExpr()
+	if info.Type != ComprehensionMap && info.Predicate == nil {
+		return true, newConversionErrorf(errMsgUnsupportedComprehension, "%s comprehension without a predicate", info.Type)
+	}
+
+	// The form is worked out before the name is bound: the range is read in
+	// the scope outside the comprehension.
+	form := con.comprehensionFormOf(expr, info, top)
+	defer con.bindIterVar(info.IterVar, comprehension)()
+
+	iterRange := comprehension.GetIterRange()
+	writeList := func() error { return con.writeHigherOrderList(hw, iterRange) }
+	call := func(fn dialect.HigherOrderFunction, writeList, writeBody func() error) func() error {
+		return func() error {
+			return hw.WriteHigherOrderFunction(&con.str, fn, writeList, info.IterVar, writeBody)
+		}
+	}
+	condition := func(c *exprpb.Expr, atTop bool) func() error {
+		return func() error {
+			con.nextAtTop = atTop
+			return con.visitCondition(c)
+		}
+	}
+
+	switch info.Type {
+	case ComprehensionExists:
+		return true, call(dialect.HigherOrderExists, writeList, condition(info.Predicate, top))()
+	case ComprehensionAll:
+		return true, call(dialect.HigherOrderForall, writeList, condition(info.Predicate, false))()
+	case ComprehensionFilter:
+		return true, call(dialect.HigherOrderFilter, writeList, condition(info.Predicate, true))()
+	case ComprehensionMap:
+		list := writeList
+		if info.Filter != nil {
+			list = call(dialect.HigherOrderFilter, writeList, condition(info.Filter, true))
+		}
+		return true, call(dialect.HigherOrderTransform, list, func() error {
+			if info.Transform == nil {
+				return con.dialect.WriteIterVarRef(&con.str, info.IterVar)
+			}
+			return con.visit(info.Transform)
+		})()
+	}
+
+	// exists_one()
+	lw, ok := con.dialect.(dialect.ListLengthWriter)
+	if !ok {
+		return true, fmt.Errorf("%w: exists_one comprehension needs the length of a list on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
+	}
+	writeCount := func(predicateAtTop bool) error {
+		if err := lw.WriteListLength(&con.str, call(dialect.HigherOrderFilter, writeList, condition(info.Predicate, predicateAtTop))); err != nil {
+			return err
+		}
+		con.str.WriteString(" = 1")
+		return nil
+	}
+	if form.anyOf {
+		// The forall() is NULL for a NULL list, and so is the CASE: it needs
+		// no guard of its own.
+		con.str.WriteString("CASE WHEN ")
+		if err := call(dialect.HigherOrderForall, writeList, func() error {
+			con.str.WriteString("(")
+			if err := con.visitCondition(info.Predicate); err != nil {
+				return err
+			}
+			con.str.WriteString(") IS NOT NULL")
+			return nil
+		})(); err != nil {
+			return true, err
+		}
+		con.str.WriteString(" THEN ")
+		if err := writeCount(false); err != nil {
+			return true, err
+		}
+		con.str.WriteString(" END")
+		return true, nil
+	}
+	return true, con.writeComprehensionGuarded(iterRange, form, func() error { return writeCount(true) })
+}
+
+// writeHigherOrderList writes the range of a comprehension as the list a
+// higher-order function takes, the list as membership reads it: a column, a
+// literal, the result of another comprehension, or a list in JSON through
+// WriteJSONArrayAsList.
+func (con *converter) writeHigherOrderList(hw dialect.HigherOrderComprehensionWriter, iterRange *exprpb.Expr) error {
+	if con.isJSONArrayField(iterRange) {
+		return hw.WriteJSONArrayAsList(&con.str, func() error { return con.visit(iterRange) })
+	}
+	if con.isJSONListAccess(iterRange) {
+		return hw.WriteJSONArrayAsList(&con.str, func() error { return con.visitNestedJSONForArray(iterRange) })
+	}
+	return con.visit(iterRange)
+}
+
+// higherOrderNotOperandIsCase reports, on a dialect that writes comprehensions
+// as higher-order functions, whether the comprehension of type info is written
+// as a CASE that NOT takes in parentheses: an exists_one() that is guarded or
+// counted only where its predicate is not NULL. exists(), forall() and
+// size(...) = 1 need none of their own.
+func higherOrderNotOperandIsCase(info *ComprehensionInfo, form comprehensionForm) bool {
+	return info.Type == ComprehensionExistsOne && (form.guarded() || form.anyOf)
+}

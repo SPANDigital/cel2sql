@@ -2560,7 +2560,11 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 				// The length of a list column is NULL for a NULL column, as
 				// CEL fails on size(null) (conformance SPEC.md, "NULL list
 				// columns").
-				if lw, ok := con.dialect.(dialect.ListLengthWriter); ok && dimension == 1 && con.isListColumn(argExpr) {
+				// So is the length of a list that a higher-order function
+				// builds (conformance SPEC.md, "Comprehensions on Spark").
+				_, higherOrder := con.higherOrderWriter()
+				higherOrder = higherOrder && argExpr.GetComprehensionExpr() != nil
+				if lw, ok := con.dialect.(dialect.ListLengthWriter); ok && (higherOrder || dimension == 1 && con.isListColumn(argExpr)) {
 					return lw.WriteListLength(&con.str, func() error {
 						return con.visit(argExpr)
 					})
@@ -2786,6 +2790,12 @@ func (con *converter) visitComprehension(expr *exprpb.Expr) error {
 	info, err := con.identifyComprehension(expr)
 	if err != nil {
 		return fmt.Errorf("%w: failed to identify comprehension: %w", ErrInvalidComprehension, err)
+	}
+
+	if hw, ok := con.higherOrderWriter(); ok {
+		if handled, err := con.visitHigherOrderComprehension(hw, expr, info, top); handled {
+			return err
+		}
 	}
 
 	switch info.Type {

@@ -122,3 +122,176 @@
   rows:
     dataset: people
     ids: [3]
+
+- id: durations/timestamp_plus_microseconds
+  note: |-
+    A duration that is not a whole number of milliseconds, in a comparison. Rows 1, 2 and 4 are at 07.1, 07.12 and 07.123 seconds; 1.5 milliseconds later only row 4, at 07.1245, is after 07.124. SQLite computes a time to the millisecond, so '+0.0015 seconds' cannot be added exactly, and conversion must fail there with unsupported-dialect-feature, as for a timestamp literal with four to six digits in its fraction (SPEC.md, "Durations"). The other dialects keep microseconds.
+  cel: |-
+    updated_at + duration("1500us") > timestamp("2024-05-01T08:00:07.124Z")
+  env: default
+  sql:
+    postgresql: |-
+      updated_at + INTERVAL '1500 MICROSECOND' > CAST('2024-05-01T08:00:07.124Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      updated_at + INTERVAL 1500 MICROSECOND > CAST('2024-05-01T08:00:07.124Z' AS DATETIME(6))
+    duckdb: |-
+      updated_at + INTERVAL 1500 MICROSECOND > CAST('2024-05-01T08:00:07.124Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      TIMESTAMP_ADD(updated_at, INTERVAL 1500 MICROSECOND) > CAST('2024-05-01T08:00:07.124Z' AS TIMESTAMP)
+    spark: |-
+      updated_at + INTERVAL 1500 MICROSECOND > CAST('2024-05-01T08:00:07.124Z' AS TIMESTAMP)
+    opensearch: |-
+      DATE_ADD(updated_at, INTERVAL 1500 MICROSECOND) > CAST('2024-05-01T08:00:07.124Z' AS TIMESTAMP)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite]
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: durations/timestamp_plus_microseconds_getMilliseconds
+  note: |-
+    A duration that is not a whole number of milliseconds, outside a comparison. Row 1 is at 07.1 seconds, and 1.5 milliseconds later its milliseconds are 101; rows 2 and 4 give 121 and 124. On SQLite conversion must fail with unsupported-dialect-feature wherever such a duration is added, not only in a comparison: strftime's %f writes milliseconds, and julianday() and datetime() compute to the millisecond (SPEC.md, "Durations"). Spark has no settled millisecond form (timestamps/timestamp_getMilliseconds_comparison).
+  cel: |-
+    (updated_at + duration("1500us")).getMilliseconds() == 101
+  env: default
+  sql:
+    postgresql: |-
+      FLOOR(EXTRACT(MILLISECONDS FROM updated_at + INTERVAL '1500 MICROSECOND')) % 1000 = 101
+    mysql: EXTRACT(MICROSECOND FROM updated_at + INTERVAL 1500 MICROSECOND) DIV 1000 = 101
+    duckdb: EXTRACT(MILLISECONDS FROM updated_at + INTERVAL 1500 MICROSECOND) % 1000 = 101
+    bigquery: EXTRACT(MILLISECOND FROM TIMESTAMP_ADD(updated_at, INTERVAL 1500 MICROSECOND)) = 101
+    opensearch: FLOOR(MICROSECOND(DATE_ADD(updated_at, INTERVAL 1500 MICROSECOND)) / 1000) = 101
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite]
+  unsupported:
+    spark: |-
+      Spark's EXTRACT has no millisecond field: the documented fields end at SECOND. The right form is not settled; see timestamps/timestamp_getMilliseconds_comparison.
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: durations/timestamp_plus_nanosecond
+  note: |-
+    A duration of one nanosecond is not a whole number of microseconds, the finest unit any dialect keeps, and conversion must fail on every dialect with unsupported-dialect-feature; the libraries wrote INTERVAL '0 MICROSECOND' and INTERVAL 0 MICROSECOND, which add nothing (SPEC.md, "Durations"). On SQLite it is not a whole number of milliseconds either.
+  cel: |-
+    updated_at + duration("1ns") > timestamp("2024-05-01T08:00:07.123Z")
+  env: default
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: durations/timestamp_plus_whole_milliseconds_getMilliseconds
+  note: |-
+    1500 milliseconds is a whole number of milliseconds, and SQLite adds it exactly, as '+1.5 seconds'. Outside a comparison arithmetic on a timestamp is strftime('%Y-%m-%d %H:%M:%f', x, m) on SQLite: datetime(x, '+1.5 seconds') adds the fraction and drops it, and its milliseconds are 0 on every row (SPEC.md, "Durations"). Row 1 is at 07.1 seconds, and 1.5 seconds later at 08.6; rows 2 and 4 give 620 and 623, and row 3 500. Spark has no settled millisecond form (timestamps/timestamp_getMilliseconds_comparison).
+  cel: |-
+    (updated_at + duration("1500ms")).getMilliseconds() == 600
+  env: default
+  sql:
+    postgresql: |-
+      FLOOR(EXTRACT(MILLISECONDS FROM updated_at + INTERVAL '1500 MILLISECOND')) % 1000 = 600
+    mysql: EXTRACT(MICROSECOND FROM updated_at + INTERVAL 1500000 MICROSECOND) DIV 1000 = 600
+    sqlite: |-
+      CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', updated_at, '+1.5 seconds')), 4) AS INTEGER) = 600
+    duckdb: EXTRACT(MILLISECONDS FROM updated_at + INTERVAL 1500 MILLISECOND) % 1000 = 600
+    bigquery: EXTRACT(MILLISECOND FROM TIMESTAMP_ADD(updated_at, INTERVAL 1500 MILLISECOND)) = 600
+    opensearch: FLOOR(MICROSECOND(DATE_ADD(updated_at, INTERVAL 1500000 MICROSECOND)) / 1000) = 600
+  unsupported:
+    spark: |-
+      Spark's EXTRACT has no millisecond field: the documented fields end at SECOND. The right form is not settled; see timestamps/timestamp_getMilliseconds_comparison.
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: durations/timestamp_plus_milliseconds_getMilliseconds
+  note: |-
+    A duration under a second, outside a comparison. On SQLite arithmetic on a timestamp outside a comparison is strftime('%Y-%m-%d %H:%M:%f', x, m), which keeps the fraction of the result; datetime(updated_at, '+0.1 seconds') drops it, and its milliseconds are 0 (SPEC.md, "Durations"). Row 1 is at 07.1 seconds, and 100 milliseconds later at 07.2; rows 2 and 4 give 220 and 223. Spark has no settled millisecond form (timestamps/timestamp_getMilliseconds_comparison).
+  cel: |-
+    (updated_at + duration("100ms")).getMilliseconds() == 200
+  env: default
+  sql:
+    postgresql: |-
+      FLOOR(EXTRACT(MILLISECONDS FROM updated_at + INTERVAL '100 MILLISECOND')) % 1000 = 200
+    mysql: EXTRACT(MICROSECOND FROM updated_at + INTERVAL 100000 MICROSECOND) DIV 1000 = 200
+    sqlite: |-
+      CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', updated_at, '+0.1 seconds')), 4) AS INTEGER) = 200
+    duckdb: EXTRACT(MILLISECONDS FROM updated_at + INTERVAL 100 MILLISECOND) % 1000 = 200
+    bigquery: EXTRACT(MILLISECOND FROM TIMESTAMP_ADD(updated_at, INTERVAL 100 MILLISECOND)) = 200
+    opensearch: FLOOR(MICROSECOND(DATE_ADD(updated_at, INTERVAL 100000 MICROSECOND)) / 1000) = 200
+  unsupported:
+    spark: |-
+      Spark's EXTRACT has no millisecond field: the documented fields end at SECOND. The right form is not settled; see timestamps/timestamp_getMilliseconds_comparison.
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: durations/literal_plus_milliseconds_getMilliseconds
+  note: |-
+    A duration under a second added to a timestamp literal that is a whole second, outside a comparison. On SQLite the literal is datetime(s) (SPEC.md, "Timestamp literals"), and the sum is strftime('%Y-%m-%d %H:%M:%f', datetime(s), '+0.1 seconds'), whose milliseconds are 100; datetime(datetime(s), '+0.1 seconds') drops them, and selects no row (SPEC.md, "Durations"). The condition does not depend on the row, so every row is selected. Spark has no settled millisecond form (timestamps/timestamp_getMilliseconds_comparison).
+  cel: |-
+    (timestamp("2024-03-08T15:25:07Z") + duration("100ms")).getMilliseconds() == 100
+  env: default
+  sql:
+    postgresql: |-
+      FLOOR(EXTRACT(MILLISECONDS FROM CAST('2024-03-08T15:25:07Z' AS TIMESTAMP WITH TIME ZONE) + INTERVAL '100 MILLISECOND')) % 1000 = 100
+    mysql: |-
+      EXTRACT(MICROSECOND FROM CAST('2024-03-08T15:25:07Z' AS DATETIME) + INTERVAL 100000 MICROSECOND) DIV 1000 = 100
+    sqlite: |-
+      CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', datetime('2024-03-08T15:25:07Z'), '+0.1 seconds')), 4) AS INTEGER) = 100
+    duckdb: |-
+      EXTRACT(MILLISECONDS FROM CAST('2024-03-08T15:25:07Z' AS TIMESTAMPTZ) + INTERVAL 100 MILLISECOND) % 1000 = 100
+    bigquery: |-
+      EXTRACT(MILLISECOND FROM TIMESTAMP_ADD(CAST('2024-03-08T15:25:07Z' AS TIMESTAMP), INTERVAL 100 MILLISECOND)) = 100
+    opensearch: |-
+      FLOOR(MICROSECOND(DATE_ADD(CAST('2024-03-08T15:25:07Z' AS TIMESTAMP), INTERVAL 100000 MICROSECOND)) / 1000) = 100
+  unsupported:
+    spark: |-
+      Spark's EXTRACT has no millisecond field: the documented fields end at SECOND. The right form is not settled; see timestamps/timestamp_getMilliseconds_comparison.
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: durations/timestamp_plus_hours_getMilliseconds
+  note: |-
+    A whole-unit duration added to a timestamp column with a fraction, outside a comparison. On SQLite arithmetic on a timestamp outside a comparison is strftime('%Y-%m-%d %H:%M:%f', x, m) whatever the modifier: datetime(updated_at, '+1 hours') drops the fraction the column holds, and its milliseconds are 0 on every row (SPEC.md, "Durations"). Row 1 is at 07.1 seconds; rows 2 and 4 give 120 and 123, and row 3 0. Before v0.19.0 the suite wrote a whole-unit modifier on a column as datetime(x, m) (SPEC.md, "Intervals"), and no case added one outside a comparison. Spark has no settled millisecond form (timestamps/timestamp_getMilliseconds_comparison).
+  cel: |-
+    (updated_at + duration("1h")).getMilliseconds() == 100
+  env: default
+  sql:
+    postgresql: |-
+      FLOOR(EXTRACT(MILLISECONDS FROM updated_at + INTERVAL '1 HOUR')) % 1000 = 100
+    mysql: EXTRACT(MICROSECOND FROM updated_at + INTERVAL 1 HOUR) DIV 1000 = 100
+    sqlite: |-
+      CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', updated_at, '+1 hours')), 4) AS INTEGER) = 100
+    duckdb: EXTRACT(MILLISECONDS FROM updated_at + INTERVAL 1 HOUR) % 1000 = 100
+    bigquery: EXTRACT(MILLISECOND FROM TIMESTAMP_ADD(updated_at, INTERVAL 1 HOUR)) = 100
+    opensearch: FLOOR(MICROSECOND(DATE_ADD(updated_at, INTERVAL 1 HOUR)) / 1000) = 100
+  unsupported:
+    spark: |-
+      Spark's EXTRACT has no millisecond field: the documented fields end at SECOND. The right form is not settled; see timestamps/timestamp_getMilliseconds_comparison.
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: durations/timestamp_plus_hours_then_milliseconds_getMilliseconds
+  note: |-
+    Two moves, a whole hour and then 100 milliseconds, outside a comparison. On SQLite each move is one strftime('%Y-%m-%d %H:%M:%f', x, m), and they nest (SPEC.md, "Durations"). With datetime(updated_at, '+1 hours') inside, the fraction of the column is dropped before the 100 milliseconds are added, and every row gives 100. Row 1 is at 07.1 seconds, and gives 200; rows 2 and 4 give 220 and 223, and row 3 100. Spark has no settled millisecond form (timestamps/timestamp_getMilliseconds_comparison).
+  cel: |-
+    (updated_at + duration("1h") + duration("100ms")).getMilliseconds() == 200
+  env: default
+  sql:
+    postgresql: |-
+      FLOOR(EXTRACT(MILLISECONDS FROM updated_at + INTERVAL '1 HOUR' + INTERVAL '100 MILLISECOND')) % 1000 = 200
+    mysql: EXTRACT(MICROSECOND FROM updated_at + INTERVAL 1 HOUR + INTERVAL 100000 MICROSECOND) DIV 1000 = 200
+    sqlite: |-
+      CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', strftime('%Y-%m-%d %H:%M:%f', updated_at, '+1 hours'), '+0.1 seconds')), 4) AS INTEGER) = 200
+    duckdb: EXTRACT(MILLISECONDS FROM updated_at + INTERVAL 1 HOUR + INTERVAL 100 MILLISECOND) % 1000 = 200
+    bigquery: EXTRACT(MILLISECOND FROM TIMESTAMP_ADD(TIMESTAMP_ADD(updated_at, INTERVAL 1 HOUR), INTERVAL 100 MILLISECOND)) = 200
+    opensearch: FLOOR(MICROSECOND(DATE_ADD(DATE_ADD(updated_at, INTERVAL 1 HOUR), INTERVAL 100000 MICROSECOND)) / 1000) = 200
+  unsupported:
+    spark: |-
+      Spark's EXTRACT has no millisecond field: the documented fields end at SECOND. The right form is not settled; see timestamps/timestamp_getMilliseconds_comparison.
+  rows:
+    dataset: people
+    ids: [1]
