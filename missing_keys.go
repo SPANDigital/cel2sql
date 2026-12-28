@@ -354,6 +354,9 @@ func (con *converter) notOperandIsCase(expr *exprpb.Expr) bool {
 		return false
 	}
 	form := con.comprehensionFormOf(expr, info, false)
+	if _, ok := con.higherOrderWriter(); ok {
+		return higherOrderNotOperandIsCase(info, form)
+	}
 	// exists_one()'s any-of is a scalar subquery, in parentheses already.
 	return form.guarded() || (form.anyOf && info.Type != ComprehensionExistsOne)
 }

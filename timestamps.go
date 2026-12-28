@@ -96,6 +96,16 @@ func (con *converter) callDuration(_ *exprpb.Expr, args []*exprpb.Expr) error {
 	if err != nil {
 		return err
 	}
+	// No dialect keeps less than a microsecond, and some less than that
+	// (conformance SPEC.md, "Durations", Durations finer than a dialect keeps).
+	precision := time.Microsecond
+	if pd, ok := con.dialect.(dialect.DurationPrecisionDialect); ok && pd.DurationPrecision() > precision {
+		precision = pd.DurationPrecision()
+	}
+	if d%precision != 0 {
+		return fmt.Errorf("%w: duration %q is not a whole number of %s, the precision of the %s dialect",
+			ErrUnsupportedDialectFeature, durationString, precisionName(precision), con.dialect.Name())
+	}
 	var value int64
 	var unit string
 	switch d {
@@ -112,11 +122,23 @@ func (con *converter) callDuration(_ *exprpb.Expr, args []*exprpb.Expr) error {
 		value = d.Milliseconds()
 		unit = "MILLISECOND"
 	default:
-		value = d.Truncate(time.Microsecond).Microseconds()
+		value = d.Microseconds()
 		unit = "MICROSECOND"
 	}
 	con.dialect.WriteDuration(&con.str, value, unit)
 	return nil
+}
+
+// precisionName names the unit of a duration precision: "microseconds",
+// "milliseconds", or the duration itself for any other.
+func precisionName(precision time.Duration) string {
+	switch precision {
+	case time.Microsecond:
+		return "microseconds"
+	case time.Millisecond:
+		return "milliseconds"
+	}
+	return precision.String()
 }
 
 // callInterval creates INTERVAL expressions using the dialect
@@ -180,6 +202,13 @@ func (con *converter) callExtractFromTimestamp(function string, target *exprpb.E
 // callTimestampFromString converts string literals to timestamps using the dialect
 func (con *converter) callTimestampFromString(_ *exprpb.Expr, args []*exprpb.Expr) error {
 	if len(args) == 1 {
+		// timestamp(ts) of a timestamp is ts, and is written as ts alone: a
+		// cast of a timestamp is not the identity everywhere, as MySQL's
+		// CAST(x AS DATETIME) rounds a fraction and SQLite's datetime(x) drops
+		// it (conformance SPEC.md, "Timestamp literals").
+		if isTimestampType(con.getType(args[0])) {
+			return con.visitMaybeNested(args[0], isBinaryOrTernaryOperator(args[0]))
+		}
 		writeArg := func() error { return con.visit(args[0]) }
 		// A dialect whose form depends on the fraction of a second gets the
 		// literal's text (conformance SPEC.md, "Timestamp literals").

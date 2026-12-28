@@ -12,6 +12,8 @@ import (
 var (
 	_ dialect.JSONNullTestWriter               = (*Dialect)(nil)
 	_ dialect.JSONListMembershipNullPropagator = (*Dialect)(nil)
+	_ dialect.HigherOrderComprehensionWriter   = (*Dialect)(nil)
+	_ dialect.ListLengthWriter                 = (*Dialect)(nil)
 )
 
 // Dialect implements dialect.Dialect for Apache Spark SQL.
@@ -715,6 +717,48 @@ func sparkTypeName(typeName string) string {
 // alias, so nothing has to be selected out of it.
 func (d *Dialect) WriteIterVarRef(w *strings.Builder, alias string) error {
 	w.WriteString(alias)
+	return nil
+}
+
+// WriteHigherOrderFunction writes exists(L, x -> p), forall(L, x -> p),
+// filter(L, x -> p) or transform(L, x -> e). It implements
+// dialect.HigherOrderComprehensionWriter: a subquery over EXPLODE does not run
+// on Spark (conformance SPEC.md, "Comprehensions on Spark").
+func (d *Dialect) WriteHigherOrderFunction(w *strings.Builder, fn dialect.HigherOrderFunction, writeList func() error, iterVar string, writeBody func() error) error {
+	switch fn {
+	case dialect.HigherOrderExists:
+		w.WriteString("exists(")
+	case dialect.HigherOrderForall:
+		w.WriteString("forall(")
+	case dialect.HigherOrderFilter:
+		w.WriteString("filter(")
+	case dialect.HigherOrderTransform:
+		w.WriteString("transform(")
+	default:
+		return fmt.Errorf("%w: higher-order function %d", dialect.ErrUnsupportedFeature, fn)
+	}
+	if err := writeList(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	w.WriteString(iterVar)
+	w.WriteString(" -> ")
+	if err := writeBody(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteJSONArrayAsList writes from_json(x, 'ARRAY<STRING>'), the JSON array x
+// as the list a higher-order function takes. It implements
+// dialect.HigherOrderComprehensionWriter.
+func (d *Dialect) WriteJSONArrayAsList(w *strings.Builder, writeArray func() error) error {
+	w.WriteString("from_json(")
+	if err := writeArray(); err != nil {
+		return err
+	}
+	w.WriteString(", 'ARRAY<STRING>')")
 	return nil
 }
 

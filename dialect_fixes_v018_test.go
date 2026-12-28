@@ -53,13 +53,12 @@ func TestSQLiteTimestampComparisonForms(t *testing.T) {
 	requireConvertError(t, `created_at + duration("1s") < timestamp("2024-03-08T15:25:07.1234Z")`, sqlite.New(), cel2sql.ErrUnsupportedDialectFeature)
 }
 
-// A duration with a part finer than a millisecond is in microseconds, which
-// SQLite takes as seconds with six decimals; the suite covers milliseconds
-// only (SPEC.md, "Durations").
+// A duration with a part finer than a millisecond is in microseconds; SQLite,
+// which computes a time to the millisecond, refuses it (SPEC.md, "Durations",
+// Durations finer than a dialect keeps; see TestDurationPrecision).
 func TestSubSecondDurations(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`created_at + duration("1500us") < timestamp("2024-01-01T00:00:00Z")`: {
-			sqlite.New():     {sql: `julianday(created_at, '+0.0015 seconds') < julianday('2024-01-01T00:00:00Z')`},
 			mysql.New():      {sql: `created_at + INTERVAL 1500 MICROSECOND < CAST('2024-01-01T00:00:00Z' AS DATETIME)`},
 			postgres.New():   {sql: `created_at + INTERVAL '1500 MICROSECOND' < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP WITH TIME ZONE)`},
 			opensearch.New(): {sql: `DATE_ADD(created_at, INTERVAL 1500 MICROSECOND) < CAST('2024-01-01T00:00:00Z' AS TIMESTAMP)`},
@@ -116,10 +115,10 @@ func TestSQLiteTimestampNullSafeComparison(t *testing.T) {
 	})
 }
 
-// Outside a comparison, arithmetic by a duration with a fraction of a second
-// keeps the fraction: strftime('%Y-%m-%d %H:%M:%f', x, m), where datetime()
-// would add it and drop it. A whole duration keeps datetime() on a column, as
-// SPEC.md "Intervals" writes it.
+// Outside a comparison, arithmetic on a timestamp keeps its fraction:
+// strftime('%Y-%m-%d %H:%M:%f', x, m), where datetime() would drop the
+// fraction of x and one that m adds. A whole duration on a column takes it
+// too (SPEC.md, "Durations", Outside a comparison on SQLite).
 func TestSQLiteFractionalDurationOutsideComparison(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`(timestamp("2024-03-08T15:25:07Z") + duration("100ms")).getMilliseconds() == 100`: {
@@ -135,7 +134,7 @@ func TestSQLiteFractionalDurationOutsideComparison(t *testing.T) {
 			sqlite.New(): {sql: `CAST(strftime('%H', strftime('%Y-%m-%d %H:%M:%f', strftime('%Y-%m-%d %H:%M:%f', created_at, '+0.25 seconds'), '+1 hours')) AS INTEGER) = 1`},
 		},
 		`(created_at + duration("1h")).getMilliseconds() == 0`: {
-			sqlite.New(): {sql: `CAST(substr(strftime('%f', datetime(created_at, '+1 hours')), 4) AS INTEGER) = 0`},
+			sqlite.New(): {sql: `CAST(substr(strftime('%f', strftime('%Y-%m-%d %H:%M:%f', created_at, '+1 hours')), 4) AS INTEGER) = 0`},
 		},
 	})
 }

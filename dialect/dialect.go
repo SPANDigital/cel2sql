@@ -5,6 +5,7 @@ package dialect
 import (
 	"errors"
 	"strings"
+	"time"
 )
 
 // Name represents a SQL dialect name.
@@ -920,4 +921,57 @@ type TimestampLiteralWriter interface {
 	// the literal, inline or as a bind placeholder. It returns
 	// ErrUnsupportedFeature for a fraction the dialect cannot hold.
 	WriteTimestampLiteral(w *strings.Builder, literal string, writeLiteral func() error) error
+}
+
+// HigherOrderFunction names the array higher-order function that a dialect
+// implementing HigherOrderComprehensionWriter writes for a comprehension.
+type HigherOrderFunction int
+
+const (
+	// HigherOrderExists is true if the lambda is true of an element: exists().
+	HigherOrderExists HigherOrderFunction = iota
+	// HigherOrderForall is true if the lambda is true of every element:
+	// all().
+	HigherOrderForall
+	// HigherOrderFilter keeps the elements of which the lambda is true:
+	// filter(), and exists_one() counted by its length.
+	HigherOrderFilter
+	// HigherOrderTransform maps each element by the lambda: map().
+	HigherOrderTransform
+)
+
+// HigherOrderComprehensionWriter is an optional interface for a dialect that
+// writes a comprehension as an array higher-order function whose lambda takes
+// the iteration variable, rather than as a subquery over the unnested list. On
+// Spark EXISTS (SELECT 1 FROM EXPLODE(l) AS x WHERE p) does not run: AS x
+// names the table EXPLODE gives, not its column, and a subquery over EXPLODE
+// of a column of the outer row cannot resolve it (conformance SPEC.md,
+// "Comprehensions on Spark"). On such a dialect l.exists(x, p) is
+// exists(L, x -> p), l.all(x, p) forall(L, x -> p), l.filter(x, p)
+// filter(L, x -> p), l.map(x, e) transform(L, x -> e), and l.exists_one(x, p)
+// the length of filter(L, x -> p), by ListLengthWriter, compared with 1.
+type HigherOrderComprehensionWriter interface {
+	// WriteHigherOrderFunction writes fn over the list writeList writes, with
+	// a lambda that binds iterVar and whose body writeBody writes. For Spark:
+	// exists(L, x -> p).
+	WriteHigherOrderFunction(w *strings.Builder, fn HigherOrderFunction, writeList func() error, iterVar string, writeBody func() error) error
+
+	// WriteJSONArrayAsList writes the JSON array that writeArray writes as a
+	// native list, the list a higher-order function takes. For Spark:
+	// from_json(x, 'ARRAY<STRING>').
+	WriteJSONArrayAsList(w *strings.Builder, writeArray func() error) error
+}
+
+// DurationPrecisionDialect is an optional interface for a dialect that keeps
+// a time to a coarser unit than a microsecond. No dialect keeps less than a
+// microsecond, so a duration that is not a whole number of microseconds fails
+// with ErrUnsupportedFeature on every dialect: it was written as an interval
+// of 0 microseconds, which adds nothing. SQLite computes a time to the
+// millisecond, '+0.0015 seconds' moving a time by 2 milliseconds, so there a
+// duration that is not a whole number of milliseconds fails too (conformance
+// SPEC.md, "Durations", Durations finer than a dialect keeps).
+type DurationPrecisionDialect interface {
+	// DurationPrecision returns the unit of which a duration must be a whole
+	// number, coarser than a microsecond. For SQLite: time.Millisecond.
+	DurationPrecision() time.Duration
 }
