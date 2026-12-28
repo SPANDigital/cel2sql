@@ -181,3 +181,38 @@ func TestSizeOfParenthesisedChainIsGuarded(t *testing.T) {
 		},
 	})
 }
+
+// A sum of durations is a duration, so a comparison of two sums is refused
+// on MySQL, SQLite and OpenSearch like a comparison of two durations. A
+// regression test for a case found in another port (SPEC.md, "Durations
+// outside timestamp arithmetic").
+func TestComparisonOfDurationSums(t *testing.T) {
+	const expr = `duration("10s") + duration("1s") == duration("9s") + duration("2s")`
+	for _, d := range []dialect.Dialect{mysql.New(), sqlite.New(), opensearch.New()} {
+		requireConvertError(t, expr, d, cel2sql.ErrUnsupportedDialectFeature)
+	}
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		expr: {
+			postgres.New(): {sql: `INTERVAL '10 SECOND' + INTERVAL '1 SECOND' = INTERVAL '9 SECOND' + INTERVAL '2 SECOND'`},
+			duckdb.New():   {sql: `INTERVAL 10 SECOND + INTERVAL 1 SECOND = INTERVAL 9 SECOND + INTERVAL 2 SECOND`},
+		},
+	})
+}
+
+// timestamp() of a list's size(), an int, is Unix seconds in the function and
+// the method form. A regression test for a case found in another port
+// (SPEC.md, "Timestamps from numbers").
+func TestTimestampFromListSize(t *testing.T) {
+	want := map[dialect.Dialect]fixWant{
+		postgres.New(): {sql: `to_timestamp(CARDINALITY(tags)) > created_at`},
+		mysql.New():    {sql: `FROM_UNIXTIME(JSON_LENGTH(tags)) > created_at`},
+		sqlite.New():   {sql: `julianday(json_array_length(tags), 'unixepoch') > julianday(created_at)`},
+		duckdb.New():   {sql: `to_timestamp(array_length(tags)) > created_at`},
+		bigquery.New(): {sql: `TIMESTAMP_SECONDS(ARRAY_LENGTH(tags)) > created_at`},
+		spark.New():    {sql: `CAST(array_size(tags) AS TIMESTAMP) > created_at`},
+	}
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`timestamp(size(tags)) > created_at`:  want,
+		`timestamp(tags.size()) > created_at`: want,
+	})
+}
