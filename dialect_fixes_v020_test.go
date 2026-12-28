@@ -1,7 +1,12 @@
 package cel2sql_test
 
 import (
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/spandigital/cel2sql/v4"
 	"github.com/spandigital/cel2sql/v4/dialect"
@@ -147,7 +152,32 @@ func TestSizeOfFilterThenMapIsGuarded(t *testing.T) {
 		duckdb.New():   {sql: duckSQL},
 	}
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
-		`size(tags.filter(x, x != "bad").map(y, y)) == 0`: want,
+		`size(tags.filter(x, x != "bad").map(y, y)) == 0`:  want,
 		`tags.filter(x, x != "bad").map(y, y).size() == 0`: want,
+	})
+}
+
+// A long chain of moves converts in linear time: telling a difference of two
+// timestamps from a move reads each operand's checked type, never re-infers a
+// subtree. A regression test for a defect found in another port.
+func TestLongMoveChainConvertsQuickly(t *testing.T) {
+	expr := "created_at" + strings.Repeat(` - duration("1h")`, 50) + " < created_at"
+	ast, issues := fixesEnv(t).Compile(expr)
+	require.NoError(t, issues.Err())
+	for _, d := range []dialect.Dialect{postgres.New(), mysql.New(), sqlite.New(), duckdb.New(), bigquery.New(), spark.New(), opensearch.New()} {
+		start := time.Now()
+		_, err := cel2sql.Convert(ast, cel2sql.WithDialect(d))
+		require.NoError(t, err, d.Name())
+		assert.Less(t, time.Since(start), 2*time.Second, d.Name())
+	}
+}
+
+// A parenthesised receiver is the same AST as a bare one, so size() of it is
+// guarded likewise.
+func TestSizeOfParenthesisedChainIsGuarded(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`size((tags.filter(x, x != "bad")).map(y, y)) == 0`: {
+			postgres.New(): {sql: `CASE WHEN tags IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT y FROM UNNEST(ARRAY(SELECT x FROM UNNEST(tags) AS x WHERE x IS DISTINCT FROM 'bad')) AS y), 1), 0) END = 0`},
+		},
 	})
 }
