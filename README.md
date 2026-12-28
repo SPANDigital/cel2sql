@@ -74,7 +74,7 @@ func main() {
 ✅ **Multi-Dialect**: PostgreSQL, MySQL, SQLite, DuckDB, BigQuery, Apache Spark SQL, and OpenSearch SQL from a single API
 ✅ **Type-Safe**: Catch errors at compile time, not runtime
 ✅ **Rich Features**: JSON/JSONB, arrays, regex, timestamps, and more
-✅ **Well-Tested**: passes all 337 cases (2286 of 2286 case and dialect units, 100%) of the shared [conformance suite](https://github.com/SPANDigital/cel2sql-conformance), with the SQL run on real databases
+✅ **Well-Tested**: passes all 389 cases (2611 of 2611 case and dialect units, 100%) of the shared [conformance suite](https://github.com/SPANDigital/cel2sql-conformance), with the SQL run on real databases
 ✅ **Easy to Use**: Simple API, comprehensive documentation
 ✅ **Secure by Default**: Built-in protections against SQL injection and ReDoS attacks
 ✅ **Performance Tracked**: [Continuous benchmark monitoring](https://spandigital.github.io/cel2sql/dev/bench/) to prevent regressions
@@ -195,10 +195,10 @@ sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
 | List membership&nbsp;[^el] | `= ANY(...)` | `JSON_OVERLAPS(JSON_ARRAY(x), ...)`; a JSON value `v MEMBER OF(...)` | `IN (SELECT value FROM json_each(...))` | `= ANY(...)` | `IN UNNEST(...)` | `array_contains()` | `IN (...)` |
 | Arrays | `ARRAY[...]` | JSON arrays | JSON arrays | `[...]` | `[...]` | `array(...)` | `IN (...)` lists only |
 | Array index | 1-indexed; a literal is parenthesized, `(ARRAY[...])[1]` | n/a | n/a | 1-indexed | 0-indexed (`OFFSET`) | 0-indexed | n/a |
-| UNNEST | `UNNEST(x)` | `JSON_TABLE(... COLUMNS(value TEXT PATH '$'))`; `JSON PATH` for elements read as JSON, such as objects | `json_each(x)` | `UNNEST(x) AS _t(v)`; a JSON array `UNNEST(CAST(x AS VARCHAR[])) AS _t(v)` | `UNNEST(x)` | `EXPLODE(x)` | none: `exists()` only, as a comparison on the field (see the notes below) |
+| UNNEST | `UNNEST(x)` | `JSON_TABLE(... COLUMNS(value TEXT PATH '$'))`; `JSON PATH` for elements read as JSON, such as objects | `json_each(x)` | `UNNEST(x) AS _t(v)`; a JSON array `UNNEST(CAST(x AS VARCHAR[])) AS _t(v)` | `UNNEST(x)` | none: a comprehension is a higher-order function, `exists(L, x -> p)`, `forall()`, `size(filter()) = 1`, `transform()`, `filter()` | none: `exists()` only, as a comparison on the field (see the notes below) |
 | Param placeholder&nbsp;[^ph] | `$1, $2` | `?, ?` | `?, ?` | `$1, $2` | `@p1, @p2` | `?, ?` | `?, ?` |
-| Timestamp cast | `TIMESTAMP WITH TIME ZONE` | `DATETIME`; a literal with a fraction of a second `DATETIME(6)` | `datetime()`; a literal with milliseconds `strftime('%Y-%m-%d %H:%M:%f', s)`, a finer one unsupported; in a comparison of two timestamps each side is `julianday()` | `TIMESTAMPTZ` | `TIMESTAMP` | `TIMESTAMP` | `TIMESTAMP` |
-| Duration under a second, `x + duration("100ms")` | `x + INTERVAL '100 MILLISECOND'` | `x + INTERVAL 100000 MICROSECOND` | `'+0.1 seconds'` modifier (`julianday(x, '+0.1 seconds')` in a comparison) | `x + INTERVAL 100 MILLISECOND` | `TIMESTAMP_ADD(x, INTERVAL 100 MILLISECOND)` | `x + INTERVAL 100 MILLISECOND` | `DATE_ADD(x, INTERVAL 100000 MICROSECOND)` |
+| Timestamp cast (`timestamp(ts)` of a timestamp is `ts` alone everywhere) | `TIMESTAMP WITH TIME ZONE` | `DATETIME(6)`; a literal of a whole second `DATETIME` | `datetime()`; a literal with milliseconds `strftime('%Y-%m-%d %H:%M:%f', s)`, a finer one unsupported; in a comparison of two timestamps each side is `julianday()` | `TIMESTAMPTZ` | `TIMESTAMP` | `TIMESTAMP` | `TIMESTAMP` |
+| Duration under a second, `x + duration("100ms")` (finer than a microsecond unsupported everywhere) | `x + INTERVAL '100 MILLISECOND'` | `x + INTERVAL 100000 MICROSECOND` | `'+0.1 seconds'` modifier: `strftime('%Y-%m-%d %H:%M:%f', x, m)` for any move of a timestamp, `julianday(x, '+0.1 seconds')` in a comparison; finer than a millisecond unsupported | `x + INTERVAL 100 MILLISECOND` | `TIMESTAMP_ADD(x, INTERVAL 100 MILLISECOND)` | `x + INTERVAL 100 MILLISECOND` | `DATE_ADD(x, INTERVAL 100000 MICROSECOND)` |
 | `time(s)` (SQL `TIME`) | `CAST(s AS TIME)` | `CAST(s AS TIME)` | `TIME(s)` | `CAST(s AS TIME)` | `CAST(s AS TIME)` | `CAST(s AS TIME)` (Spark 4.1+) | `CAST(s AS TIME)` |
 | `TIME` ± `interval()` | `x + INTERVAL '1 HOUR'` | `x + INTERVAL 1 HOUR` | `time(x, m)` | `x + INTERVAL 1 HOUR` | `TIME_ADD(x, INTERVAL 1 HOUR)` | `x + INTERVAL 1 HOUR` | `CAST(DATE_ADD(x, INTERVAL 1 HOUR) AS TIME)` |
 | Contains | `POSITION()` | `LOCATE()` | `INSTR()` | `CONTAINS()` | `STRPOS()` | `LOCATE()` | `LOCATE()` |
@@ -839,7 +839,7 @@ cel2sql is implemented in five languages. Every implementation converts CEL to S
 | .NET | [Cel2Sql.NET](https://github.com/SPANDigital/Cel2Sql.NET) | `Cel2Sql` (not yet on NuGet) | build from source |
 | Rust | [cel2sql-rs](https://github.com/SPANDigital/cel2sql-rs) | [`cel2sql`](https://crates.io/crates/cel2sql) | `cargo add cel2sql` |
 
-This library pins suite [v0.18.0](https://github.com/SPANDigital/cel2sql-conformance/releases/tag/v0.18.0) in `conformance/VERSION` and passes every case. See how every implementation does on each case on the [parity page](https://spandigital.github.io/cel2sql-conformance/parity.html), and this library's known gaps in [`conformance/gaps.yaml`](conformance/gaps.yaml).
+This library pins suite [v0.19.0](https://github.com/SPANDigital/cel2sql-conformance/releases/tag/v0.19.0) in `conformance/VERSION` and passes every case. See how every implementation does on each case on the [parity page](https://spandigital.github.io/cel2sql-conformance/parity.html), and this library's known gaps in [`conformance/gaps.yaml`](conformance/gaps.yaml).
 
 ## License
 
