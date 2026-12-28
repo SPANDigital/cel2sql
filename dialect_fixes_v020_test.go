@@ -110,3 +110,44 @@ func TestDurationsOutsideTimestampArithmetic(t *testing.T) {
 		},
 	})
 }
+
+// A timestamp minus a moved timestamp is the difference of two timestamps,
+// not a move: the operand (created_at + duration) is a timestamp, not the
+// duration of a shift. It is refused on MySQL, SQLite and OpenSearch, and
+// BigQuery keeps the moved timestamp as an operand of -. A regression test for
+// a defect found in another port (SPEC.md, "Durations outside timestamp
+// arithmetic").
+func TestDifferenceWithMovedTimestamp(t *testing.T) {
+	const expr = `created_at - (created_at + duration("1h")) == created_at - (created_at + duration("2h"))`
+	for _, d := range []dialect.Dialect{mysql.New(), sqlite.New(), opensearch.New()} {
+		requireConvertError(t, expr, d, cel2sql.ErrUnsupportedDialectFeature)
+	}
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		expr: {
+			bigquery.New(): {sql: `created_at - (TIMESTAMP_ADD(created_at, INTERVAL 1 HOUR)) = created_at - (TIMESTAMP_ADD(created_at, INTERVAL 2 HOUR))`},
+			postgres.New(): {sql: `created_at - (created_at + INTERVAL '1 HOUR') = created_at - (created_at + INTERVAL '2 HOUR')`},
+			duckdb.New():   {sql: `created_at - (created_at + INTERVAL 1 HOUR) = created_at - (created_at + INTERVAL 2 HOUR)`},
+			spark.New():    {sql: `created_at - (created_at + INTERVAL 1 HOUR) = created_at - (created_at + INTERVAL 2 HOUR)`},
+		},
+	})
+}
+
+// size() of filter() then map() over a list column is guarded by the list at
+// the bottom of the chain, in the function and the method form. A regression
+// test for a defect found in another port (SPEC.md, "NULL list columns").
+func TestSizeOfFilterThenMapIsGuarded(t *testing.T) {
+	const pgSQL = `CASE WHEN tags IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT y FROM UNNEST(ARRAY(SELECT x FROM UNNEST(tags) AS x WHERE x IS DISTINCT FROM 'bad')) AS y), 1), 0) END = 0`
+	const mySQL = `CASE WHEN tags IS NOT NULL THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(y.value) FROM (SELECT x.value AS value FROM JSON_TABLE(tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> 'bad')) AS y)), 0) END = 0`
+	const sqliteSQL = `CASE WHEN tags IS NOT NULL THEN COALESCE(json_array_length((SELECT json_group_array(y.value) FROM json_each((SELECT json_group_array(x.value) FROM json_each(tags) AS x WHERE x.value IS NOT 'bad')) AS y)), 0) END = 0`
+	const duckSQL = `CASE WHEN tags IS NOT NULL THEN COALESCE(array_length(ARRAY(SELECT y FROM UNNEST(ARRAY(SELECT x FROM UNNEST(tags) AS _t(x) WHERE x IS DISTINCT FROM 'bad')) AS _t(y))), 0) END = 0`
+	want := map[dialect.Dialect]fixWant{
+		postgres.New(): {sql: pgSQL},
+		mysql.New():    {sql: mySQL},
+		sqlite.New():   {sql: sqliteSQL},
+		duckdb.New():   {sql: duckSQL},
+	}
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`size(tags.filter(x, x != "bad").map(y, y)) == 0`: want,
+		`tags.filter(x, x != "bad").map(y, y).size() == 0`: want,
+	})
+}
