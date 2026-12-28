@@ -248,21 +248,61 @@ func TestExistsOneAsComparisonOperand(t *testing.T) {
 	})
 }
 
-// size() of a conditional is NULL where the condition is NULL, as CEL fails
-// there, or where the list it picks is: it takes no COALESCE(..., 0), which
-// would make a NULL list 0. A regression test for a case found in another
-// port (SPEC.md, "NULL list columns").
+// size() of a conditional is the conditional of the sizes of its branches,
+// each written as size() of that list by itself: NULL where the condition is
+// NULL, as CEL fails there, or where the list column it picks is (no
+// COALESCE(..., 0) for a list column). A regression test for a case found in
+// another port (SPEC.md, "NULL list columns").
 func TestSizeOfConditionalList(t *testing.T) {
 	want := map[dialect.Dialect]fixWant{
-		postgres.New(): {sql: `CARDINALITY(CASE active WHEN TRUE THEN tags WHEN FALSE THEN ARRAY['a'] END) = 0`},
-		mysql.New():    {sql: `JSON_LENGTH(CASE active WHEN TRUE THEN tags WHEN FALSE THEN JSON_ARRAY('a') END) = 0`},
-		sqlite.New():   {sql: `json_array_length(CASE active WHEN TRUE THEN tags WHEN FALSE THEN json_array('a') END) = 0`},
-		duckdb.New():   {sql: `array_length(CASE active WHEN TRUE THEN tags WHEN FALSE THEN ['a'] END) = 0`},
-		bigquery.New(): {sql: `ARRAY_LENGTH((CASE active WHEN TRUE THEN tags WHEN FALSE THEN ['a'] END)) = 0`},
-		spark.New():    {sql: `array_size(CASE active WHEN TRUE THEN tags WHEN FALSE THEN array('a') END) = 0`},
+		postgres.New(): {sql: `CASE active WHEN TRUE THEN CARDINALITY(tags) WHEN FALSE THEN COALESCE(ARRAY_LENGTH(ARRAY['a'], 1), 0) END = 0`},
+		mysql.New():    {sql: `CASE active WHEN TRUE THEN JSON_LENGTH(tags) WHEN FALSE THEN COALESCE(JSON_LENGTH(JSON_ARRAY('a')), 0) END = 0`},
+		sqlite.New():   {sql: `CASE active WHEN TRUE THEN json_array_length(tags) WHEN FALSE THEN COALESCE(json_array_length(json_array('a')), 0) END = 0`},
+		duckdb.New():   {sql: `CASE active WHEN TRUE THEN array_length(tags) WHEN FALSE THEN COALESCE(array_length(['a']), 0) END = 0`},
+		bigquery.New(): {sql: `CASE active WHEN TRUE THEN ARRAY_LENGTH(tags) WHEN FALSE THEN ARRAY_LENGTH(['a']) END = 0`},
+		spark.New():    {sql: `CASE active WHEN TRUE THEN array_size(tags) WHEN FALSE THEN COALESCE(array_size(array('a')), 0) END = 0`},
 	}
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`size(active ? tags : ["a"]) == 0`:    want,
 		`(active ? tags : ["a"]).size() == 0`: want,
+		// A nested conditional is written the same way, branch by branch.
+		`size(active ? (age > 1 ? tags : ["b"]) : ["a"]) == 0`: {
+			postgres.New(): {sql: `CASE active WHEN TRUE THEN CASE age > 1 WHEN TRUE THEN CARDINALITY(tags) WHEN FALSE THEN COALESCE(ARRAY_LENGTH(ARRAY['b'], 1), 0) END WHEN FALSE THEN COALESCE(ARRAY_LENGTH(ARRAY['a'], 1), 0) END = 0`},
+		},
+	})
+}
+
+// size() of a conditional of lists of lists counts the lists its branch
+// holds, not their elements: CARDINALITY of the whole CASE counted every
+// scalar of the two-dimensional array on PostgreSQL, 4 for [[1, 2], [3, 4]].
+// Found in review of the change above.
+func TestSizeOfConditionalNestedList(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`size(active ? [[1, 2], [3, 4]] : [[5, 6]]) == 2`: {
+			postgres.New(): {sql: `CASE active WHEN TRUE THEN COALESCE(ARRAY_LENGTH(ARRAY[ARRAY[1, 2], ARRAY[3, 4]], 1), 0) WHEN FALSE THEN COALESCE(ARRAY_LENGTH(ARRAY[ARRAY[5, 6]], 1), 0) END = 2`},
+			duckdb.New():   {sql: `CASE active WHEN TRUE THEN COALESCE(array_length([[1, 2], [3, 4]]), 0) WHEN FALSE THEN COALESCE(array_length([[5, 6]]), 0) END = 2`},
+		},
+	})
+}
+
+// size() of a conditional that picks an empty filter() or map() is 0: on
+// MySQL JSON_ARRAYAGG over no rows is NULL, which JSON_LENGTH of the whole
+// CASE kept. Each branch takes the length of its own list, COALESCE(..., 0)
+// for a list a comprehension builds, guarded by the list column it ranges
+// over, so that it stays NULL for a NULL column. SQLite's json_group_array
+// and the ARRAY(SELECT ...) of the other dialects give an empty list there.
+// Found in review of the change above.
+func TestSizeOfConditionalEmptyComprehension(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`size(active ? ["a"].filter(x, x == "b") : ["c"]) == 0`: {
+			mysql.New(): {sql: `CASE active WHEN TRUE THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(JSON_ARRAY('a'), '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'b')), 0) WHEN FALSE THEN COALESCE(JSON_LENGTH(JSON_ARRAY('c')), 0) END = 0`},
+		},
+		`size(active ? tags.filter(x, x == "b") : tags) == 0`: {
+			mysql.New():    {sql: `CASE active WHEN TRUE THEN CASE WHEN tags IS NOT NULL THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'b')), 0) END WHEN FALSE THEN JSON_LENGTH(tags) END = 0`},
+			postgres.New(): {sql: `CASE active WHEN TRUE THEN CASE WHEN tags IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(tags) AS x WHERE x = 'b'), 1), 0) END WHEN FALSE THEN CARDINALITY(tags) END = 0`},
+			sqlite.New():   {sql: `CASE active WHEN TRUE THEN CASE WHEN tags IS NOT NULL THEN COALESCE(json_array_length((SELECT json_group_array(x.value) FROM json_each(tags) AS x WHERE x.value = 'b')), 0) END WHEN FALSE THEN json_array_length(tags) END = 0`},
+			duckdb.New():   {sql: `CASE active WHEN TRUE THEN CASE WHEN tags IS NOT NULL THEN COALESCE(array_length(ARRAY(SELECT x FROM UNNEST(tags) AS _t(x) WHERE x = 'b')), 0) END WHEN FALSE THEN array_length(tags) END = 0`},
+			spark.New():    {sql: `CASE active WHEN TRUE THEN array_size(filter(tags, x -> x = 'b')) WHEN FALSE THEN array_size(tags) END = 0`},
+		},
 	})
 }

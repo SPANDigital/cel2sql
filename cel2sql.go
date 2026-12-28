@@ -1164,6 +1164,12 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 // once, as a condition below the top: neither at the top nor the whole of a
 // condition (conformance SPEC.md, "Conditionals").
 func (con *converter) visitCallConditional(expr *exprpb.Expr) error {
+	return con.writeConditional(expr, con.writeConditionalBranch)
+}
+
+// writeConditional writes c ? a : b as visitCallConditional does, with
+// writeBranch writing each branch, given the other.
+func (con *converter) writeConditional(expr *exprpb.Expr, writeBranch func(branch, other *exprpb.Expr) error) error {
 	c := expr.GetCallExpr()
 	args := c.GetArgs()
 	if con.searchQuery() {
@@ -1175,11 +1181,11 @@ func (con *converter) visitCallConditional(expr *exprpb.Expr) error {
 		return err
 	}
 	con.str.WriteString(" WHEN TRUE THEN ")
-	if err := con.writeConditionalBranch(args[1], args[2]); err != nil {
+	if err := writeBranch(args[1], args[2]); err != nil {
 		return err
 	}
 	con.str.WriteString(" WHEN FALSE THEN ")
-	if err := con.writeConditionalBranch(args[2], args[1]); err != nil {
+	if err := writeBranch(args[2], args[1]); err != nil {
 		return err
 	}
 	con.str.WriteString(" END")
@@ -2544,57 +2550,7 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 				con.str.WriteString(")")
 				return nil
 			case isListType(argType):
-				// Check if this is a JSON array field
-				if con.isJSONArrayField(argExpr) {
-					// For JSON arrays, use dialect-specific JSON array length
-					return con.writeJSONArrayLength(argExpr, func() error {
-						return con.visit(argExpr)
-					})
-				}
-				// A list held in a JSON value (doc.labels for a
-				// map<string, list<string>>) is a JSON array, read as JSON.
-				if con.isJSONFieldAccess(argExpr) {
-					return con.writeJSONArrayLength(argExpr, func() error {
-						return con.visitNestedJSONForArray(argExpr)
-					})
-				}
-				// The length of a split is NULL for a NULL string, as CEL
-				// fails on null.split(...) (conformance SPEC.md, "Splitting
-				// a string").
-				if sw, ok := con.dialect.(dialect.SplitLengthWriter); ok && isSplitCall(argExpr) {
-					return sw.WriteSplitLength(&con.str, func() error {
-						return con.visit(argExpr)
-					})
-				}
-				// For native arrays, use dialect-specific array length
-				dimension := con.getArrayDimension(argExpr)
-				// The length of a list column is NULL for a NULL column, as
-				// CEL fails on size(null) (conformance SPEC.md, "NULL list
-				// columns").
-				// So is the length of a list that a higher-order function
-				// builds (conformance SPEC.md, "Comprehensions on Spark").
-				// So is the length of a conditional, NULL where its condition
-				// is NULL (CEL fails there) or where the list it picks is.
-				_, higherOrder := con.higherOrderWriter()
-				higherOrder = higherOrder && argExpr.GetComprehensionExpr() != nil
-				conditional := argExpr.GetCallExpr().GetFunction() == operators.Conditional
-				if lw, ok := con.dialect.(dialect.ListLengthWriter); ok && (higherOrder || dimension == 1 && (con.isListColumn(argExpr) || conditional)) {
-					return lw.WriteListLength(&con.str, func() error {
-						return con.visit(argExpr)
-					})
-				}
-				// The subquery of map() or filter() over a NULL list column
-				// gives an empty list, whose length is 0, where CEL fails: the
-				// length is guarded by the column, wherever it is
-				// (conformance SPEC.md, "NULL list columns").
-				column := builtListColumn(argExpr)
-				guard := argExpr.GetComprehensionExpr() != nil && con.guardsListColumn(column, false)
-				return con.writeListColumnGuarded(column, guard, func() error {
-					return con.dialect.WriteArrayLength(&con.str, dimension, func() error {
-						nested := isBinaryOrTernaryOperator(argExpr)
-						return con.visitMaybeNested(argExpr, nested)
-					})
-				})
+				return con.writeListSize(argExpr)
 			case argType.GetDyn() != nil && con.isJSONFieldAccess(argExpr):
 				// A dyn value under a JSON column is taken to be a list, as
 				// membership and comprehensions over it take it: its size is
@@ -3961,4 +3917,66 @@ func isBinaryOrTernaryOperator(expr *exprpb.Expr) bool {
 // split(), which the converter writes as the split of a string into an array.
 func isSplitCall(expr *exprpb.Expr) bool {
 	return expr.GetCallExpr().GetFunction() == "split"
+}
+
+// writeListSize writes size() of argExpr, a list.
+func (con *converter) writeListSize(argExpr *exprpb.Expr) error {
+	// size() of a conditional is the conditional of the sizes of its
+	// branches, CASE c WHEN TRUE THEN size(a) WHEN FALSE THEN size(b) END:
+	// NULL where c is NULL, as CEL fails there, and each branch takes the
+	// length of its own kind of list. A length of the whole CASE would count
+	// every element of a nested list (CARDINALITY on PostgreSQL), or be NULL
+	// for an empty filter() or map() that an aggregate builds (JSON_ARRAYAGG
+	// on MySQL), where the length of that list by itself is 0.
+	if argExpr.GetCallExpr().GetFunction() == operators.Conditional && len(argExpr.GetCallExpr().GetArgs()) == 3 {
+		return con.writeConditional(argExpr, func(branch, _ *exprpb.Expr) error {
+			return con.writeListSize(branch)
+		})
+	}
+	// Check if this is a JSON array field
+	if con.isJSONArrayField(argExpr) {
+		// For JSON arrays, use dialect-specific JSON array length
+		return con.writeJSONArrayLength(argExpr, func() error {
+			return con.visit(argExpr)
+		})
+	}
+	// A list held in a JSON value (doc.labels for a
+	// map<string, list<string>>) is a JSON array, read as JSON.
+	if con.isJSONFieldAccess(argExpr) {
+		return con.writeJSONArrayLength(argExpr, func() error {
+			return con.visitNestedJSONForArray(argExpr)
+		})
+	}
+	// The length of a split is NULL for a NULL string, as CEL fails on
+	// null.split(...) (conformance SPEC.md, "Splitting a string").
+	if sw, ok := con.dialect.(dialect.SplitLengthWriter); ok && isSplitCall(argExpr) {
+		return sw.WriteSplitLength(&con.str, func() error {
+			return con.visit(argExpr)
+		})
+	}
+	// For native arrays, use dialect-specific array length
+	dimension := con.getArrayDimension(argExpr)
+	// The length of a list column is NULL for a NULL column, as CEL fails on
+	// size(null) (conformance SPEC.md, "NULL list columns"). So is the length
+	// of a list that a higher-order function builds (conformance SPEC.md,
+	// "Comprehensions on Spark").
+	_, higherOrder := con.higherOrderWriter()
+	higherOrder = higherOrder && argExpr.GetComprehensionExpr() != nil
+	if lw, ok := con.dialect.(dialect.ListLengthWriter); ok && (higherOrder || dimension == 1 && con.isListColumn(argExpr)) {
+		return lw.WriteListLength(&con.str, func() error {
+			return con.visit(argExpr)
+		})
+	}
+	// The subquery of map() or filter() over a NULL list column gives an
+	// empty list, whose length is 0, where CEL fails: the length is guarded
+	// by the column, wherever it is (conformance SPEC.md, "NULL list
+	// columns").
+	column := builtListColumn(argExpr)
+	guard := argExpr.GetComprehensionExpr() != nil && con.guardsListColumn(column, false)
+	return con.writeListColumnGuarded(column, guard, func() error {
+		return con.dialect.WriteArrayLength(&con.str, dimension, func() error {
+			nested := isBinaryOrTernaryOperator(argExpr)
+			return con.visitMaybeNested(argExpr, nested)
+		})
+	})
 }
