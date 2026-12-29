@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.21.0] - 2026-12-29
 ### Fixed
 The defects that conformance suite v0.23.0 found (its SPEC.md, "Limits", "JSON lists", "Duration accessors", "Comprehensions on Spark", "NULL lists in a concatenation" and "OpenSearch"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
 - **The output length limit counts the whole SQL.** It was checked on entry to each visit, so a long literal written last got through (`name == "<60,000 a's>"`); parameterized conversion counts the bytes of bound strings too. Deep input fails with `ErrMaxDepthExceeded` on every dialect without exhausting the stack, checked on a 2 MiB stack under `-race`. An AST built by hand deeper than four times the depth limit (the CEL parser stops near 250 levels) is refused before cel-go's recursive conversion to protobuf form, which overflowed the stack at 20,000 levels.
