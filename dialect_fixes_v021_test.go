@@ -71,7 +71,7 @@ func TestJSONIntInIntegerDivision(t *testing.T) {
 	runFixes(t, numbersEnv(t), numbersOpts, map[string]map[dialect.Dialect]fixWant{
 		`counts.one % counts.two == 1`: {
 			postgres.New():   {sql: `MOD(CAST(counts->>'one' AS BIGINT), NULLIF(CAST(counts->>'two' AS BIGINT), 0)) = 1`},
-			sqlite.New():     {sql: `MOD(CAST(json_extract(counts, '$.one') AS INTEGER), NULLIF(CAST(json_extract(counts, '$.two') AS INTEGER), 0)) = 1`},
+			sqlite.New():     {sql: `CAST(json_extract(counts, '$.one') AS INTEGER) % NULLIF(CAST(json_extract(counts, '$.two') AS INTEGER), 0) = 1`},
 			opensearch.New(): {sql: `((counts.one)) % NULLIF(((counts.two)), 0) = 1`},
 		},
 		`(counts.one * 3) / 2 == counts.two`: {
@@ -247,11 +247,11 @@ func TestRustPortReviewFollowUps(t *testing.T) {
 			mysql.New(): {sql: `JSON_LENGTH(JSON_MERGE_PRESERVE(CASE WHEN tags IS NOT NULL THEN COALESCE((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> 'a')), JSON_ARRAY()) END, tags)) = 0`},
 		},
 		`(7 % 4) / 2 == 1`: {
-			sqlite.New():   {sql: `CAST(MOD(7, 4) AS INTEGER) / 2 = 1`},
+			sqlite.New():   {sql: `7 % 4 / 2 = 1`},
 			postgres.New(): {sql: `MOD(7, 4) / 2 = 1`},
 		},
 		`(age % 4) * 2 == 2`: {
-			sqlite.New(): {sql: `MOD(age, 4) * 2 = 2`},
+			sqlite.New(): {sql: `age % 4 * 2 = 2`},
 		},
 		`(active ? created_at.getFullYear() : age) / 100 == 20`: {
 			postgres.New(): {sql: `(CASE active WHEN TRUE THEN CAST(EXTRACT(YEAR FROM created_at) AS BIGINT) WHEN FALSE THEN age END) / 100 = 20`},
@@ -302,19 +302,19 @@ func TestSparkRowElementFieldHasNoFailureTest(t *testing.T) {
 }
 
 // A % inside an operand of / keeps the integer casts of the /: on PostgreSQL
-// the accessor in the MOD is cast, and on SQLite the MOD itself (review of
-// PR #276).
+// the accessor in the MOD is cast. SQLite writes %, an INTEGER, which needs
+// no cast (review of PR #276; suite v0.22.0).
 func TestModuloInsideIntegerDivisionKeepsCasts(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`created_at.getFullYear() % 100 / 10 == 2`: {
 			postgres.New(): {sql: `MOD(CAST(EXTRACT(YEAR FROM created_at) AS BIGINT), 100) / 10 = 2`},
-			sqlite.New():   {sql: `CAST(MOD(CAST(strftime('%Y', created_at) AS INTEGER), 100) AS INTEGER) / 10 = 2`},
+			sqlite.New():   {sql: `CAST(strftime('%Y', created_at) AS INTEGER) % 100 / 10 = 2`},
 			duckdb.New():   {sql: `MOD(EXTRACT(YEAR FROM created_at), 100) // 10 = 2`},
 		},
 		// Outside a division % casts nothing.
 		`created_at.getFullYear() % 100 == 24`: {
 			postgres.New(): {sql: `MOD(EXTRACT(YEAR FROM created_at), 100) = 24`},
-			sqlite.New():   {sql: `MOD(CAST(strftime('%Y', created_at) AS INTEGER), 100) = 24`},
+			sqlite.New():   {sql: `CAST(strftime('%Y', created_at) AS INTEGER) % 100 = 24`},
 		},
 	})
 }

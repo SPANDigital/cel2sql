@@ -962,6 +962,14 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		lhsParen = lhsParen || con.existsOneIsBareComparison(lhs)
 		rhsParen = rhsParen || con.existsOneIsBareComparison(rhs)
 	}
+	// A negation that is an operand of a comparison is in parentheses:
+	// active = NOT adult is a syntax error on MySQL and Spark, and on
+	// OpenSearch active = adult = false compares the wrong things
+	// (conformance SPEC.md, "Negation as an operand").
+	if isNumericComparison(fun) {
+		lhsParen = lhsParen || isLogicalNot(lhs)
+		rhsParen = rhsParen || isLogicalNot(rhs)
+	}
 
 	// A JSON value used as a number, compared or in arithmetic, is extracted
 	// as text and converted to a number (SPEC "JSON numbers"); the conversion
@@ -2675,6 +2683,15 @@ func (con *converter) visitCallListIndex(expr *exprpb.Expr) error {
 		if idx < 0 {
 			return fmt.Errorf("%w: negative array index %d is not supported", ErrInvalidArguments, idx)
 		}
+		// An index into a list held in JSON is a step of the JSON path, read
+		// as text (conformance SPEC.md, "JSON lists").
+		if iw, ok := con.dialect.(dialect.JSONListIndexWriter); ok && con.isJSONListAccess(l) {
+			writeBase, path, err := con.jsonArrayPathSteps(l)
+			if err != nil {
+				return err
+			}
+			return iw.WriteJSONListIndex(&con.str, writeBase, path, idx)
+		}
 		return con.dialect.WriteListIndexConst(&con.str, func() error {
 			return con.writeListIndexOperand(l)
 		}, idx)
@@ -3936,6 +3953,11 @@ func isComplexOperatorWithRespectTo(op string, expr *exprpb.Expr) bool {
 		return false
 	}
 	return isLowerPrecedence(op, expr)
+}
+
+// isLogicalNot reports whether expr is CEL's !.
+func isLogicalNot(expr *exprpb.Expr) bool {
+	return expr.GetCallExpr().GetFunction() == operators.LogicalNot
 }
 
 // Indicate whether this is a binary or ternary operator.

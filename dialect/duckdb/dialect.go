@@ -337,6 +337,23 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// WriteJSONListIndex writes (base->'a'->>n), in parentheses as every chain
+// is (conformance SPEC.md, "JSON lists" and "JSON access on DuckDB"). It
+// implements dialect.JSONListIndexWriter.
+func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
+	w.WriteString("(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	for _, field := range path {
+		w.WriteString("->'")
+		w.WriteString(escapeJSONFieldName(field))
+		w.WriteString("'")
+	}
+	fmt.Fprintf(w, "->>%d)", index)
+	return nil
+}
+
 // WriteJSONPathAccess writes a JSON field access below writeBase. It
 // implements dialect.JSONPathAccessWriter. One field is base->>'f' (or
 // base->'f'). An access of more than one field is written in parentheses,

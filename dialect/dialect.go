@@ -424,6 +424,19 @@ type JSONPathAccessWriter interface {
 	WriteJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, isFinal bool) error
 }
 
+// JSONListIndexWriter is an optional interface for a dialect that can read
+// an element of a list held in JSON by a constant index, as a step of the JSON
+// path read as text, as a field is: doc.labels[0] is doc->'labels'->>0 on
+// PostgreSQL and doc->>'$.labels[0]' on MySQL (conformance SPEC.md, "JSON
+// lists", An index). A dialect that does not implement it indexes the list
+// with WriteListIndexConst.
+type JSONListIndexWriter interface {
+	// WriteJSONListIndex writes, as text, the element at index of the list
+	// read by the fields of path, zero or more in order, below the JSON value
+	// that writeBase writes.
+	WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error
+}
+
 // JSONAccessOperandParenthesizer is an optional interface for a dialect on
 // which a JSON field access must be written in parentheses when it is an
 // operand of an operator and something may stand to its left in the same
@@ -1030,9 +1043,10 @@ type IntegerDivisionDialect interface {
 }
 
 // ModuloOperatorDialect is an optional interface for a dialect whose MOD()
-// does not take the sign of the dividend, as CEL's % does. OpenSearch's
-// MOD(-10, 7) is 4, and its % is -3 (conformance SPEC.md, "Integer
-// division"). A dialect that does not implement it writes MOD(a, b).
+// is not CEL's %: OpenSearch's MOD(-10, 7) is 4, where its % is -3, and
+// SQLite's MOD() is a REAL, wrong above 2^53, where its % takes two INTEGERs
+// (conformance SPEC.md, "Integer division"). A dialect that does not
+// implement it writes MOD(a, b).
 type ModuloOperatorDialect interface {
 	// ModuloOperator returns the infix operator for CEL's %, which binds as
 	// tightly as *. For OpenSearch: %.
@@ -1062,14 +1076,15 @@ const (
 	// IntOperandAccessor is a timestamp accessor, such as getFullYear():
 	// PostgreSQL's EXTRACT is a numeric (PostgreSQL 14 and later).
 	IntOperandAccessor IntOperandKind = iota
-	// IntOperandModulo is CEL's % of two ints: SQLite's MOD() is a REAL.
+	// IntOperandModulo is CEL's % of two ints written with a MOD() whose
+	// result is not an integer type. No built-in dialect has one: SQLite,
+	// whose MOD() is a REAL, writes % (dialect.ModuloOperatorDialect).
 	IntOperandModulo
 )
 
 // IntegerDivisionOperandCaster is an optional interface for a dialect that
 // writes some int-typed CEL expressions with a type that / does not truncate:
-// EXTRACT(YEAR FROM x) / 100 is 20.24 for 2024 on PostgreSQL, and
-// MOD(7, 4) / 2 is 1.5 on SQLite. In an operand of CEL's / of two ints, at any
+// EXTRACT(YEAR FROM x) / 100 is 20.24 for 2024 on PostgreSQL. In an operand of CEL's / of two ints, at any
 // depth of its arithmetic, such an expression is cast to the dialect's
 // integer type (conformance SPEC.md, "Integer division").
 type IntegerDivisionOperandCaster interface {

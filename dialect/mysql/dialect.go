@@ -432,6 +432,29 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 	return nil
 }
 
+// WriteJSONListIndex writes base->>'$.a[n]', one path read as text
+// (conformance SPEC.md, "JSON lists"). It implements
+// dialect.JSONListIndexWriter.
+func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString("->>'")
+	writeJSONIndexPath(w, path, index)
+	w.WriteString("'")
+	return nil
+}
+
+// writeJSONIndexPath writes the JSON path $.a.b[n].
+func writeJSONIndexPath(w *strings.Builder, path []string, index int64) {
+	w.WriteString("$")
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
+	fmt.Fprintf(w, "[%d]", index)
+}
+
 // WriteJSONExistence writes a MySQL JSON key existence check.
 func (d *Dialect) WriteJSONExistence(w *strings.Builder, _ bool, fieldName string, writeBase func() error) error {
 	w.WriteString("JSON_CONTAINS_PATH(")

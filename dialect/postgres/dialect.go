@@ -317,6 +317,22 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// WriteJSONListIndex writes base->'a'->>n: the index is a step of the path,
+// read as text (conformance SPEC.md, "JSON lists"). It implements
+// dialect.JSONListIndexWriter.
+func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
+	if err := writeBase(); err != nil {
+		return err
+	}
+	for _, field := range path {
+		w.WriteString("->'")
+		w.WriteString(escapeJSONFieldName(field))
+		w.WriteString("'")
+	}
+	fmt.Fprintf(w, "->>%d", index)
+	return nil
+}
+
 // WriteJSONExistence writes a PostgreSQL JSON key existence check (? or IS NOT NULL).
 func (d *Dialect) WriteJSONExistence(w *strings.Builder, isJSONB bool, fieldName string, writeBase func() error) error {
 	if err := writeBase(); err != nil {

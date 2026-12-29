@@ -308,6 +308,23 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// WriteJSONListIndex writes JSON_VALUE(base, '$.a[n]'): the index is a step of the
+// path, read as text (conformance SPEC.md, "JSON lists"). It implements
+// dialect.JSONListIndexWriter.
+func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
+	w.WriteString("JSON_VALUE(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString(", '$")
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
+	fmt.Fprintf(w, "[%d]')", index)
+	return nil
+}
+
 // WriteJSONExistence writes a BigQuery JSON key existence check,
 // JSON_QUERY(x, '$.k') IS NOT NULL. On a JSON value JSON_QUERY gives the JSON
 // value null for a key whose value is null, which is not SQL NULL, and SQL

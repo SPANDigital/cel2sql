@@ -273,7 +273,7 @@ func TestSparkGetSeconds(t *testing.T) {
 	env := peopleEnv(t)
 	for expr, want := range map[string]string{
 		`created_at.getSeconds() * 2 == 14`:                      "second(created_at) * 2 = 14",
-		`60 - created_at.getSeconds("UTC") == 53`:                "60 - second(created_at AT TIME ZONE 'UTC') = 53",
+		`60 - created_at.getSeconds("UTC") == 53`:                "60 - second(from_utc_timestamp(created_at, 'UTC')) = 53",
 		`created_at.getSeconds() + created_at.getMinutes() == 1`: "second(created_at) + EXTRACT(MINUTE FROM created_at) = 1",
 	} {
 		got, err := convertIn(t, env, spark.New(), expr)
