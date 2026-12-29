@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.19.0] - 2026-12-29
 ### Fixed
 The defects that conformance suite v0.21.0 found (its SPEC.md, "Integer division", "JSON numbers", "Timestamps from numbers", "NULL list columns", "Durations" and "Comprehensions on Spark"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand); the Spark text was run by the suite on Spark 3.5.3 and 4.3.0:
 - **`/` of two ints truncates toward zero on every dialect.** MySQL's `/` gave a `DECIMAL`, DuckDB's and Spark's a `DOUBLE` and BigQuery's a `FLOAT64`, so `age / 7 == 4` selected nothing. It is now `a DIV b` on MySQL, `a // b` on DuckDB, `DIV(a, b)` on BigQuery and `a div b` on Spark; PostgreSQL, SQLite and OpenSearch keep `/`. On OpenSearch `%` is `a % b`: its `MOD(-10, 7)` is 4.
