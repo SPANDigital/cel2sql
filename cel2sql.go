@@ -636,8 +636,8 @@ type converter struct {
 	// listNullTests caches hasListNullTest by expression id.
 	listNullTests map[int64]bool
 	// accumulatorNames caches, by expression id, the accumulator-like names
-	// an expression references (accumulatorNamesIn).
-	accumulatorNames map[int64][]string
+	// an expression references (accumulatorRefsIn).
+	accumulatorNames map[int64][]accumulatorRef
 	// failureTests counts the failure tests written (null_safe_elements.go),
 	// so that a Spark filter() can tell whether its predicate has one.
 	failureTests int

@@ -119,6 +119,13 @@ func TestSparkFilterAccumulatorName(t *testing.T) {
 		{`size(tags.filter(x, x != doc.title && name != "a")) == 1`, aliased, "(__result_1__, x) ->"},
 		{`size(tags.filter(__result_1__, __result_1__ != doc.title && name != "a")) == 1`, aliased, "(__result_2__, __result_1__) ->"},
 		{`size(tags.filter(x, x != doc.__result__)) == 1`, opts, "(__result_1__, x) ->"},
+		// The inner exists() binds its own accumulator __result__, which
+		// hides an identifier of that name but not the alias of name.
+		{`size(tags.filter(x, x != doc.title && tags.exists(y, y == name))) == 1`, aliased, "(__result_1__, x) ->"},
+		// Nor a field read inside it.
+		{`size(tags.filter(x, x != doc.title && tags.exists(y, y == doc.__result__))) == 1`, opts, "(__result_1__, x) ->"},
+		// Map values are read too.
+		{`size(tags.filter(x, x != doc.title && {"k": name}["k"] != "")) == 1`, aliased, "(__result_1__, x) ->"},
 		{`["a"].exists(__result_1__, size(tags.filter(x, x != doc.title && __result_1__ != "")) == 1)`, opts, "(__result__, x) ->"},
 	} {
 		ast, issues := env.Compile(tc.expr)
@@ -127,8 +134,28 @@ func TestSparkFilterAccumulatorName(t *testing.T) {
 		require.NoError(t, err, tc.expr)
 		require.Contains(t, got, tc.want, tc.expr)
 	}
+	// With the legacy accumulator name, an inner comprehension binds
+	// __result__ itself, which hides an identifier of that name but not the
+	// alias __result__ of a free identifier, nor a field.
+	legacy, err := env.Extend(cel.EnableHiddenAccumulatorName(false))
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		expr string
+		opts []cel2sql.ConvertOption
+	}{
+		{`size(tags.filter(x, x != doc.title && tags.exists(y, y == name))) == 1`, aliased},
+		{`size(tags.filter(x, x != doc.title && tags.exists(y, y == doc.__result__))) == 1`, opts},
+		{`size(tags.filter(x, x != doc.title && tags.exists(y, {"k": name}["k"] == y))) == 1`, aliased},
+	} {
+		ast, issues := legacy.Compile(tc.expr)
+		require.NoError(t, issues.Err(), tc.expr)
+		require.Equal(t, "__result__", ast.NativeRep().Expr().AsCall().Args()[0].AsCall().Args()[0].AsComprehension().AccuVar(), tc.expr)
+		got, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(spark.New())}, tc.opts...)...)
+		require.NoError(t, err, tc.expr)
+		require.Contains(t, got, "(__result_1__, x) ->", tc.expr)
+	}
 	// filter(filter(...)) keeps __result__ at both levels.
-	ast, issues := env.Compile(`size(tags.filter(x, x != doc.title).filter(y, y != doc.title)) == 1`)
+	ast, issues := legacy.Compile(`size(tags.filter(x, x != doc.title).filter(y, y != doc.title)) == 1`)
 	require.NoError(t, issues.Err())
 	got, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(spark.New())}, opts...)...)
 	require.NoError(t, err)

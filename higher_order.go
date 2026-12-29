@@ -262,37 +262,65 @@ func isAccumulatorLikeName(name string) bool {
 	return true
 }
 
-// accumulatorNamesIn returns the accumulator-like names (isAccumulatorLikeName)
-// that e references and that no comprehension inside e binds: free
-// identifiers, the SQL names of their column aliases, and fields. It is
-// worked out once per node (converter.accumulatorNames), so nested filters
-// stay linear, and fails past the depth limit as visiting e would.
+// accumulatorRef is an accumulator-like name (isAccumulatorLikeName) that the
+// SQL of an expression references: sql, the name written, and bind, the CEL
+// identifier that writes it, which a comprehension binding that identifier
+// hides. bind is the name itself for a plain identifier, the identifier for
+// a column alias (WithColumnAliases), and empty for a field, which no CEL
+// binding hides.
+type accumulatorRef struct {
+	bind, sql string
+}
+
+// accumulatorNamesIn returns the accumulator-like names that the SQL of e
+// references and that no comprehension inside e hides: free identifiers, the
+// SQL names of column aliases of free identifiers, and fields. Bindings are
+// resolved on the CEL identifier before its alias is taken, so a
+// comprehension that binds __result__ hides an identifier __result__ but not
+// the alias __result__ of a free identifier name. It is worked out once per
+// node (converter.accumulatorNames), so nested filters stay linear, and fails
+// past the depth limit as visiting e would.
 func (con *converter) accumulatorNamesIn(e *exprpb.Expr) ([]string, error) {
+	refs, err := con.accumulatorRefsIn(e)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, r := range refs {
+		if !slices.Contains(names, r.sql) {
+			names = append(names, r.sql)
+		}
+	}
+	return names, nil
+}
+
+// accumulatorRefsIn is accumulatorNamesIn before the names are taken.
+func (con *converter) accumulatorRefsIn(e *exprpb.Expr) ([]accumulatorRef, error) {
 	if e == nil {
 		return nil, nil
 	}
-	if names, ok := con.accumulatorNames[e.GetId()]; ok {
-		return names, nil
+	if refs, ok := con.accumulatorNames[e.GetId()]; ok {
+		return refs, nil
 	}
 	con.depth++
 	defer func() { con.depth-- }()
 	if err := con.checkLimits(); err != nil {
 		return nil, err
 	}
-	var names []string
-	add := func(name string) {
-		if isAccumulatorLikeName(name) && !slices.Contains(names, name) {
-			names = append(names, name)
+	var refs []accumulatorRef
+	add := func(r accumulatorRef) {
+		if isAccumulatorLikeName(r.sql) && !slices.Contains(refs, r) {
+			refs = append(refs, r)
 		}
 	}
 	addAll := func(children ...*exprpb.Expr) error {
 		for _, c := range children {
-			sub, err := con.accumulatorNamesIn(c)
+			sub, err := con.accumulatorRefsIn(c)
 			if err != nil {
 				return err
 			}
-			for _, n := range sub {
-				add(n)
+			for _, r := range sub {
+				add(r)
 			}
 		}
 		return nil
@@ -300,12 +328,13 @@ func (con *converter) accumulatorNamesIn(e *exprpb.Expr) ([]string, error) {
 	var err error
 	switch kind := e.GetExprKind().(type) {
 	case *exprpb.Expr_IdentExpr:
-		add(kind.IdentExpr.GetName())
-		if alias, ok := con.columnAlias[kind.IdentExpr.GetName()]; ok {
-			add(alias)
+		name := kind.IdentExpr.GetName()
+		add(accumulatorRef{bind: name, sql: name})
+		if alias, ok := con.columnAlias[name]; ok {
+			add(accumulatorRef{bind: name, sql: alias})
 		}
 	case *exprpb.Expr_SelectExpr:
-		add(kind.SelectExpr.GetField())
+		add(accumulatorRef{sql: kind.SelectExpr.GetField()})
 		err = addAll(kind.SelectExpr.GetOperand())
 	case *exprpb.Expr_CallExpr:
 		if t := kind.CallExpr.GetTarget(); t != nil {
@@ -317,6 +346,7 @@ func (con *converter) accumulatorNamesIn(e *exprpb.Expr) ([]string, error) {
 	case *exprpb.Expr_ListExpr:
 		err = addAll(kind.ListExpr.GetElements()...)
 	case *exprpb.Expr_StructExpr:
+		// Map keys and values, and the values of a message's fields.
 		for _, en := range kind.StructExpr.GetEntries() {
 			if err = addAll(en.GetMapKey(), en.GetValue()); err != nil {
 				break
@@ -325,22 +355,22 @@ func (con *converter) accumulatorNamesIn(e *exprpb.Expr) ([]string, error) {
 	case *exprpb.Expr_ComprehensionExpr:
 		c := kind.ComprehensionExpr
 		// The range and the initial value are read outside the
-		// comprehension; the other parts see its own variables.
+		// comprehension; the other parts see its own variables, which hide
+		// an identifier of their name, not a field or the alias of another
+		// identifier.
 		if err = addAll(c.GetIterRange(), c.GetAccuInit()); err != nil {
 			break
 		}
-		var inner []string
 		for _, part := range []*exprpb.Expr{c.GetLoopCondition(), c.GetLoopStep(), c.GetResult()} {
-			sub, subErr := con.accumulatorNamesIn(part)
+			sub, subErr := con.accumulatorRefsIn(part)
 			if subErr != nil {
 				err = subErr
 				break
 			}
-			inner = append(inner, sub...)
-		}
-		for _, n := range inner {
-			if n != c.GetIterVar() && n != c.GetIterVar2() && n != c.GetAccuVar() {
-				add(n)
+			for _, r := range sub {
+				if r.bind == "" || (r.bind != c.GetIterVar() && r.bind != c.GetIterVar2() && r.bind != c.GetAccuVar()) {
+					add(r)
+				}
 			}
 		}
 	}
@@ -348,10 +378,10 @@ func (con *converter) accumulatorNamesIn(e *exprpb.Expr) ([]string, error) {
 		return nil, err
 	}
 	if con.accumulatorNames == nil {
-		con.accumulatorNames = map[int64][]string{}
+		con.accumulatorNames = map[int64][]accumulatorRef{}
 	}
-	con.accumulatorNames[e.GetId()] = names
-	return names, nil
+	con.accumulatorNames[e.GetId()] = refs
+	return refs, nil
 }
 
 // higherOrderElemTypeDeclared reports whether the type of an element of
