@@ -36,18 +36,6 @@
 - id: comprehensions/exists_not_equals_missing_key
   dialects: [spark]
   reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
-- id: durations/duration_in_list
-  dialects: [mysql, sqlite, opensearch]
-  reason: "A duration in in is converted on MySQL, SQLite and OpenSearch instead of refused."
-- id: durations/timestamp_minus_duration_sum
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
-  reason: "A timestamp moved by a sum of durations is not moved step by step with each duration's sign."
-- id: durations/timestamp_plus_conditional_duration
-  dialects: [mysql, bigquery]
-  reason: "A conditional duration: BigQuery writes TIMESTAMP_ADD of a CASE; MySQL converts instead of refusing."
-- id: durations/timestamp_plus_duration_sum
-  dialects: [sqlite, bigquery, opensearch]
-  reason: "A timestamp moved by a sum of durations is not moved step by step with each duration's sign."
 - id: json/json_dyn_list_exists_negated_concat
   dialects: [spark]
   reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."

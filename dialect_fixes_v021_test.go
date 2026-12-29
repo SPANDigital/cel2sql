@@ -108,3 +108,45 @@ func TestSizeOfListsThatMayBeNull(t *testing.T) {
 		},
 	})
 }
+
+// A timestamp moved by a sum or difference of durations is moved by each in
+// turn, with the sign it has in the whole; a conditional duration is an
+// interval value, refused on MySQL (SPEC.md, "Durations").
+func TestTimestampMovedByComputedDuration(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`created_at - (duration("1h") - duration("1m")) < created_at`: {
+			postgres.New():   {sql: `created_at - INTERVAL '1 HOUR' + INTERVAL '1 MINUTE' < created_at`},
+			sqlite.New():     {sql: `julianday(created_at, '-1 hours', '+1 minutes') < julianday(created_at)`},
+			bigquery.New():   {sql: `TIMESTAMP_ADD(TIMESTAMP_SUB(created_at, INTERVAL 1 HOUR), INTERVAL 1 MINUTE) < created_at`},
+			opensearch.New(): {sql: `DATE_ADD(DATE_SUB(created_at, INTERVAL 1 HOUR), INTERVAL 1 MINUTE) < created_at`},
+		},
+		`created_at + (duration("1h") + (duration("1m") - duration("1s"))) < created_at`: {
+			mysql.New(): {sql: `created_at + INTERVAL 1 HOUR + INTERVAL 1 MINUTE - INTERVAL 1 SECOND < created_at`},
+		},
+		`(created_at - (duration("1h") + duration("1m"))).getHours() == 1`: {
+			sqlite.New(): {sql: `CAST(strftime('%H', strftime('%Y-%m-%d %H:%M:%f', strftime('%Y-%m-%d %H:%M:%f', created_at, '-1 hours'), '-1 minutes')) AS INTEGER) = 1`},
+		},
+		`created_at - (age > 30 ? duration("1h") : duration("2h")) < created_at`: {
+			bigquery.New(): {sql: `created_at - (CASE age > 30 WHEN TRUE THEN INTERVAL 1 HOUR WHEN FALSE THEN INTERVAL 2 HOUR END) < created_at`},
+		},
+	})
+}
+
+// A duration that is a value, in a list or a conditional moving a timestamp,
+// fails where the dialect has no interval value.
+func TestDurationValuesRefused(t *testing.T) {
+	env := fixesEnv(t)
+	cases := map[string][]dialect.Dialect{
+		`duration("1h") in [duration("60m")]`:                                    {mysql.New(), sqlite.New(), opensearch.New()},
+		`created_at + (age > 30 ? duration("1h") : duration("2h")) < created_at`: {mysql.New()},
+	}
+	for expr, dialects := range cases {
+		ast, issues := env.Compile(expr)
+		require.NoError(t, issues.Err(), expr)
+		for _, d := range dialects {
+			opts := append(append([]cel2sql.ConvertOption{}, fixesOpts...), cel2sql.WithDialect(d))
+			_, err := cel2sql.Convert(ast, opts...)
+			require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature, "%s on %s", expr, d.Name())
+		}
+	}
+}

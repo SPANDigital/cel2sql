@@ -883,3 +883,11 @@ func (d *Dialect) ListMembershipPropagatesNull() bool { return true }
 // "Durations outside timestamp arithmetic"). It implements
 // dialect.DurationValuesDialect.
 func (d *Dialect) DurationsAreValues() bool { return false }
+
+// WriteTimestampIntervalValue fails: MySQL has no interval value, and
+// CASE ... THEN INTERVAL 1 HOUR ... END is a syntax error (8.0 and 8.4;
+// conformance SPEC.md, "Durations"). It implements
+// dialect.TimestampIntervalValueWriter.
+func (d *Dialect) WriteTimestampIntervalValue(_ *strings.Builder, _ string, _, _ func() error) error {
+	return fmt.Errorf("%w: a timestamp moved by a conditional duration on the mysql dialect", dialect.ErrUnsupportedFeature)
+}

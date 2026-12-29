@@ -782,3 +782,17 @@ func (d *Dialect) ListColumnsAreNeverNull() bool { return true }
 // (conformance SPEC.md, "Integer division"). It implements
 // dialect.IntegerDivisionDialect.
 func (d *Dialect) IntegerDivision() (string, bool) { return "DIV", true }
+
+// WriteTimestampIntervalValue writes ts + (CASE ... END) or ts - (...), the
+// TIMESTAMP + INTERVAL operator, for a timestamp moved by an interval value:
+// TIMESTAMP_ADD takes only INTERVAL n unit with n an INT64 (conformance
+// SPEC.md, "Durations"). It implements dialect.TimestampIntervalValueWriter.
+func (d *Dialect) WriteTimestampIntervalValue(w *strings.Builder, op string, writeTS, writeInterval func() error) error {
+	if err := writeTS(); err != nil {
+		return err
+	}
+	w.WriteString(" ")
+	w.WriteString(op)
+	w.WriteString(" ")
+	return writeInterval()
+}

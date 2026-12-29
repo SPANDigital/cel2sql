@@ -915,6 +915,9 @@ type TimestampMove struct {
 	// Write writes the duration or interval, as WriteDuration or
 	// WriteInterval does.
 	Write func() error
+	// Conditional says the move is a conditional of durations, an
+	// interval value, which Write writes in parentheses.
+	Conditional bool
 }
 
 // TimestampComparisonWriter is an optional interface for a dialect that
@@ -1034,4 +1037,19 @@ type ModuloOperatorDialect interface {
 	// ModuloOperator returns the infix operator for CEL's %, which binds as
 	// tightly as *. For OpenSearch: %.
 	ModuloOperator() string
+}
+
+// TimestampIntervalValueWriter is an optional interface for a dialect whose
+// WriteTimestampArithmetic does not take an interval value, such as a
+// conditional of durations, CASE c WHEN TRUE THEN INTERVAL 1 HOUR ... END.
+// BigQuery's TIMESTAMP_ADD takes only INTERVAL n unit, and the timestamp is
+// moved by the TIMESTAMP + INTERVAL operator; MySQL has no interval value,
+// and CASE ... THEN INTERVAL 1 HOUR is a syntax error (conformance SPEC.md,
+// "Durations", A timestamp moved by a computed duration).
+type TimestampIntervalValueWriter interface {
+	// WriteTimestampIntervalValue writes the timestamp writeTS writes moved
+	// by op, "+" or "-", by the interval value writeInterval writes, or
+	// returns an error wrapping ErrUnsupportedFeature where the dialect has
+	// no interval value.
+	WriteTimestampIntervalValue(w *strings.Builder, op string, writeTS, writeInterval func() error) error
 }
