@@ -224,7 +224,7 @@ func TestJSONListIndexReadAsAField(t *testing.T) {
 		`nums.list[0] == 1`: {
 			postgres.New(): {sql: `(nums->'list'->>0)::numeric = 1`},
 			mysql.New():    {sql: `(nums->>'$.list[0]') + 0 = 1`},
-			duckdb.New():   {sql: `((nums->'list'->>0))::DOUBLE = 1`},
+			duckdb.New():   {sql: `(nums->'list'->>0)::DOUBLE = 1`},
 			sqlite.New():   {sql: `(json_extract(nums, '$.list[0]')) + 0 = 1`},
 			bigquery.New(): {sql: `CAST(JSON_VALUE(nums, '$.list[0]') AS FLOAT64) = 1`},
 			spark.New():    {sql: `(get_json_object(nums, '$.list[0]')) + 0 = 1`},
@@ -298,14 +298,17 @@ func TestConcatenationMembershipBelowTheTop(t *testing.T) {
 	})
 }
 
-// A JSON list of numbers cannot be made a native list of text and joined
-// with a native list: it is refused where the dialect joins native lists,
-// and MySQL, which joins JSON arrays, keeps converting it.
-func TestJSONNumberListConcatenationIsRefused(t *testing.T) {
-	env, err := cel.NewEnv(cel.Variable("nums", cel.MapType(cel.StringType, cel.ListType(cel.IntType))))
+// A JSON list of numbers is a typed native array in a concatenation; one
+// whose element type is not declared is still refused where lists are native
+// (SPEC.md, "JSON lists", JSON lists of numbers).
+func TestJSONNumberListConcatenationIsTyped(t *testing.T) {
+	env, err := cel.NewEnv(
+		cel.Variable("nums", cel.MapType(cel.StringType, cel.ListType(cel.IntType))),
+		cel.Variable("anys", cel.MapType(cel.StringType, cel.ListType(cel.DynType))),
+	)
 	require.NoError(t, err)
-	opts := []cel2sql.ConvertOption{cel2sql.WithJSONVariables("nums")}
-	ast, issues := env.Compile(`1 in nums.list + [2]`)
+	opts := []cel2sql.ConvertOption{cel2sql.WithJSONVariables("nums", "anys")}
+	ast, issues := env.Compile(`1 in anys.list + [2]`)
 	require.NoError(t, issues.Err())
 	for _, d := range []dialect.Dialect{postgres.New(), duckdb.New(), bigquery.New(), spark.New()} {
 		_, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(d)}, opts...)...)
@@ -315,7 +318,10 @@ func TestJSONNumberListConcatenationIsRefused(t *testing.T) {
 	}
 	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
 		`1 in nums.list + [2]`: {
-			mysql.New(): {sql: `JSON_OVERLAPS(JSON_ARRAY(1), JSON_MERGE_PRESERVE(nums->'$.list', JSON_ARRAY(2)))`},
+			mysql.New():    {sql: `JSON_OVERLAPS(JSON_ARRAY(1), JSON_MERGE_PRESERVE(nums->'$.list', JSON_ARRAY(2)))`},
+			postgres.New(): {sql: `1 = ANY(CASE WHEN nums->'list' IS NOT NULL THEN CAST(ARRAY(SELECT jsonb_array_elements_text(nums->'list')) AS BIGINT[]) || ARRAY[2] END)`},
+			duckdb.New():   {sql: `1 = ANY((CAST(nums->'list' AS BIGINT[])) || [2])`},
+			spark.New():    {sql: `array_contains(from_json(get_json_object(nums, '$.list'), 'ARRAY<BIGINT>') || array(2), 1)`},
 		},
 	})
 }

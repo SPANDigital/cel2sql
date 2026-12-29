@@ -321,6 +321,20 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// WriteJSONListAsTypedList writes from_json(x, 'ARRAY<BIGINT>'), a JSON
+// list of numbers as an array of its declared type (conformance SPEC.md,
+// "JSON lists"). It implements dialect.TypedJSONListWriter.
+func (d *Dialect) WriteJSONListAsTypedList(w *strings.Builder, _ bool, elemType string, writeJSON func() error) error {
+	w.WriteString("from_json(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(", 'ARRAY<")
+	d.WriteTypeName(w, elemType)
+	w.WriteString(">')")
+	return nil
+}
+
 // WriteJSONListAsNativeList writes from_json(x, 'ARRAY<STRING>'), a list held in JSON made a native
 // list of text before it is concatenated. It implements
 // dialect.JSONListAsNativeListWriter.

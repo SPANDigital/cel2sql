@@ -145,6 +145,15 @@ func (con *converter) writeJSONListMembership(elem, list *exprpb.Expr, elemParen
 				return mw.WriteJSONValueMembership(&con.str, writeElem, writeList)
 			}
 		}
+		// A list of numbers is a native array of its declared type
+		// (conformance SPEC.md, "JSON lists", JSON lists of numbers).
+		if elemType := con.jsonListElemType(list); elemType == "int" || elemType == "double" {
+			if tw, ok := con.dialect.(dialect.TypedJSONListWriter); ok {
+				return con.dialect.WriteArrayMembership(&con.str, writeElem, func() error {
+					return tw.WriteJSONListAsTypedList(&con.str, con.jsonValueIsJSONB(list), elemType, writeList)
+				})
+			}
+		}
 		return con.writeNestedJSONArrayMembership(list, writeElem, writeList)
 	}
 	cw, ok := con.dialect.(dialect.JSONListMembershipCoalescer)
@@ -308,11 +317,18 @@ func (con *converter) comprehensionFormOf(expr *exprpb.Expr, info *Comprehension
 // writeComprehensionGuarded writes what write writes, guarded as form says:
 // by a list read from a JSON key (writeJSONListGuarded) or by a list column
 // (writeListColumnGuarded).
-func (con *converter) writeComprehensionGuarded(iterRange *exprpb.Expr, form comprehensionForm, write func() error) error {
-	if form.columnGuard {
-		return con.writeListColumnGuarded(iterRange, write)
+func (con *converter) writeComprehensionGuarded(iterRange *exprpb.Expr, iterVar string, form comprehensionForm, write func() error) error {
+	if !form.guarded() {
+		return write()
 	}
-	return con.writeJSONListGuarded(iterRange, form.guard, write)
+	// The guard reads the range in the scope around the comprehension.
+	return con.inOuterScope(iterVar, func(inner func(func() error) error) error {
+		body := func() error { return inner(write) }
+		if form.columnGuard {
+			return con.writeListColumnGuarded(iterRange, body)
+		}
+		return con.writeJSONListGuarded(iterRange, form.guard, body)
+	})
 }
 
 // writeComprehensionAnyOf writes <prefix> (SELECT <predicate> FROM <source>),

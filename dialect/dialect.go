@@ -513,6 +513,20 @@ type JSONArraySourceWriter interface {
 	WriteJSONArraySource(w *strings.Builder, asText bool, writeArray func() error, alias string) error
 }
 
+// JSONSourceColumnNamer is an optional interface for a dialect whose
+// function over the elements of a JSON array names its column apart from its
+// alias, so that a name in the comprehension's predicate may find a column of
+// the outer row instead. On PostgreSQL jsonb_array_elements_text names its
+// column value, and AS page names only the row: page = 'x' found the outer
+// jsonb column page. Where the iteration variable has the name of a variable
+// of the environment, the alias names the column too, AS page(page)
+// (conformance SPEC.md, "JSON lists", An iteration variable with the name of
+// a variable).
+type JSONSourceColumnNamer interface {
+	// NamesJSONSourceColumn reports whether such an alias names the column.
+	NamesJSONSourceColumn() bool
+}
+
 // JSONAccessRightOperandParenthesizer is an optional interface for a dialect
 // on which a JSON field access must be written in parentheses when it is the
 // right operand of string concatenation or of a regex match against a pattern
@@ -1223,6 +1237,20 @@ type JSONListAsNativeListWriter interface {
 	// native list of text; isJSONB says whether it is jsonb, where the
 	// dialect has two JSON types.
 	WriteJSONListAsNativeList(w *strings.Builder, isJSONB bool, writeJSON func() error) error
+}
+
+// TypedJSONListWriter is an optional interface for a
+// JSONListAsNativeListWriter that also reads a JSON list whose declared
+// element type is a number as a native array of that type, for membership
+// and for a concatenation (conformance SPEC.md, "JSON lists", JSON lists of
+// numbers). Without it such a concatenation fails, and membership compares
+// the number with the text of each element.
+type TypedJSONListWriter interface {
+	// WriteJSONListAsTypedList writes the JSON array writeJSON writes as a
+	// native array of elemType, "int" or "double", as WriteTypeName names
+	// them. For PostgreSQL:
+	// CAST(ARRAY(SELECT jsonb_array_elements_text(x)) AS BIGINT[]).
+	WriteJSONListAsTypedList(w *strings.Builder, isJSONB bool, elemType string, writeJSON func() error) error
 }
 
 // ListConcatNullGuarder is an optional interface for a dialect whose

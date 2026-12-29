@@ -330,6 +330,21 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 // tests of its operands. It implements dialect.ListConcatNullGuarder.
 func (d *Dialect) GuardsListConcatenation() bool { return true }
 
+// WriteJSONListAsTypedList writes CAST(ARRAY(SELECT
+// jsonb_array_elements_text(x)) AS BIGINT[]), a JSON list of numbers as a
+// native array of its declared type (conformance SPEC.md, "JSON lists"). It
+// implements dialect.TypedJSONListWriter.
+func (d *Dialect) WriteJSONListAsTypedList(w *strings.Builder, isJSONB bool, elemType string, writeJSON func() error) error {
+	w.WriteString("CAST(")
+	if err := d.WriteJSONListAsNativeList(w, isJSONB, writeJSON); err != nil {
+		return err
+	}
+	w.WriteString(" AS ")
+	d.WriteTypeName(w, elemType)
+	w.WriteString("[])")
+	return nil
+}
+
 // WriteJSONListAsNativeList writes ARRAY(SELECT jsonb_array_elements_text(x)), json_array_elements_text for a json value, a list held in JSON made a native
 // list of text before it is concatenated. It implements
 // dialect.JSONListAsNativeListWriter.
@@ -817,6 +832,11 @@ func (d *Dialect) WriteBooleanFieldPredicate(_ *strings.Builder, writeField func
 func escapeJSONFieldName(fieldName string) string {
 	return strings.ReplaceAll(fieldName, "'", "''")
 }
+
+// NamesJSONSourceColumn returns true: jsonb_array_elements_text(x) AS page
+// names its column value, so an alias that has the name of a variable of the
+// environment is AS page(page). It implements dialect.JSONSourceColumnNamer.
+func (d *Dialect) NamesJSONSourceColumn() bool { return true }
 
 // WriteIterVarRef writes a reference to a comprehension's iteration variable.
 //

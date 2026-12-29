@@ -340,6 +340,7 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 	}
 
 	root := un.foldEmptyLists(checkedExpr.Expr)
+	un.collectFreeNames(root)
 	un.nextAtTop = true
 	if err := un.visitRoot(root); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
@@ -427,6 +428,7 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 	}
 
 	root := un.foldEmptyLists(checkedExpr.Expr)
+	un.collectFreeNames(root)
 	un.nextAtTop = true
 	if err := un.visitRoot(root); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
@@ -508,6 +510,13 @@ type converter struct {
 	// that are beside a string, as an operand of a concatenation or of a
 	// comparison, and so are read as text.
 	textOperands map[int64]bool
+	// freeNames are the variables of the environment the expression names
+	// (collectFreeNames).
+	freeNames map[string]bool
+	// outerBindings holds, for each iteration variable name, what it meant
+	// before each comprehension around the one being written bound it
+	// (inOuterScope).
+	outerBindings map[string][]iterVarBinding
 	// capturedLen is the length of the SQL set aside while capture writes
 	// into a fresh builder, so that the output length limit still counts it.
 	capturedLen int
@@ -1103,7 +1112,9 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		)
 	}
 
-	if fun == operators.Add && isListType(lhsType) && isListType(rhsType) {
+	// A dyn JSON variable joined with a list is a list.
+	if fun == operators.Add && (isListType(lhsType) || isListType(rhsType)) &&
+		(isListType(lhsType) || con.isJSONListVariable(lhs)) && (isListType(rhsType) || con.isJSONListVariable(rhs)) {
 		// A concatenation is NULL where a list is, as CEL fails there: on
 		// PostgreSQL, whose || takes a NULL array as an empty one, it is
 		// CASE WHEN T(a) AND T(b) THEN a || b END (conformance SPEC.md,
@@ -1177,7 +1188,7 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		})
 	}
 	con.inListColumnGuard = false
-	if fun == operators.In && (isListType(rhsType) || isFieldAccessExpression(rhs)) {
+	if fun == operators.In && (isListType(rhsType) || isFieldAccessExpression(rhs) || con.isJSONListVariable(rhs)) {
 		// JSON array membership: the dialect emits both the element and array.
 		if isFieldAccessExpression(rhs) && con.isJSONArrayField(rhs) {
 			writeElem := func() error { return con.visitMaybeNested(lhs, lhsParen) }
@@ -2826,7 +2837,7 @@ func (con *converter) visitCallListIndex(expr *exprpb.Expr) error {
 		}
 		// An index into a list held in JSON is a step of the JSON path, read
 		// as text (conformance SPEC.md, "JSON lists").
-		if iw, ok := con.dialect.(dialect.JSONListIndexWriter); ok && con.isJSONListAccess(l) {
+		if iw, ok := con.dialect.(dialect.JSONListIndexWriter); ok && (con.isJSONListAccess(l) || con.isJSONArrayField(l)) {
 			writeBase, path, err := con.jsonArrayPathSteps(l)
 			if err != nil {
 				return err
@@ -3070,7 +3081,7 @@ func (con *converter) visitAllComprehension(expr *exprpb.Expr, info *Comprehensi
 	// counts an element that lacks the field as true, and all() is
 	// FALSE NOT IN (SELECT p ...) (conformance SPEC.md, "Missing keys and
 	// JSON null").
-	return con.writeComprehensionGuarded(iterRange, form, func() error {
+	return con.writeComprehensionGuarded(iterRange, info.IterVar, form, func() error {
 		if form.anyOf {
 			// At the top, FALSE NOT IN runs as written on every engine.
 			compare := !top && !form.guarded()
@@ -3122,7 +3133,7 @@ func (con *converter) visitExistsComprehension(expr *exprpb.Expr, info *Comprehe
 	// false; and over a list of objects whose predicate reads a field it is
 	// TRUE IN (SELECT p ...), which is NULL where no element is true and one
 	// lacks the field (conformance SPEC.md, "Missing keys and JSON null").
-	return con.writeComprehensionGuarded(iterRange, form, func() error {
+	return con.writeComprehensionGuarded(iterRange, info.IterVar, form, func() error {
 		if form.anyOf {
 			// Directly under NOT, TRUE IN runs as written on every engine.
 			compare := !underNot && !form.guarded()
@@ -3180,7 +3191,7 @@ func (con *converter) visitExistsOneComprehension(expr *exprpb.Expr, info *Compr
 	// = 1 END FROM ...) wherever it is: CEL fails if p fails on any element,
 	// even where it is true of one other, and COUNT(*) ... WHERE p passes over
 	// it (conformance SPEC.md, "Missing keys and JSON null").
-	return con.writeComprehensionGuarded(iterRange, form, func() error {
+	return con.writeComprehensionGuarded(iterRange, info.IterVar, form, func() error {
 		if form.anyOf && info.Predicate != nil {
 			return con.writeExistsOneAnyOf(iterRange, info)
 		}
@@ -3815,6 +3826,17 @@ func (con *converter) writeComprehensionSource(iterRange *exprpb.Expr, iterVar s
 		}
 	}
 	objectUse := con.objectIterVars[iterVar]
+	// The range is read in the scope around the comprehension.
+	return con.inOuterScope(iterVar, func(func(func() error) error) error {
+		return con.writeComprehensionRange(iterRange, iterVar, objectUse)
+	})
+}
+
+// writeComprehensionRange writes the source of writeComprehensionSource that
+// is not a list-building comprehension, iterRange read in the scope around
+// the comprehension. objectUse says whether the comprehension reads fields of
+// the iteration variable.
+func (con *converter) writeComprehensionRange(iterRange *exprpb.Expr, iterVar string, objectUse bool) error {
 	if con.isJSONArrayField(iterRange) {
 		jsonFunc := con.getJSONArrayFunction(iterRange, !objectUse)
 		// Determine if we need text extraction or object extraction
@@ -3862,7 +3884,86 @@ func (con *converter) writeJSONArraySource(isJSONB, asText bool, writeArray func
 	}
 	con.str.WriteString(" AS ")
 	con.str.WriteString(iterVar)
+	if n, ok := con.dialect.(dialect.JSONSourceColumnNamer); ok && n.NamesJSONSourceColumn() && con.isEnvironmentName(iterVar) {
+		con.str.WriteString("(")
+		con.str.WriteString(iterVar)
+		con.str.WriteString(")")
+	}
 	return nil
+}
+
+// isEnvironmentName reports whether name is known to be a variable of the
+// environment: a JSON variable (WithJSONVariables), a table of the schemas
+// (WithSchemas), or a variable the expression names outside any
+// comprehension that binds it. The converter is not given the environment,
+// so a variable the expression does not name and no option declares is not
+// known.
+func (con *converter) isEnvironmentName(name string) bool {
+	if con.jsonVars[name] {
+		return true
+	}
+	if _, ok := con.schemas[name]; ok {
+		return true
+	}
+	return con.freeNames[name]
+}
+
+// collectFreeNames records in converter.freeNames every identifier of expr
+// that is not an iteration or accumulator variable of a comprehension around
+// it: the variables of the environment the expression names. It visits each
+// node once.
+func (con *converter) collectFreeNames(root *exprpb.Expr) {
+	con.freeNames = map[string]bool{}
+	bound := map[string]int{}
+	depth := 0
+	var walk func(e *exprpb.Expr)
+	walk = func(e *exprpb.Expr) {
+		// Past the depth limit the conversion fails, and nothing below
+		// matters.
+		if depth > con.maxDepth {
+			return
+		}
+		depth++
+		defer func() { depth-- }()
+		switch kind := e.GetExprKind().(type) {
+		case *exprpb.Expr_IdentExpr:
+			if bound[kind.IdentExpr.GetName()] == 0 {
+				con.freeNames[kind.IdentExpr.GetName()] = true
+			}
+		case *exprpb.Expr_SelectExpr:
+			walk(kind.SelectExpr.GetOperand())
+		case *exprpb.Expr_CallExpr:
+			if t := kind.CallExpr.GetTarget(); t != nil {
+				walk(t)
+			}
+			for _, a := range kind.CallExpr.GetArgs() {
+				walk(a)
+			}
+		case *exprpb.Expr_ListExpr:
+			for _, el := range kind.ListExpr.GetElements() {
+				walk(el)
+			}
+		case *exprpb.Expr_StructExpr:
+			for _, en := range kind.StructExpr.GetEntries() {
+				if k := en.GetMapKey(); k != nil {
+					walk(k)
+				}
+				walk(en.GetValue())
+			}
+		case *exprpb.Expr_ComprehensionExpr:
+			c := kind.ComprehensionExpr
+			walk(c.GetIterRange())
+			walk(c.GetAccuInit())
+			bound[c.GetIterVar()]++
+			bound[c.GetAccuVar()]++
+			walk(c.GetLoopCondition())
+			walk(c.GetLoopStep())
+			walk(c.GetResult())
+			bound[c.GetIterVar()]--
+			bound[c.GetAccuVar()]--
+		}
+	}
+	walk(root)
 }
 
 // writeListSubquerySource writes the list that the map or filter
@@ -3940,27 +4041,77 @@ func (con *converter) bindIterVar(name string, comprehension *exprpb.Expr_Compre
 	if con.objectIterVars == nil {
 		con.objectIterVars = map[string]bool{}
 	}
-	had := con.iterVars[name]
-	prevJSON, hadJSON := con.jsonIterVars[name]
-	prevPlain, hadPlain := con.plainJSONIterVars[name]
-	prevObject, hadObject := con.objectIterVars[name]
-	con.iterVars[name] = true
-	con.jsonIterVars[name] = yieldsJSON
-	con.plainJSONIterVars[name] = plainJSON
-	con.objectIterVars[name] = objectUse
-	restore := func(m map[string]bool, prev, had bool) {
-		if had {
-			m[name] = prev
+	if con.outerBindings == nil {
+		con.outerBindings = map[string][]iterVarBinding{}
+	}
+	prev := con.iterVarBindingOf(name)
+	con.outerBindings[name] = append(con.outerBindings[name], prev)
+	con.setIterVarBinding(name, iterVarBinding{bound: true, json: yieldsJSON, plain: plainJSON, object: objectUse})
+	return func() {
+		stack := con.outerBindings[name]
+		con.outerBindings[name] = stack[:len(stack)-1]
+		con.setIterVarBinding(name, prev)
+	}
+}
+
+// iterVarBinding is what a name means as an iteration variable: whether it
+// is one, and how its comprehension bound it (converter.iterVars,
+// jsonIterVars, plainJSONIterVars and objectIterVars).
+type iterVarBinding struct {
+	bound, json, plain, object bool
+}
+
+// iterVarBindingOf returns what name means as an iteration variable now.
+func (con *converter) iterVarBindingOf(name string) iterVarBinding {
+	return iterVarBinding{
+		bound:  con.iterVars[name],
+		json:   con.jsonIterVars[name],
+		plain:  con.plainJSONIterVars[name],
+		object: con.objectIterVars[name],
+	}
+}
+
+// setIterVarBinding makes name mean b as an iteration variable.
+func (con *converter) setIterVarBinding(name string, b iterVarBinding) {
+	set := func(m map[string]bool, v bool) {
+		if b.bound {
+			m[name] = v
 		} else {
 			delete(m, name)
 		}
 	}
-	return func() {
-		restore(con.jsonIterVars, prevJSON, hadJSON)
-		restore(con.plainJSONIterVars, prevPlain, hadPlain)
-		restore(con.objectIterVars, prevObject, hadObject)
-		restore(con.iterVars, true, had)
+	set(con.iterVars, true)
+	set(con.jsonIterVars, b.json)
+	set(con.plainJSONIterVars, b.plain)
+	set(con.objectIterVars, b.object)
+}
+
+// inOuterScope runs write with name meaning what it means outside the
+// innermost comprehension that binds it: the range of a comprehension, and
+// its guard, are read in the scope around it, as in CEL
+// (["x"].exists(page, doc.labels.exists(doc, doc == page)) reads the JSON
+// column doc's labels; conformance SPEC.md, "JSON lists"). write may call
+// inner to write a part, the comprehension's own body, with name bound again.
+func (con *converter) inOuterScope(name string, write func(inner func(func() error) error) error) error {
+	stack := con.outerBindings[name]
+	if len(stack) == 0 {
+		return write(func(f func() error) error { return f() })
 	}
+	bound := con.iterVarBindingOf(name)
+	enter := func(s []iterVarBinding, b iterVarBinding) func() {
+		savedStack, saved := con.outerBindings[name], con.iterVarBindingOf(name)
+		con.outerBindings[name] = s
+		con.setIterVarBinding(name, b)
+		return func() {
+			con.outerBindings[name] = savedStack
+			con.setIterVarBinding(name, saved)
+		}
+	}
+	defer enter(stack[:len(stack)-1], stack[len(stack)-1])()
+	return write(func(f func() error) error {
+		defer enter(stack, bound)()
+		return f()
+	})
 }
 
 // iterRangeYieldsJSON reports whether unnesting this range binds the iteration

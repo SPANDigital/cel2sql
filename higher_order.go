@@ -60,7 +60,12 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 	elemType, elemTypeKnown := con.higherOrderElemType(iterRange)
 	defer con.bindIterVar(info.IterVar, comprehension)()
 
-	writeList := func() error { return con.writeHigherOrderList(hw, iterRange) }
+	// The list is read in the scope around the comprehension.
+	writeList := func() error {
+		return con.inOuterScope(info.IterVar, func(func(func() error) error) error {
+			return con.writeHigherOrderList(hw, iterRange)
+		})
+	}
 	call := func(fn dialect.HigherOrderFunction, writeList, writeBody func() error) func() error {
 		return func() error {
 			return hw.WriteHigherOrderFunction(&con.str, fn, writeList, info.IterVar, writeBody)
