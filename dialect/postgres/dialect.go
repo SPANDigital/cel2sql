@@ -894,7 +894,7 @@ func (d *Dialect) ListMembershipPropagatesNull() bool { return true }
 // in an operand of CEL's / of two ints is cast to BIGINT. It implements
 // dialect.IntegerDivisionOperandCaster.
 func (d *Dialect) CastsIntegerDivisionOperand(kind dialect.IntOperandKind) bool {
-	return kind == dialect.IntOperandAccessor
+	return kind == dialect.IntOperandAccessor || kind == dialect.IntOperandDurationAccessor
 }
 
 // WriteNestedListLength writes COALESCE(ARRAY_LENGTH(x, 1), CARDINALITY(x)),

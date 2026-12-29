@@ -16,6 +16,7 @@ import (
 	"github.com/spandigital/cel2sql/v4/dialect/postgres"
 	"github.com/spandigital/cel2sql/v4/dialect/spark"
 	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
+	"github.com/spandigital/cel2sql/v4/pg"
 )
 
 // A concatenation inside a guarded concatenation is covered by the outer
@@ -150,4 +151,59 @@ func TestNullListGuardsKeepTheDepthLimit(t *testing.T) {
 	got, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(postgres.New())}, fixesOpts...)...)
 	require.NoError(t, err)
 	require.Equal(t, 1, strings.Count(got, "IS NOT NULL"))
+}
+
+// Review of PR #278.
+func TestPR278ReviewFollowUps(t *testing.T) {
+	// A duration total is a numeric on PostgreSQL and a DOUBLE on DuckDB, so
+	// in an operand of integer / or % it is cast: 30s / 4 is 7, not 7.5.
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`duration("30s").getSeconds() / 4 == 7`: {
+			postgres.New(): {sql: `CAST(TRUNC(EXTRACT(EPOCH FROM INTERVAL '30 SECOND')) AS BIGINT) / 4 = 7`},
+			duckdb.New():   {sql: `CAST(TRUNC(EXTRACT(EPOCH FROM INTERVAL 30 SECOND)) AS BIGINT) // 4 = 7`},
+		},
+		`duration("30s").getSeconds() % 4 == 2`: {
+			duckdb.New(): {sql: `MOD(CAST(TRUNC(EXTRACT(EPOCH FROM INTERVAL 30 SECOND)) AS BIGINT), 4) = 2`},
+		},
+		// A timestamp accessor in a % outside a / keeps its form.
+		`created_at.getFullYear() % 100 == 24`: {
+			postgres.New(): {sql: `MOD(EXTRACT(YEAR FROM created_at), 100) = 24`},
+		},
+		// Empty operands are dropped before the map()/filter() operand is
+		// classified, so MySQL's COALESCE and DuckDB's guard stay.
+		`size((tags.filter(x, x != "u") + []) + ["z"]) == 1`: {
+			mysql.New():  {sql: `JSON_LENGTH(JSON_MERGE_PRESERVE(CASE WHEN tags IS NOT NULL THEN COALESCE((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> 'u')), JSON_ARRAY()) END, JSON_ARRAY('z'))) = 1`},
+			duckdb.New(): {sql: `array_length(CASE WHEN tags IS NOT NULL THEN ARRAY(SELECT x FROM UNNEST(tags) AS _t(x) WHERE x IS DISTINCT FROM 'u') END || ['z']) = 1`},
+		},
+		// Only the filter whose own predicate has a failure test is guarded.
+		`size(tags.filter(x, x != name + "!").filter(y, true)) == 0`: {
+			spark.New(): {sql: `array_size(filter(CASE WHEN forall(tags, x -> (CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) IS NOT NULL) THEN filter(tags, x -> CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) END, y -> TRUE)) = 0`},
+		},
+	})
+
+	// A concatenation written twice, by WriteNestedListLength, is guarded
+	// both times.
+	env, err := cel.NewEnv(cel.Variable("matrix", cel.ListType(cel.ListType(cel.StringType))))
+	require.NoError(t, err)
+	runFixes(t, env, nil, map[string]map[dialect.Dialect]fixWant{
+		`size(matrix + [["x", "y"]]) == 2`: {
+			postgres.New(): {sql: `COALESCE(ARRAY_LENGTH(CASE WHEN matrix IS NOT NULL THEN matrix || ARRAY[ARRAY['x', 'y']] END, 1), CARDINALITY(CASE WHEN matrix IS NOT NULL THEN matrix || ARRAY[ARRAY['x', 'y']] END)) = 2`},
+		},
+	})
+
+	// size() of a native list field, with an empty operand or not, is NULL
+	// for a NULL list.
+	schemas := map[string]pg.Schema{"product": pg.NewSchema([]pg.FieldSchema{
+		{Name: "sizes", Type: "text", Repeated: true, ElementType: "text"},
+	})}
+	penv, err := cel.NewEnv(cel.CustomTypeProvider(pg.NewTypeProvider(schemas)), cel.Variable("product", cel.ObjectType("product")))
+	require.NoError(t, err)
+	popts := []cel2sql.ConvertOption{cel2sql.WithSchemas(schemas)}
+	runFixes(t, penv, popts, map[string]map[dialect.Dialect]fixWant{
+		`size(product.sizes + []) == 0`: {
+			postgres.New(): {sql: `CARDINALITY(product.sizes) = 0`},
+			mysql.New():    {sql: `JSON_LENGTH(product.sizes) = 0`},
+			duckdb.New():   {sql: `array_length(product.sizes) = 0`},
+		},
+	})
 }

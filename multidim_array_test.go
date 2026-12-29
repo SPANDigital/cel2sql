@@ -39,7 +39,7 @@ func TestMultiDimensionalArrays(t *testing.T) {
 		{
 			name:        "1D array size",
 			cel:         "size(data.tags) > 0",
-			expectedSQL: "COALESCE(ARRAY_LENGTH(data.tags, 1), 0) > 0",
+			expectedSQL: "CARDINALITY(data.tags) > 0", // NULL for a NULL list (suite v0.22.0)
 			expectedDim: 1,
 			description: "1D array should use dimension 1",
 		},
@@ -67,7 +67,7 @@ func TestMultiDimensionalArrays(t *testing.T) {
 		{
 			name:        "array with no dimension set defaults to 1",
 			cel:         "size(data.simple_array) > 0",
-			expectedSQL: "COALESCE(ARRAY_LENGTH(data.simple_array, 1), 0) > 0",
+			expectedSQL: "CARDINALITY(data.simple_array) > 0",
 			expectedDim: 1,
 			description: "Array with Dimensions=0 should default to dimension 1",
 		},
@@ -172,7 +172,7 @@ func TestExplicitDimensionOverridesDefault(t *testing.T) {
 	)
 
 	celExpr := "size(data.tags) > 0"
-	expectedSQL := "COALESCE(ARRAY_LENGTH(data.tags, 1), 0) > 0"
+	expectedSQL := "CARDINALITY(data.tags) > 0" // a 1-D native field: NULL for a NULL list
 
 	// Test with explicit Dimensions=1
 	ast1, _ := env1.Compile(celExpr)

@@ -76,7 +76,16 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 	case ComprehensionAll:
 		return true, call(dialect.HigherOrderForall, writeList, condition(info.Predicate, false))()
 	case ComprehensionFilter:
-		return true, con.writeHigherOrderFilter(call(dialect.HigherOrderFilter, writeList, condition(info.Predicate, true)),
+		// Only the failure tests of this filter's predicate count, not those
+		// of the list it filters, which guards itself.
+		predicateTests := 0
+		predicate := func() error {
+			before := con.failureTests
+			err := condition(info.Predicate, true)()
+			predicateTests += con.failureTests - before
+			return err
+		}
+		return true, con.writeHigherOrderFilter(call(dialect.HigherOrderFilter, writeList, predicate), &predicateTests,
 			call(dialect.HigherOrderForall, writeList, func() error {
 				con.str.WriteString("(")
 				if err := con.visitCondition(info.Predicate); err != nil {
@@ -147,13 +156,14 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 // Spark", filter() whose predicate can fail). p is written twice, and its
 // parameters bound twice. Whether p has a failure test is known once it is
 // written: the filter is written first, and again inside the CASE when it
-// has one.
-func (con *converter) writeHigherOrderFilter(writeFilter, writeForall func() error, readsObjectFields bool) error {
-	start, params, paramCount, tests := con.str.Len(), len(con.parameters), con.paramCount, con.failureTests
+// has one. predicateTests counts the failure tests written in the predicate
+// itself, not in the list it filters.
+func (con *converter) writeHigherOrderFilter(writeFilter func() error, predicateTests *int, writeForall func() error, readsObjectFields bool) error {
+	start, params, paramCount := con.str.Len(), len(con.parameters), con.paramCount
 	if err := writeFilter(); err != nil {
 		return err
 	}
-	if !readsObjectFields && con.failureTests == tests {
+	if !readsObjectFields && *predicateTests == 0 {
 		return nil
 	}
 	// Write it again, guarded: drop what was written and bound.

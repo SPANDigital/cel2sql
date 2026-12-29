@@ -554,6 +554,10 @@ type converter struct {
 	// written on a dialect whose timestamp accessors are numeric: an
 	// accessor in it is cast to the dialect's integer type (division.go).
 	intDivisionOperand bool
+	// intModuloOperand is set, with intDivisionOperand, while an operand of
+	// % that is not inside an operand of / is written: only a duration
+	// accessor is cast there (division.go).
+	intModuloOperand bool
 	// inListColumnGuard is set while writeCallBinary writes a membership in
 	// a list column inside the guard it has written for it.
 	inListColumnGuard bool
@@ -1051,7 +1055,11 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		if con.guardsListConcatenation() {
 			covered := con.coveredConcats[expr.GetId()]
 			if !covered && con.hasListNullTest(expr) {
-				con.markCoveredConcat(expr)
+				// The marks last while this guard is written: the same
+				// node may be written again elsewhere, as
+				// WriteNestedListLength writes its operand twice, and
+				// needs its guard there.
+				defer con.markCoveredConcat(expr)()
 				return con.writeListNullGuarded(expr, func() error {
 					return con.writeCallBinary(expr, whole, top)
 				})
@@ -4103,7 +4111,7 @@ func (con *converter) writeListSize(argExpr *exprpb.Expr) error {
 		isListType(con.getType(argExpr).GetListType().GetElemType()) {
 		return nw.WriteNestedListLength(&con.str, func() error { return con.visit(argExpr) })
 	}
-	if lw, ok := con.dialect.(dialect.ListLengthWriter); ok && (higherOrder || dimension == 1 && con.isListColumn(argExpr)) {
+	if lw, ok := con.dialect.(dialect.ListLengthWriter); ok && (higherOrder || dimension == 1 && (con.isListColumn(argExpr) || con.isNativeListField(argExpr))) {
 		return lw.WriteListLength(&con.str, func() error {
 			return con.visit(argExpr)
 		})

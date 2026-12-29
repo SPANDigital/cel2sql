@@ -337,6 +337,14 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// CastsIntegerDivisionOperand reports true for an accessor of a duration:
+// its total, TRUNC(EXTRACT(EPOCH FROM d) / n), is a DOUBLE, which // does not
+// truncate, so in an operand of CEL's / or % of two ints it is cast to
+// BIGINT. It implements dialect.IntegerDivisionOperandCaster.
+func (d *Dialect) CastsIntegerDivisionOperand(kind dialect.IntOperandKind) bool {
+	return kind == dialect.IntOperandDurationAccessor
+}
+
 // GuardsBuiltListConcatOperand returns true: map() or filter() of a NULL
 // list that is an operand of a concatenation is guarded in place, since its
 // subquery gives no rows. It implements dialect.BuiltListConcatOperandGuarder.

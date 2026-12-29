@@ -144,7 +144,7 @@ func TestVisitExistsOneComprehension_EdgeCases(t *testing.T) {
 		{
 			name:     "exists_one used in larger expression",
 			expr:     "data.numbers.exists_one(x, x == 5) && data.numbers.size() > 3",
-			expected: "(SELECT COUNT(*) FROM UNNEST(data.numbers) AS x WHERE x = 5) = 1 AND COALESCE(ARRAY_LENGTH(data.numbers, 1), 0) > 3",
+			expected: "(SELECT COUNT(*) FROM UNNEST(data.numbers) AS x WHERE x = 5) = 1 AND CARDINALITY(data.numbers) > 3",
 		},
 	}
 
@@ -601,7 +601,7 @@ func TestVisitExistsComprehension_EdgeCases(t *testing.T) {
 		{
 			name:     "exists in negated expression",
 			expr:     "!data.numbers.exists(x, x < 0) && data.numbers.size() > 0",
-			expected: "NOT (CASE WHEN data.numbers IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE x < 0) END) AND COALESCE(ARRAY_LENGTH(data.numbers, 1), 0) > 0",
+			expected: "NOT (CASE WHEN data.numbers IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE x < 0) END) AND CARDINALITY(data.numbers) > 0",
 		},
 		{
 			name:     "exists with field comparison",

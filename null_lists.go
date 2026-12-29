@@ -182,14 +182,29 @@ func (con *converter) writeListNullGuarded(l *exprpb.Expr, write func() error) e
 
 // markCoveredConcat records the concatenations that are direct operands of
 // the concatenation expr, which a guard around expr covers, and expr itself.
-func (con *converter) markCoveredConcat(expr *exprpb.Expr) {
+// It returns the function that lifts the marks it added, once the guard is
+// written.
+func (con *converter) markCoveredConcat(expr *exprpb.Expr) func() {
 	if con.coveredConcats == nil {
 		con.coveredConcats = map[int64]bool{}
 	}
-	con.coveredConcats[expr.GetId()] = true
-	for _, arg := range expr.GetCallExpr().GetArgs() {
-		if c := arg.GetCallExpr(); c != nil && c.GetFunction() == operators.Add && isListType(con.getType(arg)) {
-			con.markCoveredConcat(arg)
+	var added []int64
+	var mark func(e *exprpb.Expr)
+	mark = func(e *exprpb.Expr) {
+		if !con.coveredConcats[e.GetId()] {
+			con.coveredConcats[e.GetId()] = true
+			added = append(added, e.GetId())
+		}
+		for _, arg := range e.GetCallExpr().GetArgs() {
+			if c := arg.GetCallExpr(); c != nil && c.GetFunction() == operators.Add && isListType(con.getType(arg)) {
+				mark(arg)
+			}
+		}
+	}
+	mark(expr)
+	return func() {
+		for _, id := range added {
+			delete(con.coveredConcats, id)
 		}
 	}
 }

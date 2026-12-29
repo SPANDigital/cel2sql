@@ -115,6 +115,14 @@ func (con *converter) enterIntDivisionOperand(on bool) func() {
 	return func() { con.intDivisionOperand = saved }
 }
 
+// enterIntModuloOperand sets converter.intModuloOperand to on, and returns
+// the function that restores it.
+func (con *converter) enterIntModuloOperand(on bool) func() {
+	saved := con.intModuloOperand
+	con.intModuloOperand = on
+	return func() { con.intModuloOperand = saved }
+}
+
 // castsIntDivisionOperand reports whether expr, a call at any depth of the
 // arithmetic of an operand of / between ints, is cast to the dialect's
 // integer type (dialect.IntegerDivisionOperandCaster).
@@ -124,12 +132,27 @@ func (con *converter) castsIntDivisionOperand(expr *exprpb.Expr) bool {
 		return false
 	}
 	switch {
+	case isTimestampAccessor(expr) && con.isDurationAccessor(expr):
+		return d.CastsIntegerDivisionOperand(dialect.IntOperandDurationAccessor)
+	case con.intModuloOperand:
+		return false
 	case isTimestampAccessor(expr):
 		return d.CastsIntegerDivisionOperand(dialect.IntOperandAccessor)
 	case callFunction(expr) == operators.Modulo && con.isIntDivision(expr):
 		return d.CastsIntegerDivisionOperand(dialect.IntOperandModulo)
 	}
 	return false
+}
+
+// isDurationAccessor reports whether expr, a timestamp accessor, reads a CEL
+// duration.
+func (con *converter) isDurationAccessor(expr *exprpb.Expr) bool {
+	c := expr.GetCallExpr()
+	target := c.GetTarget()
+	if target == nil && len(c.GetArgs()) > 0 {
+		target = c.GetArgs()[0]
+	}
+	return target != nil && con.getType(target).GetWellKnown() == exprpb.Type_DURATION
 }
 
 // writeIntegerCastCall writes the call expr, which castsIntDivisionOperand
@@ -253,7 +276,16 @@ func (con *converter) writeIntDivision(expr *exprpb.Expr) error {
 	// operands; a % keeps what encloses it, so that an accessor in a % in an
 	// operand of / is cast too.
 	_, casts := con.dialect.(dialect.IntegerDivisionOperandCaster)
-	defer con.enterIntDivisionOperand(con.intDivisionOperand || (fun == operators.Divide && casts))()
+	switch {
+	case con.intDivisionOperand && !con.intModuloOperand:
+	case fun == operators.Divide && casts:
+		defer con.enterIntDivisionOperand(true)()
+		defer con.enterIntModuloOperand(false)()
+	case casts:
+		// A % starts the casts of a duration accessor only.
+		defer con.enterIntDivisionOperand(true)()
+		defer con.enterIntModuloOperand(true)()
+	}
 
 	name, function := "/", false
 	if fun == operators.Modulo {
