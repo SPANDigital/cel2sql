@@ -341,7 +341,7 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 
 	root := un.foldEmptyLists(checkedExpr.Expr)
 	un.nextAtTop = true
-	if err := un.visitCondition(root); err != nil {
+	if err := un.visitRoot(root); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
 		return "", err
 	}
@@ -428,7 +428,7 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 
 	root := un.foldEmptyLists(checkedExpr.Expr)
 	un.nextAtTop = true
-	if err := un.visitCondition(root); err != nil {
+	if err := un.visitRoot(root); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
 		return nil, err
 	}
@@ -499,6 +499,11 @@ type converter struct {
 	depth              int // Current recursion depth
 	maxDepth           int // Maximum allowed recursion depth
 	maxOutputLen       int // Maximum allowed SQL output length
+	// boundLen is the length of the string and bytes values bound as
+	// parameters. It counts toward the output length limit, so that a long
+	// literal fails ConvertParameterized as it fails Convert (conformance
+	// SPEC.md, "Limits").
+	boundLen int
 	comprehensionDepth int // Current comprehension nesting depth
 	// iterVars are the comprehension iteration variables in scope. A
 	// reference to one is written by the dialect, which knows whether its own
@@ -650,6 +655,26 @@ func (con *converter) checkNestedList(expr *exprpb.Expr) error {
 	return nil
 }
 
+// visitRoot writes the whole condition, then checks the length of the SQL
+// actually written: checkLimits runs on entry to each visit, before the node
+// is written, so the last term (a long final literal) would otherwise escape
+// the output length limit (conformance SPEC.md, "Limits").
+func (con *converter) visitRoot(root *exprpb.Expr) error {
+	if err := con.visitCondition(root); err != nil {
+		return err
+	}
+	return con.checkOutputLength()
+}
+
+// checkOutputLength fails when the SQL written so far, with the values bound
+// as parameters, is longer than the output length limit.
+func (con *converter) checkOutputLength() error {
+	if n := con.str.Len() + con.boundLen; n > con.maxOutputLen {
+		return fmt.Errorf("%w: %d bytes exceeds limit of %d", ErrMaxOutputLengthExceeded, n, con.maxOutputLen)
+	}
+	return nil
+}
+
 // checkLimits applies the guards of visit at the current depth: the depth
 // limit, cancellation of the context and the output length limit.
 func (con *converter) checkLimits() error {
@@ -665,10 +690,7 @@ func (con *converter) checkLimits() error {
 	}
 
 	// Check SQL output length limit to prevent resource exhaustion (CWE-400)
-	if con.str.Len() > con.maxOutputLen {
-		return fmt.Errorf("%w: %d bytes exceeds limit of %d", ErrMaxOutputLengthExceeded, con.str.Len(), con.maxOutputLen)
-	}
-	return nil
+	return con.checkOutputLength()
 }
 
 // visitKind writes expr, which visit has entered (counted toward the depth
@@ -3269,6 +3291,7 @@ func (con *converter) writeStringValue(str string) {
 	if con.parameterize {
 		con.writeParamPlaceholder()
 		con.parameters = append(con.parameters, str)
+		con.boundLen += len(str)
 	} else {
 		con.dialect.WriteStringLiteral(&con.str, str)
 	}
@@ -3391,6 +3414,7 @@ func (con *converter) writeBytesConstant(b []byte, typed bool) error {
 			con.writeParamPlaceholder()
 		}
 		con.parameters = append(con.parameters, b)
+		con.boundLen += len(b)
 		return nil
 	}
 	// Validate byte array length to prevent resource exhaustion (CWE-400)

@@ -47,30 +47,6 @@
 - id: comprehensions/map_index_concat_column
   dialects: [mysql]
   reason: 'MySQL index into a map() of strings is JSON_EXTRACT, not JSON_UNQUOTE(JSON_EXTRACT(...)). Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): mysql: rows: selected ids [], expected [1].'
-- id: durations/duration_getMilliseconds_exact
-  dialects: [duckdb]
-  reason: 'DuckDB duration accessor is TRUNC(EXTRACT(EPOCH ...)); the suite pins epoch_us(d) // N. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): duckdb: rows: selected ids [], expected [1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29].'
-- id: durations/duration_getMilliseconds_total
-  dialects: [duckdb]
-  reason: 'DuckDB duration accessor is TRUNC(EXTRACT(EPOCH ...)); the suite pins epoch_us(d) // N. Text-only where executed.'
-- id: durations/duration_getMinutes_plus_column
-  dialects: [duckdb]
-  reason: 'DuckDB duration accessor is TRUNC(EXTRACT(EPOCH ...)); the suite pins epoch_us(d) // N. Text-only where executed.'
-- id: durations/duration_getMinutes_total
-  dialects: [duckdb]
-  reason: 'DuckDB duration accessor is TRUNC(EXTRACT(EPOCH ...)); the suite pins epoch_us(d) // N. Text-only where executed.'
-- id: durations/duration_getSeconds_divided
-  dialects: [duckdb]
-  reason: 'DuckDB duration accessor is TRUNC(EXTRACT(EPOCH ...)); the suite pins epoch_us(d) // N. Text-only where executed.'
-- id: durations/duration_getSeconds_exact
-  dialects: [duckdb]
-  reason: 'DuckDB duration accessor is TRUNC(EXTRACT(EPOCH ...)); the suite pins epoch_us(d) // N. Text-only where executed.'
-- id: durations/duration_getSeconds_total
-  dialects: [duckdb]
-  reason: 'DuckDB duration accessor is TRUNC(EXTRACT(EPOCH ...)); the suite pins epoch_us(d) // N. Text-only where executed.'
-- id: durations/timestamp_difference_getHours
-  dialects: [duckdb]
-  reason: 'DuckDB duration accessor is TRUNC(EXTRACT(EPOCH ...)); the suite pins epoch_us(d) // N. Text-only where executed.'
 - id: json/json_array_objects_filter_size
   dialects: [spark]
   reason: 'Spark filter() guard is forall(...) IS NOT NULL + filter(); the suite pins the single-pass aggregate(). Not executed by the runner.'
@@ -130,5 +106,3 @@
 - id: limits/nested_list_conditionals_converts
   dialects: [opensearch]
   reason: 'OpenSearch converts membership in a conditional of lists; the suite pins a refusal. Not executed by the runner.'
-- id: limits/output_length_exceeded
-  reason: 'The output length is checked on entry to each visit, so a long final literal gets through. Text-only where executed.'

@@ -1139,7 +1139,7 @@ const (
 	IntOperandModulo
 	// IntOperandDurationAccessor is an accessor of a duration, such as
 	// getSeconds(), whose total is TRUNC(EXTRACT(EPOCH FROM d)): a numeric
-	// on PostgreSQL and a DOUBLE on DuckDB, which / and // do not truncate.
+	// on PostgreSQL, which / does not truncate.
 	// It is cast in an operand of % too.
 	IntOperandDurationAccessor
 )

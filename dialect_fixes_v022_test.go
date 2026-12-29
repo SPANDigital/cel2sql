@@ -133,7 +133,7 @@ func TestDurationAccessorTotals(t *testing.T) {
 		// A total in arithmetic: Spark's form is more than one term.
 		`duration("90m").getMinutes() * 2 == 180`: {
 			spark.New():  {sql: `(unix_micros(timestamp_micros(0) + INTERVAL 90 MINUTE) div 60000000) * 2 = 180`},
-			duckdb.New(): {sql: `TRUNC(EXTRACT(EPOCH FROM INTERVAL 90 MINUTE) / 60) * 2 = 180`},
+			duckdb.New(): {sql: `(epoch_us(INTERVAL 90 MINUTE) // 60000000) * 2 = 180`},
 		},
 	})
 }
@@ -155,15 +155,16 @@ func TestNullListGuardsKeepTheDepthLimit(t *testing.T) {
 
 // Review of PR #278.
 func TestPR278ReviewFollowUps(t *testing.T) {
-	// A duration total is a numeric on PostgreSQL and a DOUBLE on DuckDB, so
-	// in an operand of integer / or % it is cast: 30s / 4 is 7, not 7.5.
+	// A duration total is a numeric on PostgreSQL, so in an operand of
+	// integer / or % it is cast: 30s / 4 is 7, not 7.5. DuckDB's
+	// epoch_us(d) // n is a BIGINT, and is parenthesized as an operand.
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`duration("30s").getSeconds() / 4 == 7`: {
 			postgres.New(): {sql: `CAST(TRUNC(EXTRACT(EPOCH FROM INTERVAL '30 SECOND')) AS BIGINT) / 4 = 7`},
-			duckdb.New():   {sql: `CAST(TRUNC(EXTRACT(EPOCH FROM INTERVAL 30 SECOND)) AS BIGINT) // 4 = 7`},
+			duckdb.New():   {sql: `(epoch_us(INTERVAL 30 SECOND) // 1000000) // 4 = 7`},
 		},
 		`duration("30s").getSeconds() % 4 == 2`: {
-			duckdb.New(): {sql: `MOD(CAST(TRUNC(EXTRACT(EPOCH FROM INTERVAL 30 SECOND)) AS BIGINT), 4) = 2`},
+			duckdb.New(): {sql: `MOD(epoch_us(INTERVAL 30 SECOND) // 1000000, 4) = 2`},
 		},
 		// A timestamp accessor in a % outside a / keeps its form.
 		`created_at.getFullYear() % 100 == 24`: {
