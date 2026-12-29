@@ -13,7 +13,7 @@ The defects that conformance suite v0.24.0 found (its SPEC.md, "JSON lists", "Mi
 
 ### Changed
 - **BEHAVIOUR CHANGE: SQL text changes users may notice**: PostgreSQL JSON source aliases (`AS x(x)`), JSON-null tests on dyn list indexes, guards on comprehensions over `map()`/`filter()`, and the Spark `filter()` accumulator and start. **Who is affected:** callers comparing the SQL text.
-- New optional dialect interface `dialect.JSONIndexNullTestWriter` (all but OpenSearch). **BREAKING for custom dialects only:** `dialect.HigherOrderStrictFilterWriter.WriteHigherOrderStrictFilter`, added in 4.21.0, takes the accumulator name, and an empty element type where it is not known.
+- New optional dialect interfaces: `dialect.JSONIndexNullTestWriter` (all but OpenSearch) and `dialect.HigherOrderStrictFilterAccumulatorWriter` (Spark), which takes the accumulator name and an empty element type where it is not known. The converter prefers it; a dialect with only `dialect.HigherOrderStrictFilterWriter`, unchanged, keeps `__result__` and the cast start.
 - **Conformance suite updated to v0.24.0**: 562 cases. The runner names every declared variable to `WithVariables`; `conformance/gaps.yaml` is empty.
 
 ## [4.21.0] - 2026-12-29

@@ -1143,15 +1143,27 @@ type HigherOrderStrictFilterWriter interface {
 	// WriteHigherOrderStrictFilter writes the elements of the list writeList
 	// writes on which the predicate writeBody writes, with iterVar bound to
 	// the element, is true, and NULL where it is NULL on any element.
-	// elemType is the CEL type name of an element, as WriteTypeName takes it,
-	// or empty where the type of an element is not known (a dyn list, a
-	// repeated JSON column without an element type). accumulator is the name
-	// of the accumulator, which no name the list or the predicate references
-	// takes. writeList may be called twice.
+	// elemType is the CEL type name of an element, as WriteTypeName takes it.
 	// For Spark: aggregate(L, CAST(array() AS ARRAY<T>), (__result__, x) ->
 	// CASE p WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN
-	// __result__ END), with slice(L, 1, 0) as the start where T is not known.
-	WriteHigherOrderStrictFilter(w *strings.Builder, writeList func() error, elemType, iterVar, accumulator string, writeBody func() error) error
+	// __result__ END).
+	WriteHigherOrderStrictFilter(w *strings.Builder, writeList func() error, elemType, iterVar string, writeBody func() error) error
+}
+
+// HigherOrderStrictFilterAccumulatorWriter is an optional interface for a
+// HigherOrderStrictFilterWriter that takes the name of the accumulator and
+// writes a start value for a list whose element type is not known. The
+// converter prefers it; with WriteHigherOrderStrictFilter alone the
+// accumulator is __result__ and the start the cast form (conformance
+// SPEC.md, "Comprehensions on Spark").
+type HigherOrderStrictFilterAccumulatorWriter interface {
+	// WriteHigherOrderStrictFilterAccumulator is WriteHigherOrderStrictFilter
+	// with the accumulator named accumulator, which no name the list or the
+	// predicate references takes. elemType is empty where the type of an
+	// element is not known (a dyn list, a repeated JSON column without an
+	// element type); writeList may then be called twice. For Spark the start
+	// is then slice(L, 1, 0).
+	WriteHigherOrderStrictFilterAccumulator(w *strings.Builder, writeList func() error, elemType, iterVar, accumulator string, writeBody func() error) error
 }
 
 // DurationPrecisionDialect is an optional interface for a dialect that keeps

@@ -89,9 +89,6 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 		readsObjectFields := usesFieldsOf(info.Predicate, info.IterVar) && con.iterRangeYieldsJSON(iterRange, true)
 		if sw, ok := con.dialect.(dialect.HigherOrderStrictFilterWriter); ok {
 			if elemTypeKnown {
-				if !con.higherOrderElemTypeDeclared(iterRange) {
-					elemType = ""
-				}
 				return true, con.writeHigherOrderStrictFilter(hw, sw, comprehension, info, elemType, writeList, condition(info.Predicate, true), readsObjectFields)
 			}
 		}
@@ -194,11 +191,18 @@ func (con *converter) writeHigherOrderStrictFilter(hw dialect.HigherOrderCompreh
 	if !readsObjectFields && con.failureTests == before {
 		return hw.WriteHigherOrderFunction(&con.str, dialect.HigherOrderFilter, writeString(list), info.IterVar, writeString(predicate))
 	}
+	aw, ok := sw.(dialect.HigherOrderStrictFilterAccumulatorWriter)
+	if !ok {
+		return sw.WriteHigherOrderStrictFilter(&con.str, writeString(list), elemType, info.IterVar, writeString(predicate))
+	}
 	accumulator, err := con.strictFilterAccumulator(comprehension.GetIterRange(), info)
 	if err != nil {
 		return err
 	}
-	return sw.WriteHigherOrderStrictFilter(&con.str, writeString(list), elemType, info.IterVar, accumulator, writeString(predicate))
+	if !con.higherOrderElemTypeDeclared(comprehension.GetIterRange()) {
+		elemType = ""
+	}
+	return aw.WriteHigherOrderStrictFilterAccumulator(&con.str, writeString(list), elemType, info.IterVar, accumulator, writeString(predicate))
 }
 
 // strictFilterAccumulator names the accumulator of a strict filter()

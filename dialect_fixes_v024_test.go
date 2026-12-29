@@ -136,3 +136,23 @@ func TestSparkFilterAccumulatorName(t *testing.T) {
 	require.Equal(t, 1, strings.Count(got, "(__result__, y) ->"))
 	require.NotContains(t, got, "__result_1__")
 }
+
+// legacyStrictFilter is Spark with only dialect.HigherOrderStrictFilterWriter.
+type legacyStrictFilter struct{ *spark.Dialect }
+
+func (l legacyStrictFilter) WriteHigherOrderStrictFilterAccumulator() {}
+
+// A dialect with only the 4.21.0 interface keeps __result__ and the cast
+// start.
+func TestSparkStrictFilterLegacyInterface(t *testing.T) {
+	env, opts := v024Env(t)
+	ast, issues := env.Compile(`size(labels.filter(x, x != doc.title)) == 1`)
+	require.NoError(t, issues.Err())
+	d := legacyStrictFilter{spark.New()}
+	var _ dialect.HigherOrderStrictFilterWriter = d
+	_, isNew := any(d).(dialect.HigherOrderStrictFilterAccumulatorWriter)
+	require.False(t, isNew)
+	got, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(d)}, opts...)...)
+	require.NoError(t, err)
+	require.Contains(t, got, "CAST(array() AS ARRAY<STRING>), (__result__, x) ->")
+}
