@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.20.0] - 2026-12-29
 ### Fixed
 The defects that conformance suite v0.22.0 found (its SPEC.md, "NULL lists in a concatenation", "Lists of lists", "NULL list columns", "JSON uints", "Integer division", "Duration accessors", "Timestamp accessors", "Computed list indexes", "JSON lists", "Negation as an operand" and "Comprehensions on Spark"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
 - **A concatenation of lists is NULL where a list is.** PostgreSQL's `||` takes a NULL array as an empty one, so `size(string_list + ["x"]) == 1` selected a row whose list is NULL; it is `CASE WHEN T(a) AND T(b) THEN a || b END`, `T` the NULL test of each operand (per branch for a conditional, the source list for `map()`/`filter()`). On MySQL and DuckDB a `map()`/`filter()` operand of `+`, or a branch of a conditional that is one, is guarded in place. `size()` of `map()`/`filter()` over a conditional or a concatenation is guarded by `T`. An empty literal operand is left out (`l + []` is `l`; `ARRAY[]` failed on PostgreSQL).
