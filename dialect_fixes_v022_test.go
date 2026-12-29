@@ -207,3 +207,35 @@ func TestPR278ReviewFollowUps(t *testing.T) {
 		},
 	})
 }
+
+// Review of the .NET port: a JSON list index is read as a field is, so a
+// number in it is converted, and it is parenthesized on the right of ||.
+func TestJSONListIndexReadAsAField(t *testing.T) {
+	env, err := cel.NewEnv(
+		cel.Variable("nums", cel.MapType(cel.StringType, cel.ListType(cel.IntType))),
+		cel.Variable("doc", cel.MapType(cel.StringType, cel.ListType(cel.StringType))),
+		cel.Variable("tags", cel.ListType(cel.StringType)),
+	)
+	require.NoError(t, err)
+	opts := []cel2sql.ConvertOption{cel2sql.WithJSONVariables("nums", "doc")}
+	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
+		`nums.list[0] == 1`: {
+			postgres.New(): {sql: `(nums->'list'->>0)::numeric = 1`},
+			mysql.New():    {sql: `(nums->>'$.list[0]') + 0 = 1`},
+			duckdb.New():   {sql: `((nums->'list'->>0))::DOUBLE = 1`},
+			sqlite.New():   {sql: `(json_extract(nums, '$.list[0]')) + 0 = 1`},
+			bigquery.New(): {sql: `CAST(JSON_VALUE(nums, '$.list[0]') AS FLOAT64) = 1`},
+			spark.New():    {sql: `(get_json_object(nums, '$.list[0]')) + 0 = 1`},
+		},
+		`"prefix" + doc.labels[0] == "px"`: {
+			postgres.New(): {sql: `'prefix' || (doc->'labels'->>0) = 'px'`},
+			duckdb.New():   {sql: `'prefix' || (doc->'labels'->>0) = 'px'`},
+		},
+		// The empty operand is gone before membership is classified, so the
+		// NULL-list guard stays.
+		`!("a" in tags + [])`: {
+			sqlite.New(): {sql: `NOT (CASE WHEN tags IS NOT NULL THEN 'a' IN (SELECT value FROM json_each(tags)) END)`},
+			duckdb.New(): {sql: `NOT (CASE WHEN tags IS NOT NULL THEN 'a' = ANY(tags) END)`},
+		},
+	})
+}

@@ -470,7 +470,7 @@ func (con *converter) isJSONNumberOperand(fun string, expr, other *exprpb.Expr) 
 	if !isNumericComparison(fun) && !isArithmeticOperator(fun) {
 		return false
 	}
-	if _, ok := con.jsonTextAccessPath(expr); !ok {
+	if _, ok := con.jsonTextAccessPath(expr); !ok && !con.isJSONListIndex(expr) {
 		return false
 	}
 	return isNumericType(con.getType(expr)) || (other != nil && isNumericType(con.getType(other)))
@@ -526,7 +526,23 @@ func (con *converter) jsonAccessRightOperandNeedsParens(operator string, expr *e
 		return false
 	}
 	_, isAccess := con.jsonTextAccessPath(expr)
-	return isAccess && p.ParenthesizeJSONAccessRightOperand(operator)
+	return (isAccess || con.isJSONListIndex(expr)) && p.ParenthesizeJSONAccessRightOperand(operator)
+}
+
+// isJSONListIndex reports whether expr is a constant index into a list held
+// in JSON that the dialect writes as a step of the JSON path, read as text
+// (dialect.JSONListIndexWriter): doc->'labels'->>0. It is read as a field
+// is, so a number is converted and the access is parenthesized as a field's
+// is (conformance SPEC.md, "JSON lists").
+func (con *converter) isJSONListIndex(expr *exprpb.Expr) bool {
+	if _, ok := con.dialect.(dialect.JSONListIndexWriter); !ok {
+		return false
+	}
+	c := expr.GetCallExpr()
+	if c == nil || c.GetFunction() != operators.Index || len(c.GetArgs()) != 2 || c.GetArgs()[1].GetConstExpr() == nil {
+		return false
+	}
+	return !isMapType(con.getType(c.GetArgs()[0])) && con.isJSONListAccess(c.GetArgs()[0])
 }
 
 // isJSONListAccess reports whether expr is a list held in a JSON value, such
