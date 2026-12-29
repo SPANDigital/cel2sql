@@ -2,6 +2,9 @@
   "mappings": {
     "dynamic": "strict",
     "properties": {
+      "__result__": {
+        "type": "keyword"
+      },
       "aliases": {
         "type": "keyword"
       },
@@ -42,6 +45,9 @@
             }
           }
         }
+      },
+      "codes": {
+        "type": "double"
       },
       "id": {
         "type": "long"
@@ -141,6 +147,9 @@
         "type": "double"
       },
       "sizes": {
+        "type": "keyword"
+      },
+      "slug": {
         "type": "keyword"
       },
       "tags": {

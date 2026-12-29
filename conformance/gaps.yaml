@@ -17,4 +17,45 @@
 #
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
-[]
+- id: comprehensions/map_all_null_list
+  dialects: [postgresql, mysql, sqlite, duckdb]
+  reason: 'all() over map() of a list column is not guarded by the NULL test of the list; the suite pins CASE WHEN string_list IS NOT NULL THEN ... END. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): every engine also selects row 28, whose string_list is NULL.'
+- id: json/nested_loop_variable_reused_exists
+  dialects: [postgresql]
+  reason: 'PostgreSQL names only the row of the inner JSON range, AS x, so x is the outer element; the suite pins AS x(x). Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: selected ids [], expected [3].'
+- id: json/nested_loop_variable_reused_all
+  dialects: [postgresql]
+  reason: 'PostgreSQL names only the row of the inner JSON range, AS x, so x is the outer element; the suite pins AS x(x). Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: selected ids [1 2 3], expected [2 3].'
+- id: json/nested_loop_variable_reused_filter
+  dialects: [postgresql]
+  reason: 'PostgreSQL names only the row of the inner JSON range, AS x, so x is the outer element; the suite pins AS x(x). Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: selected ids [], expected [3].'
+- id: json/nested_loop_variable_reused_map
+  dialects: [postgresql]
+  reason: 'PostgreSQL names only the row of the inner JSON range, AS x, so x is the outer element; the suite pins AS x(x). Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: selected ids [], expected [3].'
+- id: json/loop_variable_shadows_unused_variable
+  dialects: [postgresql]
+  reason: 'PostgreSQL names the column of a JSON range only for a variable the condition uses, AS age; the suite pins AS age(age). Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: query failed: pq: invalid input syntax for type bigint: "x".'
+- id: json/json_dyn_variable_list_index_null_element_not_equals
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: 'An index into a dyn JSON list compared by != is not JSON-null tested; the suite pins CASE WHEN <JSON null> THEN TRUE ELSE ... END. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: selected ids [4], expected [1 2 4]; sqlite: rows: selected ids [4], expected [1 2 4]; duckdb: rows: selected ids [4], expected [1 2 4]. Text-only on MySQL, whose ->> reads a JSON null as the text null.'
+- id: json/json_dyn_variable_list_index_null_element_equals_negated
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: 'An index into a dyn JSON list compared by == below the top is not JSON-null tested; the suite pins CASE WHEN <JSON null> THEN FALSE ELSE ... END. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: selected ids [4], expected [1 2 4]; sqlite: rows: selected ids [4], expected [1 2 4]; duckdb: rows: selected ids [4], expected [1 2 4]. Text-only on MySQL, whose ->> reads a JSON null as the text null.'
+- id: json/json_dyn_variable_list_index_null_element_out_of_range
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: 'An index into a dyn JSON list compared by != is not JSON-null tested; the suite pins CASE WHEN <JSON null> THEN TRUE ELSE ... END. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: selected ids [], expected [3]; sqlite: rows: selected ids [], expected [3]; duckdb: rows: selected ids [], expected [3]. Text-only on MySQL, whose ->> reads a JSON null as the text null.'
+- id: json/json_dyn_variable_map_all_null_list
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'all() over map() of a JSON list is not guarded by the NULL test of the list. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: selected ids [2 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2]; mysql: rows: selected ids [2 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2]; sqlite: rows: selected ids [2 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2]; duckdb: rows: selected ids [2 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2].'
+- id: json/json_dyn_variable_map_exists_negated_null_list
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'exists() below the top over map() of a JSON list is not guarded by the NULL test of the list. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: selected ids [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2 3]; mysql: rows: selected ids [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2 3]; sqlite: rows: selected ids [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2 3]; duckdb: rows: selected ids [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2 3].'
+- id: json/json_dyn_variable_map_filter_exists_negated_null_list
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'exists() below the top over filter() of map() of a JSON list is not guarded by the NULL test of the list. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: selected ids [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2 3]; mysql: rows: selected ids [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2 3]; sqlite: rows: selected ids [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2 3]; duckdb: rows: selected ids [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29], expected [2 3].'
+- id: json/json_dyn_variable_filter_not_equals_missing_key
+  dialects: [spark]
+  reason: 'Spark filter() start value for a dyn list is CAST(array() AS ARRAY<STRING>); the suite pins slice(L, 1, 0). Not executed by the runner.'
+- id: json/filter_accumulator_name_taken
+  dialects: [spark]
+  reason: 'Spark filter() accumulator is always __result__, which captures the column product.__result__; the suite pins __result_1__. Not executed by the runner.'

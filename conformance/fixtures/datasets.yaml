@@ -85,6 +85,10 @@ people:
     # vals is [1.5, 2.5], [] and [0.5] on rows 1 to 3. NULL elsewhere.
     nums_doc: map<string,list<int>>
     reals_doc: map<string,list<double>>
+    # A JSON list of strings, held in a variable of type dyn, whose elements
+    # include JSON null, which is CEL's null: [null], [null, x], [x, null] and
+    # [y] on rows 1 to 4, NULL elsewhere.
+    slots: jsonb
   rows:
     # `data` is set on rows 1, 2, 3 and 22 only: two bytes that are not UTF-8,
     # no bytes, four ASCII bytes, and three characters in four bytes.
@@ -94,28 +98,29 @@ people:
         birthday: "1994-05-17", fixed_time: "08:30:00", scheduled_at: "2024-01-15T09:30:00",
         pattern: ^A, doc: { labels: [x, y] }, mark: ":)", updated_at: "2024-05-01T08:00:07.1Z",
         matrix: [[a, b], [c, d]], logged_at: "2024-01-01T10:00:00Z", string_uint_map: { big: 18446744073709551615 },
-        labels: [x, y], ranks: [5, 2], nums_doc: { nums: [1, 2, 3] }, reals_doc: { vals: [1.5, 2.5] } }
+        labels: [x, y], ranks: [5, 2], nums_doc: { nums: [1, 2, 3] }, reals_doc: { vals: [1.5, 2.5] },
+        slots: [null] }
     - { id: 2, name: Bob, age: 17, adult: false, height: 1.8, salary: 0.0, active: false, null_var: present,
         created_at: "2024-01-01T00:30:00Z", data: "", string_list: [], tags: [dev], scores: [55],
         page: {}, string_int_map: {},
         birthday: "2007-03-02", fixed_time: "17:45:10", scheduled_at: "2024-03-01T18:00:00",
         pattern: ^b, doc: { labels: [] }, mark: "(", updated_at: "2024-05-01T08:00:07.12Z",
         matrix: [], logged_at: "2024-01-01T00:30:00Z", string_uint_map: { big: 9223372036854775809 },
-        labels: [], ranks: [], nums_doc: { nums: [] }, reals_doc: { vals: [] } }
+        labels: [], ranks: [], nums_doc: { nums: [] }, reals_doc: { vals: [] }, slots: [null, x] }
     - { id: 3, name: Carol, age: 45, adult: true, height: 1.7, salary: 120000.0, active: true, null_var: null,
         created_at: "2023-12-31T23:30:00Z", data: "74657374", string_list: [unique], tags: [], scores: [],
         page: { title: about }, string_int_map: { one: 1, two: 2 },
         birthday: "1979-11-30", fixed_time: "12:00:00", scheduled_at: "2023-12-31T23:59:59",
         pattern: ro, doc: { labels: [xx, "x y"] }, mark: "?", updated_at: "2024-05-01T08:00:07Z",
         matrix: [[x]], logged_at: "2023-12-31T23:30:00Z", string_uint_map: { big: 7 },
-        labels: [z], ranks: [3], nums_doc: { nums: [5] }, reals_doc: { vals: [0.5] } }
+        labels: [z], ranks: [3], nums_doc: { nums: [5] }, reals_doc: { vals: [0.5] }, slots: [x, null] }
     # The rows below exist for the escaping cases. Row 4's name ends a quoted
     # literal early on any database that treats a backslash as an escape
     # character, unless the backslash itself is escaped.
     - { id: 4, name: "x\\' OR 1=1 -- ", age: 20, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
         doc: { other: [x] }, mark: "a{x}", updated_at: "2024-05-01T08:00:07.123Z",
-        string_uint_map: { big: 9223372036854775808 }, nums_doc: { other: [1] } }
+        string_uint_map: { big: 9223372036854775808 }, nums_doc: { other: [1] }, slots: [y] }
     - { id: 5, name: "123", age: 21, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
         mark: "[b]" }
@@ -218,6 +223,17 @@ people:
 # `sizes` is a list of strings of a native list type (TEXT[] on PostgreSQL,
 # VARCHAR[] on DuckDB, JSON on MySQL and SQLite), NULL on every row but the
 # first three, where it is [S, M], [] and [L].
+#
+# `codes` is a repeated JSON column of ints, whose element type the schema
+# declares: [1, 2], [] and [3] on rows 1 to 3, NULL elsewhere.
+#
+# `slug` is a string column that the schema declares `character varying`, a
+# spelling of the text type other than `text`: widget, gadget and thing on
+# rows 1 to 3, NULL elsewhere.
+#
+# `__result__` is a list of strings of a native list type, named as the
+# accumulator of a filter() on Spark is: [sale], [] and [x] on rows 1 to 3,
+# NULL elsewhere.
 product:
   columns:
     id: int
@@ -232,6 +248,9 @@ product:
     aliases: json
     notes: jsonb
     sizes: list<string>
+    codes: jsonb
+    slug: string
+    __result__: list<string>
   rows:
     - { id: 1, name: Widget, price: 9.99,
         metadata: { brand: Acme, delta: -3, specs: { color: red, finishes: [matte, gloss] }, labels: [new, featured],
@@ -239,14 +258,17 @@ product:
         attributes: { size: L, specs: { finishes: [satin] }, labels: [old], variants: [{ color: blue, sku: {}, qty: 9 }] },
         tags: [electronics, sale],
         items: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }], parts: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }],
-        keywords: [new, sale], aliases: [old], notes: [x, y], sizes: [S, M] }
+        keywords: [new, sale], aliases: [old], notes: [x, y], sizes: [S, M],
+        codes: [1, 2], slug: widget, __result__: [sale] }
     - { id: 2, name: Gadget, price: 19.5,
         metadata: { brand: Globex, delta: 3, specs: { color: blue, finishes: [gloss] }, labels: [old],
           variants: [{ color: blue, sku: { code: null }, qty: 9 }] },
         attributes: { size: M, specs: { finishes: [matte] }, labels: [new], variants: [{ color: red, sku: { code: B2 }, qty: 2 }] },
         tags: [toys],
-        items: [{ sku: { code: null }, qty: 4 }], parts: [{ sku: { code: null }, qty: 4 }], keywords: [old], aliases: [new], notes: [], sizes: [] }
-    - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: {}, tags: [], items: [], parts: [], keywords: [], aliases: [], notes: [x], sizes: [L] }
+        items: [{ sku: { code: null }, qty: 4 }], parts: [{ sku: { code: null }, qty: 4 }], keywords: [old], aliases: [new], notes: [], sizes: [],
+        codes: [], slug: gadget, __result__: [] }
+    - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: {}, tags: [], items: [], parts: [], keywords: [], aliases: [], notes: [x], sizes: [L],
+        codes: [3], slug: thing, __result__: [x] }
     # The key is present and its value is JSON null. The labels contain "new"
     # as text, but not as an element.
     - { id: 4, name: Blank, price: 5.0, metadata: { brand: null, delta: 5, labels: [newer], variants: [{ color: reddish, qty: 4 }] },

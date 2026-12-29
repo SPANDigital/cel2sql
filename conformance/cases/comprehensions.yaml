@@ -1131,3 +1131,29 @@
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
+
+- id: comprehensions/map_all_null_list
+  note: |-
+    all() over map() of a list column. Row 28's string_list is NULL, which is CEL's null, and CEL fails on map() of null and on the all() after it. The subquery of map() gives no rows there, so the mapped list is empty and its all() true, which selected row 28. The NULL test of map() of a list is the test of that list, and all() over a list with a test is guarded wherever it is: CASE WHEN string_list IS NOT NULL THEN ... END (SPEC.md, "NULL list columns", "NULL lists in a concatenation"). Row 1's string_list holds a. BigQuery stores no NULL array, and a list column is not guarded there. Spark's transform() and forall() of a NULL array are NULL. OpenSearch has no all().
+  cel: |-
+    string_list.map(x, x).all(y, y != "a")
+  env: default
+  sql:
+    postgresql: |-
+      CASE WHEN string_list IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS x)) AS y WHERE NOT (y IS DISTINCT FROM 'a')) END
+    mysql: |-
+      CASE WHEN string_list IS NOT NULL THEN (SELECT COUNT(*) FROM (SELECT x.value AS value FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x) AS y WHERE NOT (NOT (y.value <=> 'a'))) = 0 END
+    sqlite: |-
+      CASE WHEN string_list IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each((SELECT json_group_array(x.value) FROM json_each(string_list) AS x)) AS y WHERE NOT (y.value IS NOT 'a')) END
+    duckdb: |-
+      CASE WHEN string_list IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x))) AS _t(y) WHERE NOT (y IS DISTINCT FROM 'a')) END
+    bigquery: |-
+      NOT EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(string_list) AS x)) AS y WHERE NOT (y IS DISTINCT FROM 'a'))
+    spark: |-
+      forall(transform(string_list, x -> x), y -> NOT (y <=> 'a'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29]

@@ -1283,3 +1283,106 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: strings/string_columns_concat
+  note: |-
+    Two string columns joined by +. Both are strings, so the + is a concatenation, with no literal on either side to say so (SPEC.md, "Addition and concatenation"). A port without a type checker takes the type of each from the columns of the dataset, both string. Only row 1 is Alice.
+  cel: |-
+    name + name == "AliceAlice"
+  env: default
+  sql:
+    postgresql: |-
+      name || name = 'AliceAlice'
+    mysql: |-
+      CONCAT(name, name) = 'AliceAlice'
+    sqlite: |-
+      name || name = 'AliceAlice'
+    duckdb: |-
+      name || name = 'AliceAlice'
+    bigquery: |-
+      name || name = 'AliceAlice'
+    spark: |-
+      concat(name, name) = 'AliceAlice'
+    opensearch: |-
+      CONCAT(name, name) = 'AliceAlice'
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: strings/schema_text_columns_concat
+  note: |-
+    Two columns of a row-typed variable whose schema declares them text, joined by +. A column whose declared type is of the text family is a string (SPEC.md, "Addition and concatenation"), so the + is a concatenation; written as +, a port without a type checker added two strings. Only row 1 of product is Widget.
+  cel: |-
+    product.name + product.name == "WidgetWidget"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.name || product.name = 'WidgetWidget'
+    mysql: |-
+      CONCAT(product.name, product.name) = 'WidgetWidget'
+    sqlite: |-
+      product.name || product.name = 'WidgetWidget'
+    duckdb: |-
+      product.name || product.name = 'WidgetWidget'
+    bigquery: |-
+      product.name || product.name = 'WidgetWidget'
+    spark: |-
+      concat(product.name, product.name) = 'WidgetWidget'
+    opensearch: |-
+      CONCAT(product.name, product.name) = 'WidgetWidget'
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: strings/schema_text_column_concat_json_value
+  note: |-
+    A text column of a row-typed variable plus a field of a JSON column, a dyn value. The text column says the + is a concatenation (SPEC.md, "Addition and concatenation"), and the JSON value is read as text. On PostgreSQL and DuckDB the access is in parentheses after || (SPEC.md, "JSON access on DuckDB"). Only row 1 of product is Widget, whose brand is Acme; rows 3 and 5 to 7 have no brand, and CEL fails there.
+  cel: |-
+    product.name + product.metadata.brand == "WidgetAcme"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.name || (product.metadata->>'brand') = 'WidgetAcme'
+    mysql: |-
+      CONCAT(product.name, product.metadata->>'$.brand') = 'WidgetAcme'
+    sqlite: |-
+      product.name || json_extract(product.metadata, '$.brand') = 'WidgetAcme'
+    duckdb: |-
+      product.name || (product.metadata->>'brand') = 'WidgetAcme'
+    bigquery: |-
+      product.name || JSON_VALUE(product.metadata, '$.brand') = 'WidgetAcme'
+    spark: |-
+      concat(product.name, get_json_object(product.metadata, '$.brand')) = 'WidgetAcme'
+    opensearch: |-
+      CONCAT(product.name, product.metadata.brand) = 'WidgetAcme'
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: strings/schema_varchar_column_concat
+  note: |-
+    A text column plus a column whose schema declares it character varying, another spelling of the text type. Every type of the text family, in any case, is a string (SPEC.md, "Addition and concatenation"), so the + is a concatenation. product.slug is widget, gadget and thing on rows 1 to 3; only row 1 is Widget.
+  cel: |-
+    product.name + product.slug == "Widgetwidget"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.name || product.slug = 'Widgetwidget'
+    mysql: |-
+      CONCAT(product.name, product.slug) = 'Widgetwidget'
+    sqlite: |-
+      product.name || product.slug = 'Widgetwidget'
+    duckdb: |-
+      product.name || product.slug = 'Widgetwidget'
+    bigquery: |-
+      product.name || product.slug = 'Widgetwidget'
+    spark: |-
+      concat(product.name, product.slug) = 'Widgetwidget'
+    opensearch: |-
+      CONCAT(product.name, product.slug) = 'Widgetwidget'
+  rows:
+    dataset: product
+    ids: [1]
