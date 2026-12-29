@@ -839,7 +839,7 @@ cel2sql is implemented in five languages. Every implementation converts CEL to S
 | .NET | [Cel2Sql.NET](https://github.com/SPANDigital/Cel2Sql.NET) | `Cel2Sql` (not yet on NuGet) | build from source |
 | Rust | [cel2sql-rs](https://github.com/SPANDigital/cel2sql-rs) | [`cel2sql`](https://crates.io/crates/cel2sql) | `cargo add cel2sql` |
 
-This library pins suite [v0.21.0](https://github.com/SPANDigital/cel2sql-conformance/releases/tag/v0.21.0) in `conformance/VERSION` and passes every case. See how every implementation does on each case on the [parity page](https://spandigital.github.io/cel2sql-conformance/parity.html), and this library's known gaps in [`conformance/gaps.yaml`](conformance/gaps.yaml).
+This library pins suite [v0.22.0](https://github.com/SPANDigital/cel2sql-conformance/releases/tag/v0.22.0) in `conformance/VERSION` and passes every case but 21, whose text predates the suite's own rule for repeated JSON fields and awaits suite v0.22.1. The rows runner takes engine versions from `CEL2SQL_CONFORMANCE_POSTGRESQL_VERSION` and `CEL2SQL_CONFORMANCE_MYSQL_VERSION`. See how every implementation does on each case on the [parity page](https://spandigital.github.io/cel2sql-conformance/parity.html), and this library's known gaps in [`conformance/gaps.yaml`](conformance/gaps.yaml).
 
 ## License
 

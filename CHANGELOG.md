@@ -1,6 +1,24 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+The defects that conformance suite v0.22.0 found (its SPEC.md, "NULL lists in a concatenation", "Lists of lists", "NULL list columns", "JSON uints", "Integer division", "Duration accessors", "Timestamp accessors", "Computed list indexes", "JSON lists", "Negation as an operand" and "Comprehensions on Spark"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
+- **A concatenation of lists is NULL where a list is.** PostgreSQL's `||` takes a NULL array as an empty one, so `size(string_list + ["x"]) == 1` selected a row whose list is NULL; it is `CASE WHEN T(a) AND T(b) THEN a || b END`, `T` the NULL test of each operand (per branch for a conditional, the source list for `map()`/`filter()`). On MySQL and DuckDB a `map()`/`filter()` operand of `+`, or a branch of a conditional that is one, is guarded in place. `size()` of `map()`/`filter()` over a conditional or a concatenation is guarded by `T`. An empty literal operand is left out (`l + []` is `l`; `ARRAY[]` failed on PostgreSQL).
+- **Lists of lists**: `size()` of a list-of-lists column on PostgreSQL is `COALESCE(ARRAY_LENGTH(x, 1), CARDINALITY(x))` (`CARDINALITY` counted every scalar); BigQuery refuses a list of lists.
+- **Schema list fields are guarded as list columns are**: a native repeated field (`product.sizes`) and a repeated JSON field (`product.notes`, `product.tags`, `product.items`) get `all()` guarded everywhere, `exists()`/`exists_one()` and membership away from the top, and `size()` of `map()`/`filter()`. The unguarded forms selected rows whose list is NULL.
+- **JSON uints** are cast to exact types: `NUMERIC` on PostgreSQL and BigQuery, `UNSIGNED` on MySQL, `UBIGINT` on DuckDB, `DECIMAL(20, 0)` on Spark; division is `DIV(a, b)` on PostgreSQL. A `DOUBLE` rounded 2^63 + 1 to 2^63. Spark refuses a uint division, SQLite and OpenSearch any JSON uint; BigQuery writes a uint literal above 2^63 - 1 as `NUMERIC '...'`.
+- **SQLite `%` is `%`**: its `MOD()` is a REAL, wrong above 2^53.
+- **Duration accessors are totals**: `duration("90m").getMinutes()` is 90, not 30: `TRUNC(EXTRACT(EPOCH FROM d) / 60)` on PostgreSQL and DuckDB, `DIV(UNIX_MICROS(TIMESTAMP_MICROS(0) + d), n)` on BigQuery, `unix_micros(timestamp_micros(0) + d) div n` on Spark; refused on MySQL, SQLite and OpenSearch.
+- **Spark**: zone accessors use `from_utc_timestamp(x, zone)` (`AT TIME ZONE` does not parse); every list index is `get(L, i)` (`L[i]` failed the query under ANSI mode); a `filter()` whose predicate can fail is `CASE WHEN forall(L, x -> (p) IS NOT NULL) THEN filter(L, x -> p) END`; a field of a row in a list of rows has the failure test `r IS NOT NULL`.
+- **`NOT` as a comparison operand is parenthesised**: `active = (NOT adult)` (a syntax error on MySQL and Spark without them), `active = (adult = false)` on OpenSearch.
+- **An index into a JSON list is a step of the path**: `doc->'labels'->>0` on PostgreSQL (was `doc->>'labels'[1]`, a syntax error), `doc->>'$.labels[0]'` on MySQL, and so on.
+
+### Changed
+- **BEHAVIOUR CHANGE: newly rejected** (`ErrUnsupportedDialectFeature`): duration accessors on MySQL, SQLite and OpenSearch; JSON uints on SQLite and OpenSearch, and their division on Spark; lists of lists on BigQuery. **Who is affected:** callers converting such expressions, who got SQL that gave wrong results.
+- **BEHAVIOUR CHANGE: SQL text changes users may notice**: the guards above (concatenations on PostgreSQL, schema list fields on every dialect, Spark `filter()`), SQLite `%`, Spark `get()` and `from_utc_timestamp`, duration accessors, JSON uint casts, parenthesised `NOT` operands and JSON list indexes. **Who is affected:** callers comparing the SQL text.
+- New optional dialect interfaces carry these rules, so `dialect.Dialect` does not change: `dialect.ListConcatNullGuarder` (PostgreSQL), `dialect.BuiltListConcatOperandGuarder` (MySQL, DuckDB), `dialect.NestedListsDialect` (BigQuery), `dialect.JSONUintDialect` (every dialect; SQLite and OpenSearch refuse, Spark refuses division), `dialect.UintLiteralWriter` (BigQuery), `dialect.DurationAccessorWriter` (PostgreSQL, DuckDB, BigQuery, Spark) and `dialect.JSONListIndexWriter` (all but OpenSearch). SQLite now implements `dialect.ModuloOperatorDialect` and no longer `dialect.IntegerDivisionOperandCaster`.
+- **Conformance suite updated to v0.22.0**: 481 cases. The runner builds the new `unsigned` and `row-lists` environments and takes the PostgreSQL and MySQL image tags from `CEL2SQL_CONFORMANCE_<ENGINE>_VERSION`. `conformance/gaps.yaml` lists 21 existing cases on `product.tags`/`product.items` that still expect no guard over a repeated JSON field, contradicting SPEC.md's rule; they await suite v0.22.1 (text only, rows pass on every engine).
+
 
 ## [4.19.0] - 2026-12-29
 ### Fixed
