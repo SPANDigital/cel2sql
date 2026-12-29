@@ -863,6 +863,22 @@ func (d *Dialect) WriteJSONArraySource(w *strings.Builder, asText bool, writeArr
 	return nil
 }
 
+// WriteJSONIndexNullTest writes json_type(base->'a'->n) = 'NULL'. It
+// implements dialect.JSONIndexNullTestWriter.
+func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string, index int64) error {
+	w.WriteString("json_type(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	for _, field := range path {
+		w.WriteString("->'")
+		w.WriteString(escapeJSONFieldName(field))
+		w.WriteString("'")
+	}
+	fmt.Fprintf(w, "->%d) = 'NULL'", index)
+	return nil
+}
+
 // WriteJSONNullTest writes json_type(base->'k') = 'NULL', the access read as
 // JSON as WriteJSONPathAccess writes it, so a path of more than one field is
 // in parentheses. It implements dialect.JSONNullTestWriter. ->> gives SQL NULL

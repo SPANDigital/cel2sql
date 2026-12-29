@@ -52,6 +52,7 @@ type ConvertOption func(*convertOptions)
 type convertOptions struct {
 	schemas          map[string]schema.Schema
 	jsonVars         map[string]bool   // Variable names that are JSONB columns
+	envVars          map[string]bool   // Names of the variables of the CEL environment
 	columnAlias      map[string]string // CEL variable name → SQL column name
 	ctx              context.Context
 	logger           *slog.Logger
@@ -107,6 +108,34 @@ func WithJSONVariables(vars ...string) ConvertOption {
 		}
 		for _, v := range vars {
 			o.jsonVars[v] = true
+		}
+	}
+}
+
+// WithVariables names the variables of the CEL environment the expression
+// was checked in. The converter is not given the environment, and a
+// variable the expression does not name is otherwise unknown to it.
+//
+// On PostgreSQL the alias of a comprehension over a JSON array names its
+// column, AS x(x), when the iteration variable has the name of a variable of
+// the environment: AS x alone names only the row, and x in the predicate
+// would find the column x of the table (conformance SPEC.md, "JSON lists").
+// Name every variable here so that this holds for a variable the expression
+// does not use elsewhere too. The names of a cel.Env are those of its
+// Variables().
+//
+// Example:
+//
+//	sql, err := cel2sql.Convert(ast, cel2sql.WithVariables("name", "age", "doc"))
+//	// CEL: doc.labels.exists(age, age == "x")
+//	// SQL: EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS age(age) WHERE age = 'x')
+func WithVariables(names ...string) ConvertOption {
+	return func(o *convertOptions) {
+		if o.envVars == nil {
+			o.envVars = make(map[string]bool, len(names))
+		}
+		for _, n := range names {
+			o.envVars[n] = true
 		}
 	}
 }
@@ -334,6 +363,7 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 		typeMap:      checkedExpr.TypeMap,
 		schemas:      options.schemas,
 		jsonVars:     options.jsonVars,
+		envVars:      options.envVars,
 		columnAlias:  options.columnAlias,
 		ctx:          options.ctx,
 		logger:       options.logger,
@@ -423,6 +453,7 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 		typeMap:          checkedExpr.TypeMap,
 		schemas:          options.schemas,
 		jsonVars:         options.jsonVars,
+		envVars:          options.envVars,
 		columnAlias:      options.columnAlias,
 		ctx:              options.ctx,
 		logger:           options.logger,
@@ -500,6 +531,7 @@ type converter struct {
 	typeMap          map[int64]*exprpb.Type
 	schemas          map[string]schema.Schema
 	jsonVars         map[string]bool   // Variable names that are JSONB columns
+	envVars          map[string]bool   // Names of the variables of the CEL environment (WithVariables)
 	columnAlias      map[string]string // CEL variable name → SQL column name
 	ctx              context.Context
 	logger           *slog.Logger
@@ -603,6 +635,9 @@ type converter struct {
 	jsonConcatOperands map[int64]bool
 	// listNullTests caches hasListNullTest by expression id.
 	listNullTests map[int64]bool
+	// accumulatorNames caches, by expression id, the accumulator-like names
+	// an expression references (accumulatorNamesIn).
+	accumulatorNames map[int64][]string
 	// failureTests counts the failure tests written (null_safe_elements.go),
 	// so that a Spark filter() can tell whether its predicate has one.
 	failureTests int
@@ -3895,7 +3930,10 @@ func (con *converter) writeJSONArraySource(isJSONB, asText bool, writeArray func
 	}
 	con.str.WriteString(" AS ")
 	con.str.WriteString(iterVar)
-	if n, ok := con.dialect.(dialect.JSONSourceColumnNamer); ok && n.NamesJSONSourceColumn() && con.isEnvironmentName(iterVar) {
+	// The range is written in the scope around the comprehension
+	// (inOuterScope), so iterVars says whether an enclosing comprehension
+	// binds the name: an outer element is a name the alias collides with too.
+	if n, ok := con.dialect.(dialect.JSONSourceColumnNamer); ok && n.NamesJSONSourceColumn() && (con.isEnvironmentName(iterVar) || con.iterVars[iterVar]) {
 		con.str.WriteString("(")
 		con.str.WriteString(iterVar)
 		con.str.WriteString(")")
@@ -3904,14 +3942,14 @@ func (con *converter) writeJSONArraySource(isJSONB, asText bool, writeArray func
 }
 
 // isEnvironmentName reports whether name is known to be a name an outer
-// reference may be written with: a JSON variable (WithJSONVariables), a table
-// of the schemas (WithSchemas), the SQL name of a column alias
-// (WithColumnAliases), or a variable the expression names outside any
-// comprehension that binds it. The converter is not given the environment,
-// so a variable the expression does not name and no option declares is not
-// known.
+// reference may be written with: a variable of the environment
+// (WithVariables), a JSON variable (WithJSONVariables), a table of the
+// schemas (WithSchemas), the SQL name of a column alias (WithColumnAliases),
+// or a variable the expression names outside any comprehension that binds
+// it. The converter is not given the environment, so a variable the
+// expression does not name and no option declares is not known.
 func (con *converter) isEnvironmentName(name string) bool {
-	if con.jsonVars[name] {
+	if con.jsonVars[name] || con.envVars[name] {
 		return true
 	}
 	if _, ok := con.schemas[name]; ok {

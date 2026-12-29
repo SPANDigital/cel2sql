@@ -670,6 +670,23 @@ type JSONNullTestWriter interface {
 	WriteJSONNullTest(w *strings.Builder, isJSONB bool, writeBase func() error, path []string) error
 }
 
+// JSONIndexNullTestWriter is an optional interface for a dialect that can
+// tell a JSON null element of a JSON list from a missing one. An element of a
+// list whose type says nothing of its elements (a dyn JSON variable, a
+// repeated JSON column without an element type) is a dyn value, and an index
+// is a step of the JSON path as a key is: it gets the test of
+// JSONNullTestWriter (conformance SPEC.md, "Missing keys and JSON null").
+// An index past the end, or a missing list, gives a NULL type, so the test is
+// not TRUE there. A dialect that does not implement it gets the comparison
+// alone.
+type JSONIndexNullTestWriter interface {
+	// WriteJSONIndexNullTest writes the condition that the element at index
+	// of the list read by the fields of path below the JSON value writeBase
+	// writes is JSON null. isJSONB is false for a PostgreSQL json value.
+	// For PostgreSQL: jsonb_typeof(base->0) = 'null'.
+	WriteJSONIndexNullTest(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, index int64) error
+}
+
 // AnyOfComparisonWriter is an optional interface for a dialect whose
 // optimizer may rewrite TRUE IN (SELECT p FROM <elements>) and
 // FALSE NOT IN (...), the forms of exists() and all() over a list of objects
@@ -1126,11 +1143,15 @@ type HigherOrderStrictFilterWriter interface {
 	// WriteHigherOrderStrictFilter writes the elements of the list writeList
 	// writes on which the predicate writeBody writes, with iterVar bound to
 	// the element, is true, and NULL where it is NULL on any element.
-	// elemType is the CEL type name of an element, as WriteTypeName takes it.
+	// elemType is the CEL type name of an element, as WriteTypeName takes it,
+	// or empty where the type of an element is not known (a dyn list, a
+	// repeated JSON column without an element type). accumulator is the name
+	// of the accumulator, which no name the list or the predicate references
+	// takes. writeList may be called twice.
 	// For Spark: aggregate(L, CAST(array() AS ARRAY<T>), (__result__, x) ->
 	// CASE p WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN
-	// __result__ END).
-	WriteHigherOrderStrictFilter(w *strings.Builder, writeList func() error, elemType, iterVar string, writeBody func() error) error
+	// __result__ END), with slice(L, 1, 0) as the start where T is not known.
+	WriteHigherOrderStrictFilter(w *strings.Builder, writeList func() error, elemType, iterVar, accumulator string, writeBody func() error) error
 }
 
 // DurationPrecisionDialect is an optional interface for a dialect that keeps

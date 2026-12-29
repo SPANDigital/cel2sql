@@ -104,6 +104,16 @@ func buildEnv(name string, spec environment, stringsExt bool) (*builtEnv, error)
 	if name != envDefault && len(spec.Functions) > 0 {
 		return nil, fmt.Errorf("environment %q declares functions, which this runner reads for %q only", name, envDefault)
 	}
+	// SPEC.md, "JSON lists": a loop variable named like any variable of the
+	// environment, used elsewhere or not, collides with it.
+	if len(spec.Variables) > 0 {
+		names := make([]string, 0, len(spec.Variables))
+		for n := range spec.Variables {
+			names = append(names, n)
+		}
+		slices.Sort(names)
+		built.opts = append(built.opts, cel2sql.WithVariables(names...))
+	}
 	if jsonVars := mapVariables(spec.Variables); len(jsonVars) > 0 {
 		built.opts = append(built.opts, cel2sql.WithJSONVariables(jsonVars...))
 	}

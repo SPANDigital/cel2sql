@@ -1,6 +1,20 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+The defects that conformance suite v0.24.0 found (its SPEC.md, "JSON lists", "Missing keys and JSON null", "NULL list columns" and "Comprehensions on Spark"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
+- **PostgreSQL: an inner loop variable with the name of an outer one gets its own column.** `["outer"].exists(x, labels.exists(x, x == "z"))` wrote `jsonb_array_elements_text(labels) AS x`, where `x` found the outer element and selected nothing; it is `AS x(x)`. The same holds for a loop variable named like any variable of the environment, used elsewhere or not, once the variables are named with the new `WithVariables` option: `doc.labels.exists(age, age == "x")` compared the int column `age` with `'x'` and failed.
+- **A JSON null element of a dyn JSON list is CEL's null.** `slots[0] != "x"` was `slots->>0 != 'x'`, NULL for a JSON null element where CEL is true; it is `CASE WHEN jsonb_typeof(slots->0) = 'null' THEN TRUE ELSE slots->>0 != 'x' END` (and `THEN FALSE` for `==` below the top), on every dialect but OpenSearch. An index past the end is still NULL.
+- **`all()` over `map()`/`filter()` of a list that may be NULL is guarded** by the NULL test of that list, and `exists()`/`exists_one()` below the top: the subquery of `map()` over a NULL list gives no rows, so `labels.map(x, x).all(y, y == "x")` selected every row whose labels are missing.
+- **Spark `filter()` accumulator and start value.** The accumulator of the single-pass `aggregate()` is `__result__`, or the first of `__result_1__`, `__result_2__`, ... that the list, the predicate, the iteration variable and enclosing lambdas leave free: a column named `__result__` was captured. Where the type of an element is not known (a `dyn` list, a repeated JSON column without `element_type`) the start is `slice(L, 1, 0)`, not `CAST(array() AS ARRAY<STRING>)`.
+
+### Added
+- `WithVariables(names ...string)`: the names of the variables of the CEL environment (`env.Variables()`), which the converter is not otherwise given.
+
+### Changed
+- **BEHAVIOUR CHANGE: SQL text changes users may notice**: PostgreSQL JSON source aliases (`AS x(x)`), JSON-null tests on dyn list indexes, guards on comprehensions over `map()`/`filter()`, and the Spark `filter()` accumulator and start. **Who is affected:** callers comparing the SQL text.
+- New optional dialect interface `dialect.JSONIndexNullTestWriter` (all but OpenSearch). **BREAKING for custom dialects only:** `dialect.HigherOrderStrictFilterWriter.WriteHigherOrderStrictFilter`, added in 4.21.0, takes the accumulator name, and an empty element type where it is not known.
+- **Conformance suite updated to v0.24.0**: 562 cases. The runner names every declared variable to `WithVariables`; `conformance/gaps.yaml` is empty.
 
 ## [4.21.0] - 2026-12-29
 ### Fixed

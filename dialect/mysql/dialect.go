@@ -881,6 +881,19 @@ func (d *Dialect) WriteListSubquerySource(w *strings.Builder, writeElement, writ
 	return nil
 }
 
+// WriteJSONIndexNullTest writes JSON_TYPE(base->'$.a[n]') = 'NULL'. It
+// implements dialect.JSONIndexNullTestWriter.
+func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string, index int64) error {
+	w.WriteString("JSON_TYPE(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString("->'")
+	writeJSONIndexPath(w, path, index)
+	w.WriteString("') = 'NULL'")
+	return nil
+}
+
 // WriteJSONNullTest writes JSON_TYPE(base->'$.a.b') = 'NULL'. It implements
 // dialect.JSONNullTestWriter. ->> gives the text null for a JSON null, which
 // compares as CEL does except with the string "null"; the JSON type tells a

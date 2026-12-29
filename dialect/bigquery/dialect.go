@@ -798,6 +798,22 @@ func (d *Dialect) WriteStringPosition(w *strings.Builder, writeHaystack, writeNe
 	return nil
 }
 
+// WriteJSONIndexNullTest writes JSON_TYPE(JSON_QUERY(base, '$.a[n]')) =
+// 'null'. It implements dialect.JSONIndexNullTestWriter.
+func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string, index int64) error {
+	w.WriteString("JSON_TYPE(JSON_QUERY(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString(", '$")
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
+	fmt.Fprintf(w, "[%d]')) = 'null'", index)
+	return nil
+}
+
 // WriteJSONNullTest writes JSON_TYPE(JSON_QUERY(base, '$.k')) = 'null', one
 // JSON_QUERY for each field of the path. It implements
 // dialect.JSONNullTestWriter. JSON_VALUE gives SQL NULL for a JSON null and for

@@ -131,6 +131,7 @@ sql, err := cel2sql.Convert(ast,
 - `WithSchemas(map[string]pg.Schema)` - Provide table schemas for JSON detection
 - `WithJSONVariables(vars ...string)` - Declare CEL variables that map to flat JSONB columns
 - `WithColumnAliases(map[string]string)` - Map CEL variable names to different SQL column names
+- `WithVariables(names ...string)` - Name the variables of the CEL environment (e.g. from `env.Variables()`), so that a loop variable named like one that the expression does not otherwise use still gets its own column on PostgreSQL (`AS age(age)`)
 - `WithContext(context.Context)` - Enable cancellation and timeouts
 - `WithLogger(*slog.Logger)` - Enable structured logging
 - `WithMaxDepth(int)` - Set custom recursion depth limit (default: 100)
@@ -839,7 +840,7 @@ cel2sql is implemented in five languages. Every implementation converts CEL to S
 | .NET | [Cel2Sql.NET](https://github.com/SPANDigital/Cel2Sql.NET) | `Cel2Sql` (not yet on NuGet) | build from source |
 | Rust | [cel2sql-rs](https://github.com/SPANDigital/cel2sql-rs) | [`cel2sql`](https://crates.io/crates/cel2sql) | `cargo add cel2sql` |
 
-This library pins suite [v0.23.1](https://github.com/SPANDigital/cel2sql-conformance/releases/tag/v0.23.1) in `conformance/VERSION` and passes every case. The rows runner takes engine versions from `CEL2SQL_CONFORMANCE_POSTGRESQL_VERSION` and `CEL2SQL_CONFORMANCE_MYSQL_VERSION`. See how every implementation does on each case on the [parity page](https://spandigital.github.io/cel2sql-conformance/parity.html), and this library's known gaps in [`conformance/gaps.yaml`](conformance/gaps.yaml).
+This library pins suite [v0.24.0](https://github.com/SPANDigital/cel2sql-conformance/releases/tag/v0.24.0) in `conformance/VERSION` and passes every case. The rows runner takes engine versions from `CEL2SQL_CONFORMANCE_POSTGRESQL_VERSION` and `CEL2SQL_CONFORMANCE_MYSQL_VERSION`. See how every implementation does on each case on the [parity page](https://spandigital.github.io/cel2sql-conformance/parity.html), and this library's known gaps in [`conformance/gaps.yaml`](conformance/gaps.yaml).
 
 ## License
 
