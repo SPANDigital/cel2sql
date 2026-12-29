@@ -998,13 +998,13 @@
 
 - id: comprehensions/filter_not_equals_missing_key
   note: |-
-    size() of filter() whose predicate compares the element by != with a value of a map variable that may be missing. CEL fails on rows 15 and 16, whose lists have elements and whose page has no title, and on row 28; rows whose lists are empty give 0 without evaluating the predicate. On Spark != of an element is tested wherever it is, and is NULL where the title is missing (SPEC.md, "Comprehensions on Spark"); but filter() drops an element on which the predicate is NULL, and the size of the empty result, 0, selected rows 15 and 16 (3.5.3 and 4.3.0, with and without ANSI mode). So a filter() whose predicate has a failure test is written as exists_one() over a list of objects is: CASE WHEN forall(L, x -> (p) IS NOT NULL) THEN filter(L, x -> p) END, NULL unless the predicate is not NULL on every element. The other dialects pass over the NULL predicate in the subquery, select rows 15 and 16, and are not asserted. The case has no rows, since only its Spark text is asserted: CEL selects rows 2, 4 to 14, 17 to 27 and 29 of people, and so does the Spark text.
+    size() of filter() whose predicate compares the element by != with a value of a map variable that may be missing. CEL fails on rows 15 and 16, whose lists have elements and whose page has no title, and on row 28; rows whose lists are empty give 0 without evaluating the predicate. On Spark != of an element is tested wherever it is, and is NULL where the title is missing (SPEC.md, "Comprehensions on Spark"); but filter() drops an element on which the predicate is NULL, and the size of the empty result, 0, selected rows 15 and 16 (3.5.3 and 4.3.0, with and without ANSI mode). So a filter() whose predicate has a failure test is written as exists_one() over a list of objects is: CASE WHEN forall(L, x -> (p) IS NOT NULL) THEN filter(L, x -> p) END, NULL unless the predicate is not NULL on every element. The other dialects pass over the NULL predicate in the subquery, select rows 15 and 16, and are not asserted. The case has no rows, since only its Spark text is asserted: CEL selects rows 2, 4 to 14, 17 to 27 and 29 of people, and so does the Spark text. Before v0.23.0 the Spark text was CASE WHEN forall(L, x -> (p) IS NOT NULL) THEN filter(L, x -> p) END, which writes the list and the predicate twice, so that filter() of filter() doubled at each level. It is one pass of aggregate(L, CAST(array() AS ARRAY<T>), (__result__, x) -> CASE p WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END), which is NULL once p is NULL on an element, and NULL for a NULL list; the Spark rows are the same (3.5.3 and 4.3.0, with and without ANSI mode; comprehensions/filter_nested_not_equals_missing_key; SPEC.md, "Comprehensions on Spark").
   cel: size(string_list.filter(x, x != page.title)) == 0
   env: default
   requires: [json]
   sql:
     spark: |-
-      array_size(CASE WHEN forall(string_list, x -> (CASE WHEN get_json_object(page, '$.title') IS NOT NULL THEN NOT (x <=> get_json_object(page, '$.title')) END) IS NOT NULL) THEN filter(string_list, x -> CASE WHEN get_json_object(page, '$.title') IS NOT NULL THEN NOT (x <=> get_json_object(page, '$.title')) END) END) = 0
+      array_size(aggregate(string_list, CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE CASE WHEN get_json_object(page, '$.title') IS NOT NULL THEN NOT (x <=> get_json_object(page, '$.title')) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 0
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1045,3 +1045,89 @@
   rows:
     dataset: people
     ids: [1, 3]
+
+- id: comprehensions/map_index_concat_column
+  note: |-
+    An element of map() over a list of strings, with a string result, plus a string column is a concatenation. On MySQL the JSON_ARRAYAGG of the map() is JSON, and its element is JSON_UNQUOTE(JSON_EXTRACT(..., '$[0]')); JSON_EXTRACT alone kept the quotes and selected nothing (8.0, 8.4). Only row 1's first element is a. OpenSearch has no list index.
+  cel: |-
+    string_list.map(x, x + "a")[0] + name == "aaAlice"
+  env: default
+  sql:
+    postgresql: |-
+      (ARRAY(SELECT x || 'a' FROM UNNEST(string_list) AS x))[1] || name = 'aaAlice'
+    mysql: |-
+      CONCAT(JSON_UNQUOTE(JSON_EXTRACT((SELECT JSON_ARRAYAGG(CONCAT(x.value, 'a')) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x), '$[0]')), name) = 'aaAlice'
+    sqlite: |-
+      json_extract((SELECT json_group_array(x.value || 'a') FROM json_each(string_list) AS x), '$[0]') || name = 'aaAlice'
+    duckdb: |-
+      ARRAY(SELECT x || 'a' FROM UNNEST(string_list) AS _t(x))[1] || name = 'aaAlice'
+    bigquery: |-
+      ARRAY(SELECT x || 'a' FROM UNNEST(string_list) AS x)[OFFSET(0)] || name = 'aaAlice'
+    spark: |-
+      concat(get(transform(string_list, x -> concat(x, 'a')), 0), name) = 'aaAlice'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: comprehensions/filter_index_concat_column
+  note: |-
+    An element of filter() over a list of strings plus a string column is a concatenation. On MySQL the element is JSON_UNQUOTE(JSON_EXTRACT(..., '$[0]')), as in comprehensions/map_index_concat_column. Only row 1's first element is a. OpenSearch has no list index.
+  cel: |-
+    string_list.filter(x, x != "")[0] + name == "aAlice"
+  env: default
+  sql:
+    postgresql: |-
+      (ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM ''))[1] || name = 'aAlice'
+    mysql: |-
+      CONCAT(JSON_UNQUOTE(JSON_EXTRACT((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> '')), '$[0]')), name) = 'aAlice'
+    sqlite: |-
+      json_extract((SELECT json_group_array(x.value) FROM json_each(string_list) AS x WHERE x.value IS NOT ''), '$[0]') || name = 'aAlice'
+    duckdb: |-
+      ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x IS DISTINCT FROM '')[1] || name = 'aAlice'
+    bigquery: |-
+      ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM '')[OFFSET(0)] || name = 'aAlice'
+    spark: |-
+      concat(get(filter(string_list, x -> NOT (x <=> '')), 0), name) = 'aAlice'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: comprehensions/map_index_shadowing_json_variable_plus_column
+  note: |-
+    An element of map() over a list of ints, whose iteration variable has the name of a JSON variable, page, plus an int column. Inside the comprehension page is the element, an int, and the element of the result is an int, so the + is addition, not a concatenation with a JSON value. Only row 1's first score is 90 and its age 30. OpenSearch has no list index.
+  cel: scores.map(page, page)[0] + age == 120
+  env: default
+  sql:
+    postgresql: (ARRAY(SELECT page FROM UNNEST(scores) AS page))[1] + age = 120
+    mysql: |-
+      JSON_EXTRACT((SELECT JSON_ARRAYAGG(page.value) FROM JSON_TABLE(scores, '$[*]' COLUMNS(value TEXT PATH '$')) AS page), '$[0]') + age = 120
+    sqlite: |-
+      json_extract((SELECT json_group_array(page.value) FROM json_each(scores) AS page), '$[0]') + age = 120
+    duckdb: ARRAY(SELECT page FROM UNNEST(scores) AS _t(page))[1] + age = 120
+    bigquery: ARRAY(SELECT page FROM UNNEST(scores) AS page)[OFFSET(0)] + age = 120
+    spark: get(transform(scores, page -> page), 0) + age = 120
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: comprehensions/filter_nested_not_equals_missing_key
+  note: |-
+    filter() of filter(), each with a predicate that can fail. On Spark such a filter() is a single pass of aggregate(), which names the list and the predicate once (SPEC.md, "Comprehensions on Spark"), so the inner filter() is written once, as the list of the outer one, and the text grows with the depth, not twice at each level as the CASE WHEN forall(...) form of v0.22 did. CEL fails on rows 15 and 16, whose lists have elements and whose page has no title, and on row 28; the Spark text was run on 3.5.3 and 4.3.0, with and without ANSI mode, and selects rows 2, 4 to 14, 17 to 27 and 29 of people. The other dialects pass over the NULL predicate in the subquery, and are not asserted.
+  cel: size(string_list.filter(x, x != page.title).filter(y, y != page.title)) == 0
+  env: default
+  requires: [json]
+  sql:
+    spark: |-
+      array_size(aggregate(aggregate(string_list, CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE CASE WHEN get_json_object(page, '$.title') IS NOT NULL THEN NOT (x <=> get_json_object(page, '$.title')) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END), CAST(array() AS ARRAY<STRING>), (__result__, y) -> CASE CASE WHEN get_json_object(page, '$.title') IS NOT NULL THEN NOT (y <=> get_json_object(page, '$.title')) END WHEN TRUE THEN concat(__result__, array(y)) WHEN FALSE THEN __result__ END)) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]

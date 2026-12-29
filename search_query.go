@@ -443,6 +443,12 @@ func (con *converter) visitSearchExistsLiteralList(comprehension *exprpb.Expr_Co
 	if len(elems) == 0 || info.Predicate == nil {
 		return fmt.Errorf("%w: exists() over an empty list", ErrUnsupportedDialectFeature)
 	}
+	// No comprehension inside another is translated (conformance SPEC.md,
+	// "OpenSearch", Comprehensions), though putting each element in place of
+	// the variable would leave the inner one alone.
+	if containsComprehension(info.Predicate) {
+		return fmt.Errorf("%w: a comprehension inside another", ErrUnsupportedDialectFeature)
+	}
 	con.str.WriteString("(")
 	for i, elem := range elems {
 		if elem.GetConstExpr() == nil {
@@ -607,4 +613,36 @@ func isSQLDateTimeType(typ *exprpb.Type) bool {
 // an abstract or an object type.
 func isSQLIntervalType(typ *exprpb.Type) bool {
 	return typ.GetAbstractType().GetName() == "INTERVAL" || typ.GetMessageType() == "INTERVAL"
+}
+
+// containsComprehension reports whether expr has a comprehension in it.
+func containsComprehension(expr *exprpb.Expr) bool {
+	switch kind := expr.GetExprKind().(type) {
+	case *exprpb.Expr_ComprehensionExpr:
+		return true
+	case *exprpb.Expr_SelectExpr:
+		return containsComprehension(kind.SelectExpr.GetOperand())
+	case *exprpb.Expr_CallExpr:
+		if t := kind.CallExpr.GetTarget(); t != nil && containsComprehension(t) {
+			return true
+		}
+		for _, a := range kind.CallExpr.GetArgs() {
+			if containsComprehension(a) {
+				return true
+			}
+		}
+	case *exprpb.Expr_ListExpr:
+		for _, e := range kind.ListExpr.GetElements() {
+			if containsComprehension(e) {
+				return true
+			}
+		}
+	case *exprpb.Expr_StructExpr:
+		for _, e := range kind.StructExpr.GetEntries() {
+			if containsComprehension(e.GetMapKey()) || containsComprehension(e.GetValue()) {
+				return true
+			}
+		}
+	}
+	return false
 }

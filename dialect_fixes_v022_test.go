@@ -74,22 +74,23 @@ func TestNegationOperandsOfComparisons(t *testing.T) {
 }
 
 // A Spark filter() whose predicate cannot fail keeps its form; one that can
-// binds its parameters twice (SPEC.md, "Comprehensions on Spark").
+// is a single-pass aggregate(), which binds its parameters once (SPEC.md,
+// "Comprehensions on Spark").
 func TestSparkFilterGuardOnlyWherePredicateCanFail(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`size(tags.filter(x, x != "a")) == 0`: {
 			spark.New(): {sql: `array_size(filter(tags, x -> NOT (x <=> 'a'))) = 0`},
 		},
 		`size(tags.filter(x, x != name + "!")) == 0`: {
-			spark.New(): {params: `array_size(CASE WHEN forall(tags, x -> (CASE WHEN concat(name, ?) IS NOT NULL THEN NOT (x <=> concat(name, ?)) END) IS NOT NULL) THEN filter(tags, x -> CASE WHEN concat(name, ?) IS NOT NULL THEN NOT (x <=> concat(name, ?)) END) END) = ?`,
-				sql: `array_size(CASE WHEN forall(tags, x -> (CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) IS NOT NULL) THEN filter(tags, x -> CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) END) = 0`},
+			spark.New(): {params: `array_size(aggregate(tags, CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE CASE WHEN concat(name, ?) IS NOT NULL THEN NOT (x <=> concat(name, ?)) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = ?`,
+				sql: `array_size(aggregate(tags, CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 0`},
 		},
 	})
 	ast, issues := fixesEnv(t).Compile(`size(tags.filter(x, x != name + "!")) == 0`)
 	require.NoError(t, issues.Err())
 	res, err := cel2sql.ConvertParameterized(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(spark.New())}, fixesOpts...)...)
 	require.NoError(t, err)
-	require.Equal(t, []any{"!", "!", "!", "!", int64(0)}, res.Parameters)
+	require.Equal(t, []any{"!", "!", int64(0)}, res.Parameters)
 }
 
 // JSON uints: a uint literal above 2^63 - 1 is NUMERIC on BigQuery; Spark
@@ -133,7 +134,7 @@ func TestDurationAccessorTotals(t *testing.T) {
 		// A total in arithmetic: Spark's form is more than one term.
 		`duration("90m").getMinutes() * 2 == 180`: {
 			spark.New():  {sql: `(unix_micros(timestamp_micros(0) + INTERVAL 90 MINUTE) div 60000000) * 2 = 180`},
-			duckdb.New(): {sql: `TRUNC(EXTRACT(EPOCH FROM INTERVAL 90 MINUTE) / 60) * 2 = 180`},
+			duckdb.New(): {sql: `(epoch_us(INTERVAL 90 MINUTE) // 60000000) * 2 = 180`},
 		},
 	})
 }
@@ -155,15 +156,16 @@ func TestNullListGuardsKeepTheDepthLimit(t *testing.T) {
 
 // Review of PR #278.
 func TestPR278ReviewFollowUps(t *testing.T) {
-	// A duration total is a numeric on PostgreSQL and a DOUBLE on DuckDB, so
-	// in an operand of integer / or % it is cast: 30s / 4 is 7, not 7.5.
+	// A duration total is a numeric on PostgreSQL, so in an operand of
+	// integer / or % it is cast: 30s / 4 is 7, not 7.5. DuckDB's
+	// epoch_us(d) // n is a BIGINT, and is parenthesized as an operand.
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`duration("30s").getSeconds() / 4 == 7`: {
 			postgres.New(): {sql: `CAST(TRUNC(EXTRACT(EPOCH FROM INTERVAL '30 SECOND')) AS BIGINT) / 4 = 7`},
-			duckdb.New():   {sql: `CAST(TRUNC(EXTRACT(EPOCH FROM INTERVAL 30 SECOND)) AS BIGINT) // 4 = 7`},
+			duckdb.New():   {sql: `(epoch_us(INTERVAL 30 SECOND) // 1000000) // 4 = 7`},
 		},
 		`duration("30s").getSeconds() % 4 == 2`: {
-			duckdb.New(): {sql: `MOD(CAST(TRUNC(EXTRACT(EPOCH FROM INTERVAL 30 SECOND)) AS BIGINT), 4) = 2`},
+			duckdb.New(): {sql: `MOD(epoch_us(INTERVAL 30 SECOND) // 1000000, 4) = 2`},
 		},
 		// A timestamp accessor in a % outside a / keeps its form.
 		`created_at.getFullYear() % 100 == 24`: {
@@ -177,7 +179,7 @@ func TestPR278ReviewFollowUps(t *testing.T) {
 		},
 		// Only the filter whose own predicate has a failure test is guarded.
 		`size(tags.filter(x, x != name + "!").filter(y, true)) == 0`: {
-			spark.New(): {sql: `array_size(filter(CASE WHEN forall(tags, x -> (CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) IS NOT NULL) THEN filter(tags, x -> CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) END, y -> TRUE)) = 0`},
+			spark.New(): {sql: `array_size(filter(aggregate(tags, CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END), y -> TRUE)) = 0`},
 		},
 	})
 
@@ -222,7 +224,7 @@ func TestJSONListIndexReadAsAField(t *testing.T) {
 		`nums.list[0] == 1`: {
 			postgres.New(): {sql: `(nums->'list'->>0)::numeric = 1`},
 			mysql.New():    {sql: `(nums->>'$.list[0]') + 0 = 1`},
-			duckdb.New():   {sql: `((nums->'list'->>0))::DOUBLE = 1`},
+			duckdb.New():   {sql: `(nums->'list'->>0)::DOUBLE = 1`},
 			sqlite.New():   {sql: `(json_extract(nums, '$.list[0]')) + 0 = 1`},
 			bigquery.New(): {sql: `CAST(JSON_VALUE(nums, '$.list[0]') AS FLOAT64) = 1`},
 			spark.New():    {sql: `(get_json_object(nums, '$.list[0]')) + 0 = 1`},
@@ -296,14 +298,17 @@ func TestConcatenationMembershipBelowTheTop(t *testing.T) {
 	})
 }
 
-// A JSON list of numbers cannot be made a native list of text and joined
-// with a native list: it is refused where the dialect joins native lists,
-// and MySQL, which joins JSON arrays, keeps converting it.
-func TestJSONNumberListConcatenationIsRefused(t *testing.T) {
-	env, err := cel.NewEnv(cel.Variable("nums", cel.MapType(cel.StringType, cel.ListType(cel.IntType))))
+// A JSON list of numbers is a typed native array in a concatenation; one
+// whose element type is not declared is still refused where lists are native
+// (SPEC.md, "JSON lists", JSON lists of numbers).
+func TestJSONNumberListConcatenationIsTyped(t *testing.T) {
+	env, err := cel.NewEnv(
+		cel.Variable("nums", cel.MapType(cel.StringType, cel.ListType(cel.IntType))),
+		cel.Variable("anys", cel.MapType(cel.StringType, cel.ListType(cel.DynType))),
+	)
 	require.NoError(t, err)
-	opts := []cel2sql.ConvertOption{cel2sql.WithJSONVariables("nums")}
-	ast, issues := env.Compile(`1 in nums.list + [2]`)
+	opts := []cel2sql.ConvertOption{cel2sql.WithJSONVariables("nums", "anys")}
+	ast, issues := env.Compile(`1 in anys.list + [2]`)
 	require.NoError(t, issues.Err())
 	for _, d := range []dialect.Dialect{postgres.New(), duckdb.New(), bigquery.New(), spark.New()} {
 		_, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(d)}, opts...)...)
@@ -313,7 +318,10 @@ func TestJSONNumberListConcatenationIsRefused(t *testing.T) {
 	}
 	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
 		`1 in nums.list + [2]`: {
-			mysql.New(): {sql: `JSON_OVERLAPS(JSON_ARRAY(1), JSON_MERGE_PRESERVE(nums->'$.list', JSON_ARRAY(2)))`},
+			mysql.New():    {sql: `JSON_OVERLAPS(JSON_ARRAY(1), JSON_MERGE_PRESERVE(nums->'$.list', JSON_ARRAY(2)))`},
+			postgres.New(): {sql: `1 = ANY(CASE WHEN nums->'list' IS NOT NULL THEN CAST(ARRAY(SELECT jsonb_array_elements_text(nums->'list')) AS BIGINT[]) || ARRAY[2] END)`},
+			duckdb.New():   {sql: `1 = ANY((CAST(nums->'list' AS BIGINT[])) || [2])`},
+			spark.New():    {sql: `array_contains(from_json(get_json_object(nums, '$.list'), 'ARRAY<BIGINT>') || array(2), 1)`},
 		},
 	})
 }

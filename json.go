@@ -66,12 +66,28 @@ func (con *converter) shouldUseJSONPath(operand *exprpb.Expr, _ string) bool {
 
 // isJSONVariable checks if a variable name was declared as JSONB via WithJSONVariables.
 func (con *converter) isJSONVariable(name string) bool {
-	if con.jsonVars != nil && con.jsonVars[name] {
-		return true
+	// An iteration variable hides a variable of the environment with its
+	// name, a JSON variable too (conformance SPEC.md, "JSON lists", An
+	// iteration variable with the name of a variable). One bound to JSON
+	// documents behaves exactly like one declared through WithJSONVariables,
+	// for as long as its body is written.
+	if con.iterVars[name] {
+		return con.jsonIterVars[name]
 	}
-	// A comprehension variable bound to JSON documents behaves exactly like one
-	// declared through WithJSONVariables, for as long as its body is written.
-	return con.jsonIterVars[name]
+	return con.jsonVars[name]
+}
+
+// isJSONListVariable reports whether expr is a variable of the environment
+// declared through WithJSONVariables whose type is dyn, used as a list: a JSON
+// column that holds a list, read as a list under a key is, with the column in
+// place of the path (conformance SPEC.md, "JSON lists", A JSON list that is a
+// variable).
+func (con *converter) isJSONListVariable(expr *exprpb.Expr) bool {
+	ident := expr.GetIdentExpr()
+	if ident == nil || con.iterVars[ident.GetName()] || !con.jsonVars[ident.GetName()] {
+		return false
+	}
+	return isDynType(con.getType(expr))
 }
 
 // hasJSONFieldInChain checks if there's a JSON field anywhere in the select expression chain
@@ -111,6 +127,9 @@ func (con *converter) isNestedJSONAccess(expr *exprpb.Expr) bool {
 
 // visitNestedJSONForArray handles nested JSON access for array operations
 func (con *converter) visitNestedJSONForArray(expr *exprpb.Expr) error {
+	if con.isJSONListVariable(expr) {
+		return con.visit(expr)
+	}
 	selectExpr := expr.GetSelectExpr()
 	if selectExpr == nil {
 		return fmt.Errorf("%w: expected select expression for nested JSON access", ErrInvalidJSONPath)
@@ -136,6 +155,9 @@ func (con *converter) visitNestedJSONForArray(expr *exprpb.Expr) error {
 // follows the same rules: table.jsonfield is the base itself, with no field
 // below it.
 func (con *converter) jsonArrayPathSteps(expr *exprpb.Expr) (func() error, []string, error) {
+	if con.isJSONListVariable(expr) {
+		return func() error { return con.visit(expr) }, nil, nil
+	}
 	selectExpr := expr.GetSelectExpr()
 	if selectExpr == nil {
 		return nil, nil, fmt.Errorf("%w: expected select expression for JSON array path", ErrInvalidJSONPath)
@@ -154,13 +176,26 @@ func (con *converter) jsonArrayPathSteps(expr *exprpb.Expr) (func() error, []str
 	if operandIdent := operand.GetIdentExpr(); operandIdent != nil && !con.isJSONVariable(operandIdent.GetName()) {
 		tableName := operandIdent.GetName()
 		return func() error {
-			con.str.WriteString(tableName)
-			con.str.WriteString(".")
-			con.str.WriteString(field)
-			return nil
+			return con.writeTableColumn(tableName, field)
 		}, nil, nil
 	}
 	return func() error { return con.visit(operand) }, []string{field}, nil
+}
+
+// writeTableColumn writes table.column, the base of a JSON access that the
+// converter writes itself rather than through visitIdent and visitSelect, so
+// it validates both names as they do: a checked AST with unsafe names and a
+// matching schema would otherwise put them into the SQL unescaped.
+func (con *converter) writeTableColumn(table, column string) error {
+	for _, name := range []string{table, column} {
+		if err := con.dialect.ValidateFieldName(name); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
+		}
+	}
+	con.str.WriteString(table)
+	con.str.WriteString(".")
+	con.str.WriteString(column)
+	return nil
 }
 
 // buildJSONPathForArray constructs a JSON path for array operations, using -> throughout
@@ -188,11 +223,7 @@ func (con *converter) buildJSONPathForArray(expr *exprpb.Expr) error {
 	// (WithJSONVariables) is the JSON value itself, and falls through.
 	if operandIdent := operand.GetIdentExpr(); operandIdent != nil && !con.isJSONVariable(operandIdent.GetName()) {
 		// This is table.jsonfield - use normal table.field syntax for the base
-		tableName := operandIdent.GetName()
-		con.str.WriteString(tableName)
-		con.str.WriteString(".")
-		con.str.WriteString(field)
-		return nil
+		return con.writeTableColumn(operandIdent.GetName(), field)
 	}
 
 	// For other cases, visit the operand and add JSON operator
@@ -345,10 +376,7 @@ func (con *converter) jsonPathSteps(expr *exprpb.Expr) (func() error, []string, 
 	if operandSelect := operand.GetSelectExpr(); operandSelect != nil {
 		if tableName, columnName, ok := con.getTableAndFieldFromSelectChain(operand); ok && !con.isJSONVariable(tableName) {
 			return func() error {
-				con.str.WriteString(tableName)
-				con.str.WriteString(".")
-				con.str.WriteString(columnName)
-				return nil
+				return con.writeTableColumn(tableName, columnName)
 			}, []string{field}, nil
 		}
 		if con.shouldUseJSONPath(operandSelect.GetOperand(), operandSelect.GetField()) {
@@ -382,10 +410,7 @@ func (con *converter) buildJSONPathInternal(expr *exprpb.Expr, isFinalField bool
 			// This is table.column where column is JSON/JSONB
 			// Render as table.column without JSON operators, then add JSON operator for the current field
 			return con.dialect.WriteJSONFieldAccess(&con.str, func() error {
-				con.str.WriteString(tableName)
-				con.str.WriteString(".")
-				con.str.WriteString(columnName)
-				return nil
+				return con.writeTableColumn(tableName, columnName)
 			}, field, isFinalField)
 		}
 
@@ -457,6 +482,15 @@ func (con *converter) jsonAccessOperandNeedsParens(expr *exprpb.Expr) bool {
 		return false
 	}
 	path, isAccess := con.jsonTextAccessPath(expr)
+	if !isAccess && con.isJSONListIndex(expr) {
+		// The index is one more step of the path.
+		_, listPath, err := con.jsonArrayPathSteps(expr.GetCallExpr().GetArgs()[0])
+		if err != nil {
+			return false
+		}
+		path = make([]string, 0, len(listPath)+1)
+		path, isAccess = append(append(path, listPath...), ""), true
+	}
 	return isAccess && p.ParenthesizeJSONAccessOperand(path, true)
 }
 
@@ -504,17 +538,51 @@ func (con *converter) writeJSONNumeric(fun string, expr *exprpb.Expr) error {
 			return err
 		}
 	} else {
-		con.str.WriteString("(")
-		if err := writeExpr(); err != nil {
+		// An access the dialect writes in parentheses already, a chain on
+		// DuckDB, takes none of its own: (nums_doc->'nums'->>0)::DOUBLE
+		// (conformance SPEC.md, "JSON lists").
+		written, err := con.capture(writeExpr)
+		if err != nil {
 			return err
 		}
-		con.str.WriteString(")")
+		if isParenthesized(written) {
+			con.str.WriteString(written)
+		} else {
+			con.str.WriteString("(")
+			con.str.WriteString(written)
+			con.str.WriteString(")")
+		}
 		con.dialect.WriteCastToNumeric(&con.str)
 	}
 	if outer {
 		con.str.WriteString(")")
 	}
 	return nil
+}
+
+// isParenthesized reports whether sql is one parenthesized group: it starts
+// with ( and the matching ) is its last character, outside quoted strings.
+func isParenthesized(sql string) bool {
+	if !strings.HasPrefix(sql, "(") {
+		return false
+	}
+	depth := 0
+	quoted := false
+	for i, r := range sql {
+		switch {
+		case r == '\'':
+			quoted = !quoted
+		case quoted:
+		case r == '(':
+			depth++
+		case r == ')':
+			depth--
+			if depth == 0 {
+				return i == len(sql)-1
+			}
+		}
+	}
+	return false
 }
 
 // jsonAccessRightOperandNeedsParens reports whether expr is a JSON access that
@@ -542,7 +610,8 @@ func (con *converter) isJSONListIndex(expr *exprpb.Expr) bool {
 	if c == nil || c.GetFunction() != operators.Index || len(c.GetArgs()) != 2 || c.GetArgs()[1].GetConstExpr() == nil {
 		return false
 	}
-	return !isMapType(con.getType(c.GetArgs()[0])) && con.isJSONListAccess(c.GetArgs()[0])
+	l := c.GetArgs()[0]
+	return !isMapType(con.getType(l)) && (con.isJSONListAccess(l) || con.isJSONArrayField(l))
 }
 
 // isJSONListAccess reports whether expr is a list held in a JSON value, such
@@ -551,12 +620,15 @@ func (con *converter) isJSONListIndex(expr *exprpb.Expr) bool {
 // product.metadata.labels, which CEL lets a comprehension or IN use as a list.
 func (con *converter) isJSONListAccess(expr *exprpb.Expr) bool {
 	typ := con.getType(expr)
-	return (isListType(typ) || isDynType(typ)) && con.isJSONFieldAccess(expr)
+	return (isListType(typ) || isDynType(typ)) && (con.isJSONFieldAccess(expr) || con.isJSONListVariable(expr))
 }
 
 // jsonValueIsJSONB reports whether the JSON value below which expr reads is
 // jsonb: a variable declared through WithJSONVariables, or a jsonb column.
 func (con *converter) jsonValueIsJSONB(expr *exprpb.Expr) bool {
+	if ident := expr.GetIdentExpr(); ident != nil {
+		return con.isJSONVariable(ident.GetName()) && !con.plainJSONIterVars[ident.GetName()]
+	}
 	for sel := expr.GetSelectExpr(); sel != nil; sel = expr.GetSelectExpr() {
 		operand := sel.GetOperand()
 		if ident := operand.GetIdentExpr(); ident != nil {

@@ -337,18 +337,24 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
-// CastsIntegerDivisionOperand reports true for an accessor of a duration:
-// its total, TRUNC(EXTRACT(EPOCH FROM d) / n), is a DOUBLE, which // does not
-// truncate, so in an operand of CEL's / or % of two ints it is cast to
-// BIGINT. It implements dialect.IntegerDivisionOperandCaster.
-func (d *Dialect) CastsIntegerDivisionOperand(kind dialect.IntOperandKind) bool {
-	return kind == dialect.IntOperandDurationAccessor
-}
-
 // GuardsBuiltListConcatOperand returns true: map() or filter() of a NULL
 // list that is an operand of a concatenation is guarded in place, since its
 // subquery gives no rows. It implements dialect.BuiltListConcatOperandGuarder.
 func (d *Dialect) GuardsBuiltListConcatOperand() bool { return true }
+
+// WriteJSONListAsTypedList writes CAST(x AS BIGINT[]), a JSON list of
+// numbers as a native list of its declared type (conformance SPEC.md, "JSON
+// lists"). It implements dialect.TypedJSONListWriter.
+func (d *Dialect) WriteJSONListAsTypedList(w *strings.Builder, _ bool, elemType string, writeJSON func() error) error {
+	w.WriteString("CAST(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(" AS ")
+	d.WriteTypeName(w, elemType)
+	w.WriteString("[])")
+	return nil
+}
 
 // WriteJSONListAsNativeList writes CAST(x AS VARCHAR[]), a list held in JSON made a native
 // list of text before it is concatenated. It implements
@@ -362,11 +368,16 @@ func (d *Dialect) WriteJSONListAsNativeList(w *strings.Builder, _ bool, writeJSO
 	return nil
 }
 
-// WriteJSONListIndex writes (base->'a'->>n), in parentheses as every chain
-// is (conformance SPEC.md, "JSON lists" and "JSON access on DuckDB"). It
+// WriteJSONListIndex writes base->>n, and (base->'a'->>n) below a field, in
+// parentheses as every chain of two or more steps is (conformance SPEC.md,
+// "JSON lists" and "JSON access on DuckDB"). A single step is parenthesized
+// as an operand where a field access is (ParenthesizeJSONAccessOperand). It
 // implements dialect.JSONListIndexWriter.
 func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
-	w.WriteString("(")
+	wrap := len(path) > 0
+	if wrap {
+		w.WriteString("(")
+	}
 	if err := writeBase(); err != nil {
 		return err
 	}
@@ -375,7 +386,10 @@ func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error,
 		w.WriteString(escapeJSONFieldName(field))
 		w.WriteString("'")
 	}
-	fmt.Fprintf(w, "->>%d)", index)
+	fmt.Fprintf(w, "->>%d", index)
+	if wrap {
+		w.WriteString(")")
+	}
 	return nil
 }
 
@@ -583,26 +597,20 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	return nil
 }
 
-// WriteDurationAccessor writes TRUNC(EXTRACT(EPOCH FROM d) / n), the
-// length of d in seconds divided by the unit and truncated toward zero:
-// TRUNC(EXTRACT(EPOCH FROM d)) for seconds and TRUNC(EXTRACT(EPOCH FROM d) *
-// 1000) for milliseconds (conformance SPEC.md, "Duration accessors"). It
-// implements dialect.DurationAccessorWriter.
+// WriteDurationAccessor writes epoch_us(d) // n: epoch_us is the length of
+// d in whole microseconds, a BIGINT, a difference of two timestamps too, and
+// // truncates it toward zero. EXTRACT(EPOCH FROM d) is a DOUBLE, which loses
+// the last digit of a duration that is not a whole number of seconds:
+// TRUNC(EXTRACT(EPOCH FROM INTERVAL 1001 MILLISECOND) * 1000) is 1000
+// (conformance SPEC.md, "Duration accessors"). The result is an integer, so
+// it needs no cast as an operand of / or %. It implements
+// dialect.DurationAccessorWriter.
 func (d *Dialect) WriteDurationAccessor(w *strings.Builder, unit string, writeDuration func(operand bool) error) error {
-	w.WriteString("TRUNC(EXTRACT(EPOCH FROM ")
+	w.WriteString("epoch_us(")
 	if err := writeDuration(false); err != nil {
 		return err
 	}
-	w.WriteString(")")
-	switch unit {
-	case "HOUR":
-		w.WriteString(" / 3600")
-	case "MINUTE":
-		w.WriteString(" / 60")
-	case "MILLISECOND":
-		w.WriteString(" * 1000")
-	}
-	w.WriteString(")")
+	fmt.Fprintf(w, ") // %d", dialect.DurationAccessorMicros(unit))
 	return nil
 }
 

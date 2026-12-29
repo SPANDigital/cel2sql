@@ -3,7 +3,8 @@
 # Column types are neutral: string, int, double, bool, timestamp,
 # session_timestamp, bytes, list<string>, list<int>, list<list<string>>,
 # map<string,string>, map<string,int>, map<string,uint>,
-# map<string,list<string>>, date, time, datetime, json and jsonb. A timestamp
+# map<string,list<string>>, map<string,list<int>>, map<string,list<double>>,
+# date, time, datetime, json and jsonb. A timestamp
 # is an instant, written in RFC 3339 form; a session_timestamp is one too,
 # stored in the type that converts to and from the session time zone where an
 # engine has one (TIMESTAMP on MySQL, where a timestamp is a DATETIME). A
@@ -71,6 +72,19 @@ people:
     # 64-bit integer holds: 2^64 - 1, 2^63 + 1, 7 and 2^63 on rows 1 to 4.
     # Set on rows 1 to 4 only; it backs the `unsigned` environment.
     string_uint_map: map<string,uint>
+    # A JSON value that is itself a list, held in a variable of type dyn: a
+    # list of strings, [x, y], [] and [z] on rows 1 to 3, NULL elsewhere.
+    labels: jsonb
+    # The same, a list of numbers: [5, 2], [] and [3] on rows 1 to 3, NULL
+    # elsewhere. Every element is a whole number, so that the cast of an
+    # element to a number fails on no row: PostgreSQL fails on a string, and
+    # Spark with ANSI mode on '2.5' + 0.
+    ranks: jsonb
+    # JSON lists whose element type the variable declares, int and double:
+    # nums is [1, 2, 3], [] and [5] on rows 1 to 3, and row 4 has another key;
+    # vals is [1.5, 2.5], [] and [0.5] on rows 1 to 3. NULL elsewhere.
+    nums_doc: map<string,list<int>>
+    reals_doc: map<string,list<double>>
   rows:
     # `data` is set on rows 1, 2, 3 and 22 only: two bytes that are not UTF-8,
     # no bytes, four ASCII bytes, and three characters in four bytes.
@@ -79,26 +93,29 @@ people:
         page: { title: home }, string_int_map: { one: 1 },
         birthday: "1994-05-17", fixed_time: "08:30:00", scheduled_at: "2024-01-15T09:30:00",
         pattern: ^A, doc: { labels: [x, y] }, mark: ":)", updated_at: "2024-05-01T08:00:07.1Z",
-        matrix: [[a, b], [c, d]], logged_at: "2024-01-01T10:00:00Z", string_uint_map: { big: 18446744073709551615 } }
+        matrix: [[a, b], [c, d]], logged_at: "2024-01-01T10:00:00Z", string_uint_map: { big: 18446744073709551615 },
+        labels: [x, y], ranks: [5, 2], nums_doc: { nums: [1, 2, 3] }, reals_doc: { vals: [1.5, 2.5] } }
     - { id: 2, name: Bob, age: 17, adult: false, height: 1.8, salary: 0.0, active: false, null_var: present,
         created_at: "2024-01-01T00:30:00Z", data: "", string_list: [], tags: [dev], scores: [55],
         page: {}, string_int_map: {},
         birthday: "2007-03-02", fixed_time: "17:45:10", scheduled_at: "2024-03-01T18:00:00",
         pattern: ^b, doc: { labels: [] }, mark: "(", updated_at: "2024-05-01T08:00:07.12Z",
-        matrix: [], logged_at: "2024-01-01T00:30:00Z", string_uint_map: { big: 9223372036854775809 } }
+        matrix: [], logged_at: "2024-01-01T00:30:00Z", string_uint_map: { big: 9223372036854775809 },
+        labels: [], ranks: [], nums_doc: { nums: [] }, reals_doc: { vals: [] } }
     - { id: 3, name: Carol, age: 45, adult: true, height: 1.7, salary: 120000.0, active: true, null_var: null,
         created_at: "2023-12-31T23:30:00Z", data: "74657374", string_list: [unique], tags: [], scores: [],
         page: { title: about }, string_int_map: { one: 1, two: 2 },
         birthday: "1979-11-30", fixed_time: "12:00:00", scheduled_at: "2023-12-31T23:59:59",
         pattern: ro, doc: { labels: [xx, "x y"] }, mark: "?", updated_at: "2024-05-01T08:00:07Z",
-        matrix: [[x]], logged_at: "2023-12-31T23:30:00Z", string_uint_map: { big: 7 } }
+        matrix: [[x]], logged_at: "2023-12-31T23:30:00Z", string_uint_map: { big: 7 },
+        labels: [z], ranks: [3], nums_doc: { nums: [5] }, reals_doc: { vals: [0.5] } }
     # The rows below exist for the escaping cases. Row 4's name ends a quoted
     # literal early on any database that treats a backslash as an escape
     # character, unless the backslash itself is escaped.
     - { id: 4, name: "x\\' OR 1=1 -- ", age: 20, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
         doc: { other: [x] }, mark: "a{x}", updated_at: "2024-05-01T08:00:07.123Z",
-        string_uint_map: { big: 9223372036854775808 } }
+        string_uint_map: { big: 9223372036854775808 }, nums_doc: { other: [1] } }
     - { id: 5, name: "123", age: 21, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
         mark: "[b]" }

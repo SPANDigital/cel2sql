@@ -2,6 +2,7 @@ package cel2sql
 
 import (
 	"fmt"
+	"strings"
 
 	"cel.dev/cel-go/common/operators"
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
@@ -304,14 +305,20 @@ func (con *converter) writeJSONConcatOperand(expr *exprpb.Expr) error {
 		writeJSON = func() error { return con.visitNestedJSONForArray(expr) }
 	}
 	if w, ok := con.dialect.(dialect.JSONListAsNativeListWriter); ok {
-		// The native list is a list of text, which joins only a list of
-		// strings: text[] || integer[] fails on PostgreSQL, and so do
-		// arrays of STRING and INT64 on BigQuery.
-		if typ := con.getType(expr); isListType(typ) {
-			elem := typ.GetListType().GetElemType()
-			if elem.GetPrimitive() != exprpb.Type_STRING && !isDynType(elem) {
-				return fmt.Errorf("%w: a concatenation with a list held in JSON whose elements are not strings on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
+		// A list of numbers is a native array of its declared type
+		// (dialect.TypedJSONListWriter). Otherwise the native list is a
+		// list of text, which joins only a list of strings: text[] ||
+		// integer[] fails on PostgreSQL, and so do arrays of STRING and
+		// INT64 on BigQuery. A list whose element type is not declared has
+		// no type for a native array (conformance SPEC.md, "JSON lists").
+		elemType := con.jsonListElemType(expr)
+		if isNumberTypeName(elemType) {
+			if tw, ok := con.dialect.(dialect.TypedJSONListWriter); ok {
+				return tw.WriteJSONListAsTypedList(&con.str, isJSONB, elemType, writeJSON)
 			}
+		}
+		if elemType != "string" {
+			return fmt.Errorf("%w: a concatenation with a list held in JSON whose elements are not strings on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
 		}
 		return w.WriteJSONListAsNativeList(&con.str, isJSONB, writeJSON)
 	}
@@ -349,4 +356,47 @@ func (con *converter) guardsListConcatenation() bool {
 func (con *converter) guardsBuiltListConcatOperand() bool {
 	g, ok := con.dialect.(dialect.BuiltListConcatOperandGuarder)
 	return ok && g.GuardsBuiltListConcatOperand()
+}
+
+// jsonListElemType returns the declared element type of expr, a list held
+// in JSON, as WriteTypeName names it: "string", "int" or "double" from its
+// CEL type, or for a repeated JSON column whose CEL elements are dyn from
+// the element type its schema gives; "" where neither declares one.
+func (con *converter) jsonListElemType(expr *exprpb.Expr) string {
+	if typ := con.getType(expr); isListType(typ) {
+		switch typ.GetListType().GetElemType().GetPrimitive() {
+		case exprpb.Type_STRING:
+			return "string"
+		case exprpb.Type_INT64:
+			return typeNameInt
+		case exprpb.Type_DOUBLE:
+			return typeNameDouble
+		}
+	}
+	if !con.isJSONArrayField(expr) {
+		return ""
+	}
+	sel := expr.GetSelectExpr()
+	switch strings.ToLower(con.getFieldElementType(sel.GetOperand().GetIdentExpr().GetName(), sel.GetField())) {
+	case "text", "varchar", "character varying", "string":
+		return "string"
+	case "integer", typeNameInt, "bigint", "smallint":
+		return typeNameInt
+	case typeNameDouble, "double precision", "real", "float":
+		return typeNameDouble
+	}
+	return ""
+}
+
+// The type names of WriteTypeName for the element types of JSON lists of
+// numbers (jsonListElemType).
+const (
+	typeNameInt    = "int"
+	typeNameDouble = "double"
+)
+
+// isNumberTypeName reports whether name, from jsonListElemType, is a number
+// type.
+func isNumberTypeName(name string) bool {
+	return name == typeNameInt || name == typeNameDouble
 }

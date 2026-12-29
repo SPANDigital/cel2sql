@@ -3286,3 +3286,667 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: json/json_dyn_variable_list_index_equals_number
+  note: |-
+    An index into a JSON list whose type says nothing of its elements, compared with a number. ranks is a variable of type dyn, one JSON column; its first element is 5, none and 3 on rows 1 to 3, and the other rows have no list. The value it is compared with says that the element is a number, as for any dyn JSON value (SPEC.md, "JSON lists", "JSON numbers"): the element is read as text, as an index is, and made a number in the form of JSON numbers, (ranks->>0)::numeric on PostgreSQL, (ranks->>'$[0]') + 0 on MySQL. Read as a native array, ranks[1] = 5 fails on PostgreSQL ("operator does not exist: jsonb = integer", 16 and 17) and selects nothing on DuckDB. OpenSearch has no list index.
+  cel: ranks[0] == 5
+  env: default
+  requires: [json]
+  sql:
+    postgresql: (ranks->>0)::numeric = 5
+    mysql: |-
+      (ranks->>'$[0]') + 0 = 5
+    sqlite: |-
+      (json_extract(ranks, '$[0]')) + 0 = 5
+    duckdb: (ranks->>0)::DOUBLE = 5
+    bigquery: |-
+      CAST(JSON_VALUE(ranks, '$[0]') AS FLOAT64) = 5
+    spark: |-
+      (get_json_object(ranks, '$[0]')) + 0 = 5
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_dyn_variable_list_index_greater
+  note: |-
+    As json/json_dyn_variable_list_index_equals_number, with >. Rows 1 and 3, whose first elements are 5 and 3, are selected. PostgreSQL has no > of text and integer, and compared as text '10' > '2' would be false (SPEC.md, "JSON lists"). OpenSearch has no list index.
+  cel: ranks[0] > 2
+  env: default
+  requires: [json]
+  sql:
+    postgresql: (ranks->>0)::numeric > 2
+    mysql: |-
+      (ranks->>'$[0]') + 0 > 2
+    sqlite: |-
+      (json_extract(ranks, '$[0]')) + 0 > 2
+    duckdb: (ranks->>0)::DOUBLE > 2
+    bigquery: |-
+      CAST(JSON_VALUE(ranks, '$[0]') AS FLOAT64) > 2
+    spark: |-
+      (get_json_object(ranks, '$[0]')) + 0 > 2
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: json/json_dyn_variable_list_index_equals_string
+  note: |-
+    An index into a JSON list held in a variable of type dyn, compared with a string. The value compared says the element is text, so it is read as text, as doc.labels[0] is (json/json_list_index): labels->>0 on PostgreSQL and DuckDB, labels->>'$[0]' on MySQL. Only row 1's first label is x. On DuckDB the access is a single step and the left operand of the whole condition, so it takes no parentheses (SPEC.md, "JSON access on DuckDB"). OpenSearch has no list index.
+  cel: |-
+    labels[0] == "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      labels->>0 = 'x'
+    mysql: |-
+      labels->>'$[0]' = 'x'
+    sqlite: |-
+      json_extract(labels, '$[0]') = 'x'
+    duckdb: |-
+      labels->>0 = 'x'
+    bigquery: |-
+      JSON_VALUE(labels, '$[0]') = 'x'
+    spark: |-
+      get_json_object(labels, '$[0]') = 'x'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_untyped_list_index_equals_string
+  note: |-
+    An index into a repeated JSON field whose schema gives no element type, compared with a string: the element is read as text, as for a JSON list of strings (SPEC.md, "JSON lists"). product.keywords[1] = 'new', the form of a native array, which the libraries wrote, reads 'new' as JSON and fails on PostgreSQL ("invalid input syntax for type json", 16 and 17) and DuckDB ("Malformed JSON", 1.4.5 and 2.0.0). Row 1's first keyword is new; row 4's is newer. OpenSearch has no list index.
+  cel: |-
+    product.keywords[0] == "new"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.keywords->>0 = 'new'
+    mysql: |-
+      product.keywords->>'$[0]' = 'new'
+    sqlite: |-
+      json_extract(product.keywords, '$[0]') = 'new'
+    duckdb: |-
+      product.keywords->>0 = 'new'
+    bigquery: |-
+      JSON_VALUE(product.keywords, '$[0]') = 'new'
+    spark: |-
+      get_json_object(product.keywords, '$[0]') = 'new'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: json/json_typed_int_list_index
+  note: |-
+    An index into a JSON list whose element type is declared int, nums_doc being a map<string,list<int>>. The element is a JSON number of CEL type int, and is written as one (SPEC.md, "JSON numbers"), with the index in the path as for doc.labels[0]. On DuckDB the chain of two steps is in parentheses, which also serve the cast: (nums_doc->'nums'->>0)::DOUBLE. Only row 1's first number is 1. OpenSearch has no list index.
+  cel: nums_doc.nums[0] == 1
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (nums_doc->'nums'->>0)::numeric = 1
+    mysql: |-
+      (nums_doc->>'$.nums[0]') + 0 = 1
+    sqlite: |-
+      (json_extract(nums_doc, '$.nums[0]')) + 0 = 1
+    duckdb: |-
+      (nums_doc->'nums'->>0)::DOUBLE = 1
+    bigquery: |-
+      CAST(JSON_VALUE(nums_doc, '$.nums[0]') AS FLOAT64) = 1
+    spark: |-
+      (get_json_object(nums_doc, '$.nums[0]')) + 0 = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_typed_int_list_index_divided
+  note: |-
+    An element of a JSON list of ints divided by an int. As an operand of / it is cast to the dialect's integer type, as a value of a map<string,int> variable is, so that the division truncates (SPEC.md, "JSON numbers", "Integer division"). Row 3's first number is 5, and 5 / 2 is 2; row 1's is 1. On DuckDB the chain is parenthesised inside the cast, as a chain that is a function argument is (SPEC.md, "JSON access on DuckDB"). OpenSearch has no list index.
+  cel: nums_doc.nums[0] / 2 == 2
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CAST(nums_doc->'nums'->>0 AS BIGINT) / 2 = 2
+    mysql: |-
+      CAST(nums_doc->>'$.nums[0]' AS SIGNED) DIV 2 = 2
+    sqlite: |-
+      CAST(json_extract(nums_doc, '$.nums[0]') AS INTEGER) / 2 = 2
+    duckdb: |-
+      CAST((nums_doc->'nums'->>0) AS BIGINT) // 2 = 2
+    bigquery: |-
+      DIV(CAST(JSON_VALUE(nums_doc, '$.nums[0]') AS INT64), 2) = 2
+    spark: |-
+      CAST(get_json_object(nums_doc, '$.nums[0]') AS BIGINT) div 2 = 2
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: json/json_dyn_variable_membership
+  note: |-
+    Membership in a JSON list that is a variable of its own, of type dyn, held in one JSON column. It is written as membership in a JSON list under a key (json/json_list_membership), with the column in place of the path: 'z' = ANY(labels), the form of a native array, fails on PostgreSQL ("op ANY/ALL (array) requires array on right side") and the libraries wrote it, or 'z' IN labels. Only row 3's labels hold z. OpenSearch has no membership in a multi-valued field.
+  cel: |-
+    "z" in labels
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      'z' = ANY(ARRAY(SELECT jsonb_array_elements_text(labels)))
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY('z'), labels)
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(labels) WHERE value = 'z')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM json_each(labels) WHERE json_extract_string(value, '$') = 'z')
+    bigquery: |-
+      'z' IN UNNEST(JSON_VALUE_ARRAY(labels))
+    spark: |-
+      array_contains(from_json(labels, 'ARRAY<STRING>'), 'z')
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: json/json_dyn_variable_membership_negated
+  note: |-
+    As json/json_dyn_variable_membership, negated. Rows 4 to 29 have no list, which is CEL's null, and CEL fails on "z" in null, so only rows 1 and 2 are selected. Below a NOT the list is guarded, as a JSON list under a key is (json/json_dyn_list_membership_negated; SPEC.md, "Missing keys and JSON null"): an empty ARRAY(SELECT ...) and an EXISTS over no rows are false for a NULL list, and their NOT selected every row without labels. On MySQL JSON_OVERLAPS is already NULL for a NULL list. OpenSearch fails, as for any negated membership in a list that is not a literal.
+  cel: |-
+    !("z" in labels)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN COALESCE('z' = ANY(ARRAY(SELECT jsonb_array_elements_text(labels))), FALSE) END)
+    mysql: |-
+      NOT (JSON_OVERLAPS(JSON_ARRAY('z'), labels))
+    sqlite: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(labels) WHERE value = 'z') END)
+    duckdb: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(labels) WHERE json_extract_string(value, '$') = 'z') END)
+    bigquery: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN COALESCE('z' IN UNNEST(JSON_VALUE_ARRAY(labels)), FALSE) END)
+    spark: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN COALESCE(array_contains(from_json(labels, 'ARRAY<STRING>'), 'z'), FALSE) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2]
+
+- id: json/json_typed_int_list_membership
+  note: |-
+    Membership of an int in a JSON list whose element type is declared int. The list is read as a native array of the declared type where the dialect has one, as for a concatenation (SPEC.md, "JSON lists"): CAST(ARRAY(SELECT jsonb_array_elements_text(...)) AS BIGINT[]) on PostgreSQL, CAST(... AS BIGINT[]) on DuckDB, an ARRAY of INT64 on BigQuery and from_json(..., 'ARRAY<BIGINT>') on Spark. The libraries compared the int with the text of each element: 1 = ANY(ARRAY(SELECT jsonb_array_elements_text(...))) fails on PostgreSQL ("operator does not exist: integer = text"). MySQL's JSON_OVERLAPS and SQLite's json_each compare JSON numbers as numbers. Only row 1's numbers hold 1; row 4 has no nums key. OpenSearch has no membership in a multi-valued field.
+  cel: 1 in nums_doc.nums
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      1 = ANY(CAST(ARRAY(SELECT jsonb_array_elements_text(nums_doc->'nums')) AS BIGINT[]))
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY(1), nums_doc->'$.nums')
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(nums_doc, '$.nums')) WHERE value = 1)
+    duckdb: |-
+      1 = ANY(CAST(nums_doc->'nums' AS BIGINT[]))
+    bigquery: |-
+      1 IN UNNEST(ARRAY(SELECT CAST(e AS INT64) FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(nums_doc, '$.nums'))) AS e))
+    spark: |-
+      array_contains(from_json(get_json_object(nums_doc, '$.nums'), 'ARRAY<BIGINT>'), 1)
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_typed_int_list_membership_negated
+  note: |-
+    As json/json_typed_int_list_membership, negated, with the list guarded below the NOT as any JSON list is (SPEC.md, "Missing keys and JSON null"). Row 3's numbers are [5]; rows 1 and 2 hold no 5. Row 4 has no nums key and the other rows no nums_doc, and CEL fails there. DuckDB's = ANY of a NULL list is false, and its NOT selected every row without numbers. OpenSearch fails, as for any negated membership in a list that is not a literal.
+  cel: '!(5 in nums_doc.nums)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN nums_doc->'nums' IS NOT NULL THEN COALESCE(5 = ANY(CAST(ARRAY(SELECT jsonb_array_elements_text(nums_doc->'nums')) AS BIGINT[])), FALSE) END)
+    mysql: |-
+      NOT (JSON_OVERLAPS(JSON_ARRAY(5), nums_doc->'$.nums'))
+    sqlite: |-
+      NOT (CASE WHEN json_extract(nums_doc, '$.nums') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(nums_doc, '$.nums')) WHERE value = 5) END)
+    duckdb: |-
+      NOT (CASE WHEN (nums_doc->'nums') IS NOT NULL THEN 5 = ANY(CAST(nums_doc->'nums' AS BIGINT[])) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(nums_doc, '$.nums') IS NOT NULL THEN COALESCE(5 IN UNNEST(ARRAY(SELECT CAST(e AS INT64) FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(nums_doc, '$.nums'))) AS e)), FALSE) END)
+    spark: |-
+      NOT (CASE WHEN get_json_object(nums_doc, '$.nums') IS NOT NULL THEN COALESCE(array_contains(from_json(get_json_object(nums_doc, '$.nums'), 'ARRAY<BIGINT>'), 5), FALSE) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2]
+
+- id: json/json_list_concatenation_membership
+  note: |-
+    Membership in a JSON list of strings concatenated with a literal list. The JSON list is made a native list first, keeping its NULL test (SPEC.md, "JSON lists", "NULL lists in a concatenation"): ARRAY(SELECT jsonb_array_elements_text(...)) on PostgreSQL, which has no || of jsonb and text[], CAST(... AS VARCHAR[]) on DuckDB, JSON_VALUE_ARRAY on BigQuery and from_json on Spark. On MySQL the lists stay JSON, joined by JSON_MERGE_PRESERVE. CEL is true on rows 1 to 3 and fails on the rest, which have no labels. At the top the DuckDB and BigQuery forms need no guard: = ANY and IN UNNEST of the NULL concatenation are false, which selects the same rows as NULL. SQLite has no concatenation of lists; OpenSearch no membership in one.
+  cel: |-
+    "z" in doc.labels + ["z"]
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      'z' = ANY(CASE WHEN doc->'labels' IS NOT NULL THEN ARRAY(SELECT jsonb_array_elements_text(doc->'labels')) || ARRAY['z'] END)
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY('z'), JSON_MERGE_PRESERVE(doc->'$.labels', JSON_ARRAY('z')))
+    duckdb: |-
+      'z' = ANY((CAST(doc->'labels' AS VARCHAR[])) || ['z'])
+    bigquery: |-
+      'z' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels')) || ['z'])
+    spark: |-
+      array_contains(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>') || array('z'), 'z')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: json/json_list_concatenation_membership_negated
+  note: |-
+    As json/json_list_concatenation_membership, negated: below a NOT the membership must be NULL for a NULL list. Row 1's labels hold y; rows 2 and 3 are selected; the rest have no labels, and CEL fails there. PostgreSQL's guarded concatenation, MySQL's JSON_MERGE_PRESERVE and Spark's || are NULL for a NULL operand, and so is the membership. DuckDB's = ANY and BigQuery's IN UNNEST of a NULL list are false (BigQuery: UNNEST of a NULL array gives no rows, GoogleSQL operators), and their NOT selected every row without labels, so there the membership is guarded, CASE WHEN <list> IS NOT NULL THEN ... END. Some libraries guarded DuckDB and not BigQuery. SQLite has no concatenation of lists; OpenSearch no membership in one.
+  cel: |-
+    !("y" in doc.labels + ["z"])
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT ('y' = ANY(CASE WHEN doc->'labels' IS NOT NULL THEN ARRAY(SELECT jsonb_array_elements_text(doc->'labels')) || ARRAY['z'] END))
+    mysql: |-
+      NOT (JSON_OVERLAPS(JSON_ARRAY('y'), JSON_MERGE_PRESERVE(doc->'$.labels', JSON_ARRAY('z'))))
+    duckdb: |-
+      NOT (CASE WHEN (doc->'labels') IS NOT NULL THEN 'y' = ANY((CAST(doc->'labels' AS VARCHAR[])) || ['z']) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(doc, '$.labels') IS NOT NULL THEN 'y' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels')) || ['z']) END)
+    spark: |-
+      NOT (array_contains(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>') || array('z'), 'y'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: json/json_int_list_concatenation_size
+  note: |-
+    A JSON list of ints concatenated with a literal list. The JSON list is made a native array of its declared element type, as a list of strings is made one of text (SPEC.md, "JSON lists"): CAST(ARRAY(SELECT jsonb_array_elements_text(x)) AS BIGINT[]) on PostgreSQL, CAST(x AS BIGINT[]) on DuckDB, ARRAY(SELECT CAST(e AS INT64) FROM UNNEST(JSON_VALUE_ARRAY(x)) AS e) on BigQuery and from_json(x, 'ARRAY<BIGINT>') on Spark. Before v0.23.0 the libraries refused it there, since only a list of strings was converted. MySQL keeps JSON arrays. Only row 1 has three numbers; row 4 has no nums key and CEL fails there. SQLite has no concatenation of lists; OpenSearch no size() of one.
+  cel: size(nums_doc.nums + [4]) == 4
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CARDINALITY(CASE WHEN nums_doc->'nums' IS NOT NULL THEN CAST(ARRAY(SELECT jsonb_array_elements_text(nums_doc->'nums')) AS BIGINT[]) || ARRAY[4] END) = 4
+    mysql: |-
+      JSON_LENGTH(JSON_MERGE_PRESERVE(nums_doc->'$.nums', JSON_ARRAY(4))) = 4
+    duckdb: |-
+      array_length((CAST(nums_doc->'nums' AS BIGINT[])) || [4]) = 4
+    bigquery: |-
+      ARRAY_LENGTH(ARRAY(SELECT CAST(e AS INT64) FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(nums_doc, '$.nums'))) AS e) || [4]) = 4
+    spark: |-
+      array_size(from_json(get_json_object(nums_doc, '$.nums'), 'ARRAY<BIGINT>') || array(4)) = 4
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_int_list_concatenation_membership_negated
+  note: |-
+    Negated membership in a JSON list of ints concatenated with a literal list, which must be NULL where the JSON list is missing. Row 3's numbers are [5]; rows 1 and 2 are selected; row 4 has no nums key and the other rows no nums_doc, and CEL fails there. The JSON list is a typed native array as in json/json_int_list_concatenation_size. DuckDB's = ANY of the NULL concatenation is false, and BigQuery's IN UNNEST of it too, so both are guarded below the NOT (SPEC.md, "NULL lists in a concatenation"); unguarded, DuckDB selected rows 4 to 29 as well. SQLite has no concatenation of lists; OpenSearch no membership in one.
+  cel: '!(5 in nums_doc.nums + [7])'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (5 = ANY(CASE WHEN nums_doc->'nums' IS NOT NULL THEN CAST(ARRAY(SELECT jsonb_array_elements_text(nums_doc->'nums')) AS BIGINT[]) || ARRAY[7] END))
+    mysql: |-
+      NOT (JSON_OVERLAPS(JSON_ARRAY(5), JSON_MERGE_PRESERVE(nums_doc->'$.nums', JSON_ARRAY(7))))
+    duckdb: |-
+      NOT (CASE WHEN (nums_doc->'nums') IS NOT NULL THEN 5 = ANY((CAST(nums_doc->'nums' AS BIGINT[])) || [7]) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(nums_doc, '$.nums') IS NOT NULL THEN 5 IN UNNEST(ARRAY(SELECT CAST(e AS INT64) FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(nums_doc, '$.nums'))) AS e) || [7]) END)
+    spark: |-
+      NOT (array_contains(from_json(get_json_object(nums_doc, '$.nums'), 'ARRAY<BIGINT>') || array(7), 5))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2]
+
+- id: json/json_double_list_concatenation_membership
+  note: |-
+    Membership of a double in a JSON list of doubles concatenated with a literal list. The JSON list is made a native array of doubles, the declared element type: DOUBLE PRECISION[] on PostgreSQL, DOUBLE[] on DuckDB, FLOAT64 on BigQuery and ARRAY<DOUBLE> on Spark (SPEC.md, "JSON lists"). Only row 1's values hold 2.5. SQLite has no concatenation of lists; OpenSearch no membership in one.
+  cel: 2.5 in reals_doc.vals + [1.0]
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      2.5 = ANY(CASE WHEN reals_doc->'vals' IS NOT NULL THEN CAST(ARRAY(SELECT jsonb_array_elements_text(reals_doc->'vals')) AS DOUBLE PRECISION[]) || ARRAY[1.0] END)
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY(2.5), JSON_MERGE_PRESERVE(reals_doc->'$.vals', JSON_ARRAY(1.0)))
+    duckdb: |-
+      2.5 = ANY((CAST(reals_doc->'vals' AS DOUBLE[])) || [1.0])
+    bigquery: |-
+      2.5 IN UNNEST(ARRAY(SELECT CAST(e AS FLOAT64) FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(reals_doc, '$.vals'))) AS e) || [1.0])
+    spark: |-
+      array_contains(from_json(get_json_object(reals_doc, '$.vals'), 'ARRAY<DOUBLE>') || array(1.0), 2.5)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_untyped_list_concatenation
+  note: |-
+    A JSON list whose element type nothing declares, concatenated with a literal list. A native array needs an element type, and the elements of ranks could be anything, so on PostgreSQL, DuckDB, BigQuery and Spark the concatenation fails with unsupported-dialect-feature; the libraries wrote ranks + ARRAY[1], which is no concatenation (SPEC.md, "JSON lists"). On MySQL the lists stay JSON and JSON_MERGE_PRESERVE joins them whatever they hold: row 1's [5, 2] becomes three numbers. SQLite has no concatenation of lists; OpenSearch no size() of one.
+  cel: size(ranks + [1]) == 3
+  env: default
+  requires: [json]
+  sql:
+    mysql: JSON_LENGTH(JSON_MERGE_PRESERVE(ranks, JSON_ARRAY(1))) = 3
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [postgresql, sqlite, duckdb, bigquery, spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/loop_variable_shadows_json_variable
+  note: |-
+    The iteration variable has the name of a JSON variable of the environment, doc. Inside the comprehension the name is the element, as in CEL, and is written as an element is, not as a JSON column: doc = 'a', not doc->>... or a JSON comparison. Only row 1's string_list holds a.
+  cel: |-
+    string_list.exists(doc, doc == "a")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS doc WHERE doc = 'a')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS doc WHERE doc.value = 'a') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(string_list) AS doc WHERE doc.value = 'a')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(doc) WHERE doc = 'a')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS doc WHERE doc = 'a')
+    spark: |-
+      exists(string_list, doc -> doc = 'a')
+    opensearch: |-
+      string_list = 'a'
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/loop_variable_shadows_json_variable_outside
+  note: |-
+    As json/loop_variable_shadows_json_variable, with the JSON variable used again after the comprehension: there doc is the JSON column once more, and doc.labels is read from it (json/json_list_membership). Row 1's string_list holds a and its labels x. OpenSearch has no membership in a multi-valued field.
+  cel: |-
+    string_list.exists(doc, doc == "a") && "x" in doc.labels
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS doc WHERE doc = 'a') AND 'x' = ANY(ARRAY(SELECT jsonb_array_elements_text(doc->'labels')))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS doc WHERE doc.value = 'a') > 0 AND JSON_OVERLAPS(JSON_ARRAY('x'), doc->'$.labels')
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(string_list) AS doc WHERE doc.value = 'a') AND EXISTS (SELECT 1 FROM json_each(json_extract(doc, '$.labels')) WHERE value = 'x')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(doc) WHERE doc = 'a') AND EXISTS (SELECT 1 FROM json_each(doc->'labels') WHERE json_extract_string(value, '$') = 'x')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS doc WHERE doc = 'a') AND 'x' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels')))
+    spark: |-
+      exists(string_list, doc -> doc = 'a') AND array_contains(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), 'x')
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/loop_variable_shadows_json_variable_in_range
+  note: |-
+    The iteration variable has the name of one JSON variable, page, and the list is read from another, doc. Inside the comprehension page is the element: page = 'x', not page->>... On PostgreSQL jsonb_array_elements_text names its column value, and the alias AS page names only the row; page in the predicate then found the column page of the outer row, the JSON variable, and the comparison failed ("invalid input syntax for type json", 16 and 17). So where the iteration variable has the name of a variable of the environment the column is named too, AS page(page) (SPEC.md, "JSON lists"). Only row 1's labels hold x.
+  cel: |-
+    doc.labels.exists(page, page == "x")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS page(page) WHERE page = 'x')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(doc->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS page WHERE page.value = 'x') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(doc, '$.labels')) AS page WHERE page.value = 'x')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(doc->'labels' AS VARCHAR[])) AS _t(page) WHERE page = 'x')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels'))) AS page WHERE page = 'x')
+    spark: |-
+      exists(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), page -> page = 'x')
+    opensearch: |-
+      doc.labels = 'x'
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/loop_variable_shadows_json_variable_nested
+  note: |-
+    Nested comprehensions whose iteration variables, page and doc, both have the names of JSON variables. The inner list, doc.labels, is outside the inner comprehension, where doc is still the JSON column: it is read from the column, doc->>'$.labels' on MySQL and json_extract(doc, '$.labels') on SQLite. A library wrote doc.value->>'$.labels' there, the element of the inner comprehension itself. Inside the inner predicate doc is the inner element and page the outer one; on PostgreSQL the inner range names its column, AS doc(doc), as in json/loop_variable_shadows_json_variable_in_range. Only row 1's labels hold x. OpenSearch translates no comprehension inside another.
+  cel: |-
+    ["x", "q"].exists(page, doc.labels.exists(doc, doc == page))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY['x', 'q']) AS page WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS doc(doc) WHERE doc = page))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY('x', 'q'), '$[*]' COLUMNS(value TEXT PATH '$')) AS page WHERE (SELECT COUNT(*) FROM JSON_TABLE(doc->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS doc WHERE doc.value = page.value) > 0) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_array('x', 'q')) AS page WHERE EXISTS (SELECT 1 FROM json_each(json_extract(doc, '$.labels')) AS doc WHERE doc.value = page.value))
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(['x', 'q']) AS _t(page) WHERE EXISTS (SELECT 1 FROM UNNEST(CAST(doc->'labels' AS VARCHAR[])) AS _t(doc) WHERE doc = page))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(['x', 'q']) AS page WHERE EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels'))) AS doc WHERE doc = page))
+    spark: |-
+      exists(array('x', 'q'), page -> exists(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), doc -> doc = page))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_value_concat_column
+  note: |-
+    A string column plus a value of a map<string,string> variable is a concatenation; the value is read as text. On PostgreSQL and DuckDB the access is in parentheses after ||, and on DuckDB it is not first in the comparison (SPEC.md, "JSON access on DuckDB"). Only row 1 is Alice, whose page title is home; rows without a title fail in CEL.
+  cel: |-
+    name + page.title == "Alicehome"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      name || (page->>'title') = 'Alicehome'
+    mysql: |-
+      CONCAT(name, page->>'$.title') = 'Alicehome'
+    sqlite: |-
+      name || json_extract(page, '$.title') = 'Alicehome'
+    duckdb: |-
+      name || (page->>'title') = 'Alicehome'
+    bigquery: |-
+      name || JSON_VALUE(page, '$.title') = 'Alicehome'
+    spark: |-
+      concat(name, get_json_object(page, '$.title')) = 'Alicehome'
+    opensearch: |-
+      CONCAT(name, page.title) = 'Alicehome'
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_list_index_concat_column
+  note: A string column plus an element of a JSON list of strings is a concatenation; the element is read as text, as an index is (json/json_list_index). Only row 1 is Alice, whose first label is x. OpenSearch has no list index.
+  cel: |-
+    name + doc.labels[0] == "Alicex"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      name || (doc->'labels'->>0) = 'Alicex'
+    mysql: |-
+      CONCAT(name, doc->>'$.labels[0]') = 'Alicex'
+    sqlite: |-
+      name || json_extract(doc, '$.labels[0]') = 'Alicex'
+    duckdb: |-
+      name || (doc->'labels'->>0) = 'Alicex'
+    bigquery: |-
+      name || JSON_VALUE(doc, '$.labels[0]') = 'Alicex'
+    spark: |-
+      concat(name, get_json_object(doc, '$.labels[0]')) = 'Alicex'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_dyn_variable_filter_index_concat_column
+  note: |-
+    An element of filter() over a JSON list held in a variable of type dyn, plus a string column. The element's type is dyn, and the string on the other side says it is text, so the + is a concatenation. The list is read as a comprehension reads a JSON list (SPEC.md, "JSON lists"): jsonb_array_elements_text(labels) on PostgreSQL, UNNEST(CAST(labels AS VARCHAR[])) on DuckDB, JSON_VALUE_ARRAY(labels) on BigQuery and from_json(labels, 'ARRAY<STRING>') on Spark; UNNEST(labels), the form of a native array, fails on PostgreSQL and the libraries wrote it. On MySQL the element is JSON_UNQUOTE(JSON_EXTRACT(..., '$[0]')). Only row 1 is Alice, whose first label is x. OpenSearch has no list index.
+  cel: |-
+    labels.filter(x, x != "")[0] + name == "xAlice"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (ARRAY(SELECT x FROM jsonb_array_elements_text(labels) AS x WHERE x IS DISTINCT FROM ''))[1] || name = 'xAlice'
+    mysql: |-
+      CONCAT(JSON_UNQUOTE(JSON_EXTRACT((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> '')), '$[0]')), name) = 'xAlice'
+    sqlite: |-
+      json_extract((SELECT json_group_array(x.value) FROM json_each(labels) AS x WHERE x.value IS NOT ''), '$[0]') || name = 'xAlice'
+    duckdb: |-
+      ARRAY(SELECT x FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(x) WHERE x IS DISTINCT FROM '')[1] || name = 'xAlice'
+    bigquery: |-
+      ARRAY(SELECT x FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS x WHERE x IS DISTINCT FROM '')[OFFSET(0)] || name = 'xAlice'
+    spark: |-
+      concat(get(filter(from_json(labels, 'ARRAY<STRING>'), x -> NOT (x <=> '')), 0), name) = 'xAlice'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_dyn_variable_map_index_concat_column
+  note: 'As json/json_dyn_variable_filter_index_concat_column, with map(): an element of map() over a JSON list of type dyn, plus a string column, is a concatenation. Only row 1 is Alice, whose first label is x. OpenSearch has no list index.'
+  cel: |-
+    labels.map(x, x)[0] + name == "xAlice"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (ARRAY(SELECT x FROM jsonb_array_elements_text(labels) AS x))[1] || name = 'xAlice'
+    mysql: |-
+      CONCAT(JSON_UNQUOTE(JSON_EXTRACT((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS x), '$[0]')), name) = 'xAlice'
+    sqlite: |-
+      json_extract((SELECT json_group_array(x.value) FROM json_each(labels) AS x), '$[0]') || name = 'xAlice'
+    duckdb: |-
+      ARRAY(SELECT x FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(x))[1] || name = 'xAlice'
+    bigquery: |-
+      ARRAY(SELECT x FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS x)[OFFSET(0)] || name = 'xAlice'
+    spark: |-
+      concat(get(transform(from_json(labels, 'ARRAY<STRING>'), x -> x), 0), name) = 'xAlice'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_uint_difference_divided
+  note: |-
+    A JSON uint through arithmetic before a division keeps its exact type: NUMERIC on PostgreSQL and BigQuery, UNSIGNED on MySQL, UBIGINT on DuckDB (SPEC.md, "JSON uints"). (2^63 + 1 - 1) / 2 is 2^62 on row 2; on row 4, (2^63 - 1) / 2 is 2^62 - 1, which a DOUBLE rounds to 2^62. Subtraction is used so that no row overflows: 2^64 - 1 + 1 does, which CEL fails on and MySQL and DuckDB fail the whole query on. Spark's div of a DECIMAL wraps around above 2^63 - 1, and a division of a JSON uint fails there; SQLite and OpenSearch read no JSON uint.
+  cel: (string_uint_map.big - 1u) / 2u == 4611686018427387904u
+  env: unsigned
+  requires: [json]
+  sql:
+    postgresql: |-
+      DIV(CAST(string_uint_map->>'big' AS NUMERIC) - 1, 2) = 4611686018427387904
+    mysql: |-
+      (CAST(string_uint_map->>'$.big' AS UNSIGNED) - 1) DIV 2 = 4611686018427387904
+    duckdb: |-
+      (CAST(string_uint_map->>'big' AS UBIGINT) - 1) // 2 = 4611686018427387904
+    bigquery: |-
+      DIV(CAST(JSON_VALUE(string_uint_map, '$.big') AS NUMERIC) - 1, 2) = 4611686018427387904
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, spark, opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: json/json_uint_difference_modulo
+  note: |-
+    A JSON uint through arithmetic before %, which is MOD() on the five dialects that have a form, Spark's DECIMAL(20, 0) included (SPEC.md, "JSON uints"). (2^64 - 2) % 4 and 6 % 4 are 2, on rows 1 and 3; 2^63 % 4 is 0 and (2^63 - 2) % 4 is 2 on row 4 only if the value has been rounded. SQLite and OpenSearch read no JSON uint.
+  cel: (string_uint_map.big - 1u) % 4u == 2u
+  env: unsigned
+  requires: [json]
+  sql:
+    postgresql: |-
+      MOD(CAST(string_uint_map->>'big' AS NUMERIC) - 1, 4) = 2
+    mysql: |-
+      MOD(CAST(string_uint_map->>'$.big' AS UNSIGNED) - 1, 4) = 2
+    duckdb: |-
+      MOD(CAST(string_uint_map->>'big' AS UBIGINT) - 1, 4) = 2
+    bigquery: |-
+      MOD(CAST(JSON_VALUE(string_uint_map, '$.big') AS NUMERIC) - 1, 4) = 2
+    spark: |-
+      MOD(CAST(get_json_object(string_uint_map, '$.big') AS DECIMAL(20, 0)) - 1, 4) = 2
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: json/json_array_objects_filter_size
+  note: |-
+    filter() over a list of objects whose predicate reads a field of the element. CEL fails where an element has no qty, on rows 4 and 6. On Spark filter() drops an element on which the predicate is NULL, so filter() with such a predicate is the single-pass aggregate(), NULL as soon as the predicate is NULL on an element (SPEC.md, "Comprehensions on Spark"). It was run on 3.5.3 and 4.3.0, with and without ANSI mode, and selects rows 1, 2 and 5 of product, each with one item over 3. The other dialects pass over the NULL predicate in the subquery, and are not asserted.
+  cel: size(product.items.filter(i, i.qty > 3)) == 1
+  env: product
+  requires: [object-types, json]
+  sql:
+    spark: |-
+      array_size(aggregate(from_json(product.items, 'ARRAY<STRING>'), CAST(array() AS ARRAY<STRING>), (__result__, i) -> CASE (get_json_object(i, '$.qty')) + 0 > 3 WHEN TRUE THEN concat(__result__, array(i)) WHEN FALSE THEN __result__ END)) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]

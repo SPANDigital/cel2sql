@@ -71,7 +71,7 @@ func (con *converter) enterJSONIntCast(on bool) func() {
 // isJSONIntAccess reports whether expr is a JSON value that CEL types as int,
 // read as text.
 func (con *converter) isJSONIntAccess(expr *exprpb.Expr) bool {
-	if _, ok := con.jsonTextAccessPath(expr); !ok {
+	if _, ok := con.jsonTextAccessPath(expr); !ok && !con.isJSONListIndex(expr) {
 		return false
 	}
 	typ := con.getType(expr)

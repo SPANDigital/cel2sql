@@ -62,9 +62,10 @@ const (
 //     WithSchemas option built from the environment's schemas block. In
 //     row-lists the variable is a list of rows.
 //
-// In every environment, each map<K,V> variable is named to WithJSONVariables:
-// SPEC.md makes that part of building the environment, because such a variable
-// is one JSON column and its type alone does not say so.
+// In every environment, each map<K,V> variable and each dyn variable is named
+// to WithJSONVariables: SPEC.md makes that part of building the environment,
+// because such a variable is one JSON column and its type alone does not say
+// so.
 //
 // stringsExt adds the CEL strings extension, for cases that require the
 // strings-ext or format capability.
@@ -142,11 +143,13 @@ func variableDecls(variables map[string]string) ([]cel.EnvOption, error) {
 	return opts, nil
 }
 
-// mapVariables returns the names of the map<K,V> variables, sorted.
+// mapVariables returns the names of the variables that are JSON columns,
+// sorted: each map<K,V> variable and each dyn variable (SPEC.md,
+// "Environments").
 func mapVariables(variables map[string]string) []string {
 	var names []string
 	for name, typeName := range variables {
-		if strings.HasPrefix(strings.TrimSpace(typeName), "map<") {
+		if typeName = strings.TrimSpace(typeName); strings.HasPrefix(typeName, "map<") || typeName == "dyn" {
 			names = append(names, name)
 		}
 	}

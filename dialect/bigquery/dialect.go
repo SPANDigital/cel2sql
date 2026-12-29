@@ -309,6 +309,21 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// WriteJSONListAsTypedList writes ARRAY(SELECT CAST(e AS INT64) FROM
+// UNNEST(JSON_VALUE_ARRAY(x)) AS e), a JSON list of numbers as an array of
+// its declared type (conformance SPEC.md, "JSON lists"). It implements
+// dialect.TypedJSONListWriter.
+func (d *Dialect) WriteJSONListAsTypedList(w *strings.Builder, isJSONB bool, elemType string, writeJSON func() error) error {
+	w.WriteString("ARRAY(SELECT CAST(e AS ")
+	d.WriteTypeName(w, elemType)
+	w.WriteString(") FROM UNNEST(")
+	if err := d.WriteJSONListAsNativeList(w, isJSONB, writeJSON); err != nil {
+		return err
+	}
+	w.WriteString(") AS e)")
+	return nil
+}
+
 // WriteJSONListAsNativeList writes JSON_VALUE_ARRAY(x), a list held in JSON made a native
 // list of text before it is concatenated. It implements
 // dialect.JSONListAsNativeListWriter.
