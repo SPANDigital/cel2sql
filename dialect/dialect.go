@@ -670,6 +670,23 @@ type JSONNullTestWriter interface {
 	WriteJSONNullTest(w *strings.Builder, isJSONB bool, writeBase func() error, path []string) error
 }
 
+// JSONIndexNullTestWriter is an optional interface for a dialect that can
+// tell a JSON null element of a JSON list from a missing one. An element of a
+// list whose type says nothing of its elements (a dyn JSON variable, a
+// repeated JSON column without an element type) is a dyn value, and an index
+// is a step of the JSON path as a key is: it gets the test of
+// JSONNullTestWriter (conformance SPEC.md, "Missing keys and JSON null").
+// An index past the end, or a missing list, gives a NULL type, so the test is
+// not TRUE there. A dialect that does not implement it gets the comparison
+// alone.
+type JSONIndexNullTestWriter interface {
+	// WriteJSONIndexNullTest writes the condition that the element at index
+	// of the list read by the fields of path below the JSON value writeBase
+	// writes is JSON null. isJSONB is false for a PostgreSQL json value.
+	// For PostgreSQL: jsonb_typeof(base->0) = 'null'.
+	WriteJSONIndexNullTest(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, index int64) error
+}
+
 // AnyOfComparisonWriter is an optional interface for a dialect whose
 // optimizer may rewrite TRUE IN (SELECT p FROM <elements>) and
 // FALSE NOT IN (...), the forms of exists() and all() over a list of objects
@@ -1131,6 +1148,22 @@ type HigherOrderStrictFilterWriter interface {
 	// CASE p WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN
 	// __result__ END).
 	WriteHigherOrderStrictFilter(w *strings.Builder, writeList func() error, elemType, iterVar string, writeBody func() error) error
+}
+
+// HigherOrderStrictFilterAccumulatorWriter is an optional interface for a
+// HigherOrderStrictFilterWriter that takes the name of the accumulator and
+// writes a start value for a list whose element type is not known. The
+// converter prefers it; with WriteHigherOrderStrictFilter alone the
+// accumulator is __result__ and the start the cast form (conformance
+// SPEC.md, "Comprehensions on Spark").
+type HigherOrderStrictFilterAccumulatorWriter interface {
+	// WriteHigherOrderStrictFilterAccumulator is WriteHigherOrderStrictFilter
+	// with the accumulator named accumulator, which no name the list or the
+	// predicate references takes. elemType is empty where the type of an
+	// element is not known (a dyn list, a repeated JSON column without an
+	// element type); writeList may then be called twice. For Spark the start
+	// is then slice(L, 1, 0).
+	WriteHigherOrderStrictFilterAccumulator(w *strings.Builder, writeList func() error, elemType, iterVar, accumulator string, writeBody func() error) error
 }
 
 // DurationPrecisionDialect is an optional interface for a dialect that keeps

@@ -35,6 +35,7 @@ default:
     ranks: dyn
     nums_doc: map<string,list<int>>
     reals_doc: map<string,list<double>>
+    slots: dyn
   # Conversions CEL does not define, which cel2sql translates to a SQL CAST.
   functions:
     - bool(int) -> bool
@@ -92,6 +93,9 @@ product:
       - { name: aliases, type: json, json: true, repeated: true }
       - { name: notes, type: jsonb, json: true, jsonb: true, repeated: true, element_type: text }
       - { name: sizes, type: text, repeated: true, element_type: text }
+      - { name: codes, type: jsonb, json: true, jsonb: true, repeated: true, element_type: bigint }
+      - { name: slug, type: character varying }
+      - { name: __result__, type: text, repeated: true, element_type: text }
 
 # A list of rows: `recs` is a list whose elements are rows of the table
 # `rec` under `schemas`, as an ARRAY<STRUCT<name STRING>> is on Spark. It has

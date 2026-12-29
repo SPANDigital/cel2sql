@@ -30,14 +30,29 @@ func errUnsupportedJSONNull() error {
 // isDynJSONValue reports whether expr is a field of a JSON value whose CEL
 // type is dyn: a field of a JSON column (product.metadata.brand), of an
 // element of a JSON list (v.color), or of a JSON variable whose values are
-// dyn (doc.brand, doc["brand"]). Such a value may be JSON null. A value of a
-// map<K, V> variable has the type V, and is not one.
+// dyn (doc.brand, doc["brand"]), or a constant index into a JSON list whose
+// type says nothing of its elements (slots[0], a step of the JSON path) on a
+// dialect that can test it (dialect.JSONIndexNullTestWriter). Such a value
+// may be JSON null. A value of a map<K, V> variable has the type V, and is
+// not one.
 func (con *converter) isDynJSONValue(expr *exprpb.Expr) bool {
 	if !isDynType(con.getType(expr)) {
 		return false
 	}
-	_, ok := con.jsonTextAccessPath(expr)
-	return ok
+	if _, ok := con.jsonTextAccessPath(expr); ok {
+		return true
+	}
+	return con.isDynJSONIndex(expr)
+}
+
+// isDynJSONIndex reports whether expr is a constant index into a JSON list,
+// written as a step of the JSON path (isJSONListIndex), whose element is dyn,
+// on a dialect that implements dialect.JSONIndexNullTestWriter.
+func (con *converter) isDynJSONIndex(expr *exprpb.Expr) bool {
+	if _, ok := con.dialect.(dialect.JSONIndexNullTestWriter); !ok {
+		return false
+	}
+	return isDynType(con.getType(expr)) && con.isJSONListIndex(expr)
 }
 
 // jsonValueSteps splits the JSON value expr (jsonTextAccessPath) into the
@@ -96,6 +111,19 @@ func (con *converter) writeJSONNullTested(value *exprpb.Expr, then string, write
 	if !ok {
 		return errUnsupportedJSONNull()
 	}
+	if con.isDynJSONIndex(value) {
+		args := value.GetCallExpr().GetArgs()
+		writeBase, path, err := con.jsonArrayPathSteps(args[0])
+		if err != nil {
+			return err
+		}
+		con.str.WriteString("CASE WHEN ")
+		iw := con.dialect.(dialect.JSONIndexNullTestWriter)
+		if err := iw.WriteJSONIndexNullTest(&con.str, !con.jsonRootIsPlainJSON(args[0]), writeBase, path, args[1].GetConstExpr().GetInt64Value()); err != nil {
+			return err
+		}
+		return con.writeJSONNullTestedRest(then, writeComparison)
+	}
 	writeBase, path, err := con.jsonValueSteps(value)
 	if err != nil {
 		return err
@@ -104,6 +132,12 @@ func (con *converter) writeJSONNullTested(value *exprpb.Expr, then string, write
 	if err := tw.WriteJSONNullTest(&con.str, !con.jsonRootIsPlainJSON(value), writeBase, path); err != nil {
 		return err
 	}
+	return con.writeJSONNullTestedRest(then, writeComparison)
+}
+
+// writeJSONNullTestedRest writes the THEN <then> ELSE <comparison> END of
+// writeJSONNullTested.
+func (con *converter) writeJSONNullTestedRest(then string, writeComparison func() error) error {
 	con.str.WriteString(" THEN ")
 	con.str.WriteString(then)
 	con.str.WriteString(" ELSE ")
@@ -267,6 +301,12 @@ type comprehensionForm struct {
 	// comprehension is guarded, CASE WHEN <column> IS NOT NULL THEN ... END
 	// (conformance SPEC.md, "NULL list columns").
 	columnGuard bool
+	// builtGuard: the range is a map() or filter() of a list that may be
+	// NULL, whose subquery gives no rows there, and the comprehension is
+	// guarded by the NULL test of that list, CASE WHEN T(r) THEN ... END
+	// (conformance SPEC.md, "NULL list columns", "NULL lists in a
+	// concatenation").
+	builtGuard bool
 	// anyOf: the range is a list of JSON objects and the predicate reads a
 	// field of the element, which is NULL where the element lacks it. exists()
 	// is then TRUE IN (SELECT <predicate> FROM <elements>) and all()
@@ -279,7 +319,7 @@ type comprehensionForm struct {
 
 // guarded reports whether the form is in a CASE that guards its range.
 func (f comprehensionForm) guarded() bool {
-	return f.guard || f.columnGuard
+	return f.guard || f.columnGuard || f.builtGuard
 }
 
 // comprehensionFormOf works out how the comprehension expr, of the type info
@@ -309,14 +349,16 @@ func (con *converter) comprehensionFormOf(expr *exprpb.Expr, info *Comprehension
 	return comprehensionForm{
 		guard:       guardHere && con.isJSONListAccess(iterRange),
 		columnGuard: guardHere && con.guardsListColumn(iterRange, false),
+		builtGuard:  guardHere && iterRange.GetComprehensionExpr() != nil && con.hasListNullTest(iterRange),
 		anyOf: info.Predicate != nil && usesFieldsOf(info.Predicate, info.IterVar) &&
 			con.iterRangeYieldsJSON(iterRange, objectUse),
 	}
 }
 
 // writeComprehensionGuarded writes what write writes, guarded as form says:
-// by a list read from a JSON key (writeJSONListGuarded) or by a list column
-// (writeListColumnGuarded).
+// by a list read from a JSON key (writeJSONListGuarded), by a list column
+// (writeListColumnGuarded) or by the NULL test of the list a map() or
+// filter() reads (writeListNullGuarded).
 func (con *converter) writeComprehensionGuarded(iterRange *exprpb.Expr, iterVar string, form comprehensionForm, write func() error) error {
 	if !form.guarded() {
 		return write()
@@ -326,6 +368,9 @@ func (con *converter) writeComprehensionGuarded(iterRange *exprpb.Expr, iterVar 
 		body := func() error { return inner(write) }
 		if form.columnGuard {
 			return con.writeListColumnGuarded(iterRange, body)
+		}
+		if form.builtGuard {
+			return con.writeListNullGuarded(iterRange, body)
 		}
 		return con.writeJSONListGuarded(iterRange, form.guard, body)
 	})

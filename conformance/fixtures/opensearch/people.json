@@ -103,6 +103,9 @@
       "scores": {
         "type": "long"
       },
+      "slots": {
+        "type": "keyword"
+      },
       "string_int_map": {
         "type": "object",
         "properties": {

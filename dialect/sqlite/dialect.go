@@ -932,6 +932,22 @@ func (d *Dialect) WriteStringReverse(_ *strings.Builder, _ func() error) error {
 	return fmt.Errorf("%w: string reversal, as SQLite has no REVERSE function", dialect.ErrUnsupportedFeature)
 }
 
+// WriteJSONIndexNullTest writes json_type(base, '$.a[n]') = 'null'. It
+// implements dialect.JSONIndexNullTestWriter.
+func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string, index int64) error {
+	w.WriteString("json_type(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString(", '$")
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
+	fmt.Fprintf(w, "[%d]') = 'null'", index)
+	return nil
+}
+
 // WriteJSONNullTest writes json_type(base, '$.k') = 'null', the outermost
 // json_extract of the access being json_type: for a path of more than one
 // field, json_type(json_extract(base, '$.a'), '$.b') = 'null'. It implements

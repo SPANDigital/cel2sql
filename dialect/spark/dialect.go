@@ -836,32 +836,55 @@ func (d *Dialect) WriteHigherOrderFunction(w *strings.Builder, fn dialect.Higher
 	return nil
 }
 
-// WriteHigherOrderStrictFilter writes aggregate(L, CAST(array() AS
+// WriteHigherOrderStrictFilterAccumulator writes aggregate(L, CAST(array() AS
 // ARRAY<T>), (__result__, x) -> CASE p WHEN TRUE THEN concat(__result__,
 // array(x)) WHEN FALSE THEN __result__ END): one pass that keeps the elements
 // on which p is true and is NULL where p is NULL on any element, concat() of
 // a NULL array being NULL, and NULL for a NULL L. array() alone has no element
-// type, so the start is cast to the type of the result. __result__ is the
-// name CEL's macros gave their accumulator (conformance SPEC.md,
-// "Comprehensions on Spark"). It implements
-// dialect.HigherOrderStrictFilterWriter.
-func (d *Dialect) WriteHigherOrderStrictFilter(w *strings.Builder, writeList func() error, elemType, iterVar string, writeBody func() error) error {
+// type, so the start is cast to the type of the result; where that type is
+// not known (elemType empty) the start is slice(L, 1, 0), an empty array of
+// L's own type, and L is written twice. The accumulator is named by the
+// converter: __result__, the name CEL's macros gave theirs, or the first of
+// __result_1__, __result_2__, ... that L and p leave free (conformance
+// SPEC.md, "Comprehensions on Spark"). It implements
+// dialect.HigherOrderStrictFilterAccumulatorWriter.
+func (d *Dialect) WriteHigherOrderStrictFilterAccumulator(w *strings.Builder, writeList func() error, elemType, iterVar, accumulator string, writeBody func() error) error {
 	w.WriteString("aggregate(")
 	if err := writeList(); err != nil {
 		return err
 	}
-	w.WriteString(", CAST(array() AS ARRAY<")
-	d.WriteTypeName(w, elemType)
-	w.WriteString(">), (__result__, ")
+	if elemType == "" {
+		w.WriteString(", slice(")
+		if err := writeList(); err != nil {
+			return err
+		}
+		w.WriteString(", 1, 0), (")
+	} else {
+		w.WriteString(", CAST(array() AS ARRAY<")
+		d.WriteTypeName(w, elemType)
+		w.WriteString(">), (")
+	}
+	w.WriteString(accumulator)
+	w.WriteString(", ")
 	w.WriteString(iterVar)
 	w.WriteString(") -> CASE ")
 	if err := writeBody(); err != nil {
 		return err
 	}
-	w.WriteString(" WHEN TRUE THEN concat(__result__, array(")
+	w.WriteString(" WHEN TRUE THEN concat(")
+	w.WriteString(accumulator)
+	w.WriteString(", array(")
 	w.WriteString(iterVar)
-	w.WriteString(")) WHEN FALSE THEN __result__ END)")
+	w.WriteString(")) WHEN FALSE THEN ")
+	w.WriteString(accumulator)
+	w.WriteString(" END)")
 	return nil
+}
+
+// WriteHigherOrderStrictFilter writes the strict filter with the accumulator
+// __result__. It implements dialect.HigherOrderStrictFilterWriter.
+func (d *Dialect) WriteHigherOrderStrictFilter(w *strings.Builder, writeList func() error, elemType, iterVar string, writeBody func() error) error {
+	return d.WriteHigherOrderStrictFilterAccumulator(w, writeList, elemType, iterVar, "__result__", writeBody)
 }
 
 // WriteJSONArrayAsList writes from_json(x, 'ARRAY<STRING>'), the JSON array x
@@ -893,6 +916,23 @@ func (d *Dialect) WriteComprehensionNotExists(w *strings.Builder, writeBody func
 		return err
 	}
 	w.WriteString(")")
+	return nil
+}
+
+// WriteJSONIndexNullTest writes
+// is_variant_null(variant_get(parse_json(base), '$.a[n]')). It implements
+// dialect.JSONIndexNullTestWriter.
+func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string, index int64) error {
+	w.WriteString("is_variant_null(variant_get(parse_json(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString("), '$")
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
+	fmt.Fprintf(w, "[%d]'))", index)
 	return nil
 }
 

@@ -93,7 +93,8 @@
     dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
 
 - id: limits/nested_parentheses_converts
-  note: An operand in 40 pairs of parentheses. Parentheses make no node of their own in CEL, so the condition is age > 0, on every row with an age. A port that counts the nesting of the text keeps well inside its limit here.
+  note: |-
+    An operand in 40 pairs of parentheses. Parentheses make no node of their own in CEL, so the condition is age > 0, on every row with an age. Parentheses do not count toward the depth limit, which is the depth of the syntax tree (SPEC.md, "Limits"); limits/redundant_parentheses_beyond_depth_converts puts more pairs around an operand than the limit. Before v0.24.0 this note said that a port counting the nesting of the text kept well inside its limit here; the expectation is unchanged.
   cel: ((((((((((((((((((((((((((((((((((((((((age)))))))))))))))))))))))))))))))))))))))) > 0
   env: default
   sql:
@@ -125,3 +126,20 @@
   error:
     kind: limit-exceeded
     dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: limits/redundant_parentheses_beyond_depth_converts
+  note: |-
+    An operand in 120 pairs of parentheses, more than the default depth limit of 100. Parentheses make no node of CEL's syntax tree, and the depth of the limit is the depth of the tree (SPEC.md, "Limits"), so the condition is age > 1, one level deep, and converts on every dialect. A port that counted the parentheses failed it with limit-exceeded. 120 is under the parser recursion limit of 250 in cel-go and cel-java, which both parse it, and under 150, where a port may refuse brackets before it parses. Every row with an age over 1 is selected; row 29's age is NULL.
+  cel: ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((age)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) > 1
+  env: default
+  sql:
+    postgresql: age > 1
+    mysql: age > 1
+    sqlite: age > 1
+    duckdb: age > 1
+    bigquery: age > 1
+    spark: age > 1
+    opensearch: age > 1
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]

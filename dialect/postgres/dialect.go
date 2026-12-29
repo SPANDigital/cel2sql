@@ -875,6 +875,26 @@ func (d *Dialect) ParenthesizeJSONAccessRightOperand(operator string) bool {
 	return operator == "||" || operator == "~"
 }
 
+// WriteJSONIndexNullTest writes jsonb_typeof(base->'a'->n) = 'null' (json_typeof
+// for a json value). It implements dialect.JSONIndexNullTestWriter.
+func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, index int64) error {
+	if isJSONB {
+		w.WriteString("jsonb_typeof(")
+	} else {
+		w.WriteString("json_typeof(")
+	}
+	if err := writeBase(); err != nil {
+		return err
+	}
+	for _, field := range path {
+		w.WriteString("->'")
+		w.WriteString(escapeJSONFieldName(field))
+		w.WriteString("'")
+	}
+	fmt.Fprintf(w, "->%d) = 'null'", index)
+	return nil
+}
+
 // WriteJSONNullTest writes jsonb_typeof(base->'a'->'b') = 'null', with
 // json_typeof for a json value, whose jsonb functions do not exist. It
 // implements dialect.JSONNullTestWriter. ->> gives SQL NULL for a JSON null

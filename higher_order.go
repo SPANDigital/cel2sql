@@ -2,6 +2,8 @@ package cel2sql
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
 
@@ -87,7 +89,7 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 		readsObjectFields := usesFieldsOf(info.Predicate, info.IterVar) && con.iterRangeYieldsJSON(iterRange, true)
 		if sw, ok := con.dialect.(dialect.HigherOrderStrictFilterWriter); ok {
 			if elemTypeKnown {
-				return true, con.writeHigherOrderStrictFilter(hw, sw, info, elemType, writeList, condition(info.Predicate, true), readsObjectFields)
+				return true, con.writeHigherOrderStrictFilter(hw, sw, comprehension, info, elemType, writeList, condition(info.Predicate, true), readsObjectFields)
 			}
 		}
 		// Only the failure tests of this filter's predicate count, not those
@@ -168,7 +170,7 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 // which p is NULL, where CEL fails (conformance SPEC.md, "Comprehensions on
 // Spark").
 func (con *converter) writeHigherOrderStrictFilter(hw dialect.HigherOrderComprehensionWriter, sw dialect.HigherOrderStrictFilterWriter,
-	info *ComprehensionInfo, elemType string, writeList, writePredicate func() error, readsObjectFields bool) error {
+	comprehension *exprpb.Expr_Comprehension, info *ComprehensionInfo, elemType string, writeList, writePredicate func() error, readsObjectFields bool) error {
 	list, err := con.capture(writeList)
 	if err != nil {
 		return err
@@ -189,7 +191,217 @@ func (con *converter) writeHigherOrderStrictFilter(hw dialect.HigherOrderCompreh
 	if !readsObjectFields && con.failureTests == before {
 		return hw.WriteHigherOrderFunction(&con.str, dialect.HigherOrderFilter, writeString(list), info.IterVar, writeString(predicate))
 	}
-	return sw.WriteHigherOrderStrictFilter(&con.str, writeString(list), elemType, info.IterVar, writeString(predicate))
+	aw, ok := sw.(dialect.HigherOrderStrictFilterAccumulatorWriter)
+	if !ok {
+		return sw.WriteHigherOrderStrictFilter(&con.str, writeString(list), elemType, info.IterVar, writeString(predicate))
+	}
+	accumulator, err := con.strictFilterAccumulator(comprehension.GetIterRange(), info)
+	if err != nil {
+		return err
+	}
+	if !con.higherOrderElemTypeDeclared(comprehension.GetIterRange()) {
+		elemType = ""
+	}
+	return aw.WriteHigherOrderStrictFilterAccumulator(&con.str, writeString(list), elemType, info.IterVar, accumulator, writeString(predicate))
+}
+
+// strictFilterAccumulator names the accumulator of a strict filter()
+// (dialect.HigherOrderStrictFilterWriter): __result__, or the first of
+// __result_1__, __result_2__, ... that is not taken. A name is taken if it is
+// the iteration variable, an identifier the SQL of the list or the predicate
+// references (a variable, the SQL name of a column alias, a field), or the
+// parameter of a lambda around this one (an iteration variable in scope). A
+// name that a comprehension inside the list or the predicate binds for itself
+// is not taken: filter(filter(...)) keeps __result__ at both levels
+// (conformance SPEC.md, "Comprehensions on Spark").
+func (con *converter) strictFilterAccumulator(iterRange *exprpb.Expr, info *ComprehensionInfo) (string, error) {
+	taken := map[string]bool{info.IterVar: true}
+	for name := range con.iterVars {
+		taken[name] = true
+	}
+	for _, e := range []*exprpb.Expr{iterRange, info.Predicate} {
+		names, err := con.accumulatorNamesIn(e)
+		if err != nil {
+			return "", err
+		}
+		for _, name := range names {
+			taken[name] = true
+		}
+	}
+	name := "__result__"
+	for i := 1; taken[name]; i++ {
+		name = fmt.Sprintf("__result_%d__", i)
+	}
+	return name, nil
+}
+
+// isAccumulatorLikeName reports whether name has the form of the accumulator
+// of a strict filter(), __result__ or __result_<n>__, which are the only
+// names strictFilterAccumulator needs to know are taken.
+func isAccumulatorLikeName(name string) bool {
+	rest, ok := strings.CutPrefix(name, "__result")
+	if !ok {
+		return false
+	}
+	rest, ok = strings.CutSuffix(rest, "__")
+	if !ok {
+		return false
+	}
+	if rest == "" {
+		return true
+	}
+	digits, ok := strings.CutPrefix(rest, "_")
+	if !ok || digits == "" {
+		return false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// accumulatorRef is an accumulator-like name (isAccumulatorLikeName) that the
+// SQL of an expression references: sql, the name written, and bind, the CEL
+// identifier that writes it, which a comprehension binding that identifier
+// hides. bind is the name itself for a plain identifier, the identifier for
+// a column alias (WithColumnAliases), and empty for a field, which no CEL
+// binding hides.
+type accumulatorRef struct {
+	bind, sql string
+}
+
+// accumulatorNamesIn returns the accumulator-like names that the SQL of e
+// references and that no comprehension inside e hides: free identifiers, the
+// SQL names of column aliases of free identifiers, and fields. Bindings are
+// resolved on the CEL identifier before its alias is taken, so a
+// comprehension that binds __result__ hides an identifier __result__ but not
+// the alias __result__ of a free identifier name. It is worked out once per
+// node (converter.accumulatorNames), so nested filters stay linear, and fails
+// past the depth limit as visiting e would.
+func (con *converter) accumulatorNamesIn(e *exprpb.Expr) ([]string, error) {
+	refs, err := con.accumulatorRefsIn(e)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, r := range refs {
+		if !slices.Contains(names, r.sql) {
+			names = append(names, r.sql)
+		}
+	}
+	return names, nil
+}
+
+// accumulatorRefsIn is accumulatorNamesIn before the names are taken.
+func (con *converter) accumulatorRefsIn(e *exprpb.Expr) ([]accumulatorRef, error) {
+	if e == nil {
+		return nil, nil
+	}
+	if refs, ok := con.accumulatorNames[e.GetId()]; ok {
+		return refs, nil
+	}
+	con.depth++
+	defer func() { con.depth-- }()
+	if err := con.checkLimits(); err != nil {
+		return nil, err
+	}
+	var refs []accumulatorRef
+	add := func(r accumulatorRef) {
+		if isAccumulatorLikeName(r.sql) && !slices.Contains(refs, r) {
+			refs = append(refs, r)
+		}
+	}
+	addAll := func(children ...*exprpb.Expr) error {
+		for _, c := range children {
+			sub, err := con.accumulatorRefsIn(c)
+			if err != nil {
+				return err
+			}
+			for _, r := range sub {
+				add(r)
+			}
+		}
+		return nil
+	}
+	var err error
+	switch kind := e.GetExprKind().(type) {
+	case *exprpb.Expr_IdentExpr:
+		name := kind.IdentExpr.GetName()
+		add(accumulatorRef{bind: name, sql: name})
+		if alias, ok := con.columnAlias[name]; ok {
+			add(accumulatorRef{bind: name, sql: alias})
+		}
+	case *exprpb.Expr_SelectExpr:
+		add(accumulatorRef{sql: kind.SelectExpr.GetField()})
+		err = addAll(kind.SelectExpr.GetOperand())
+	case *exprpb.Expr_CallExpr:
+		if t := kind.CallExpr.GetTarget(); t != nil {
+			err = addAll(t)
+		}
+		if err == nil {
+			err = addAll(kind.CallExpr.GetArgs()...)
+		}
+	case *exprpb.Expr_ListExpr:
+		err = addAll(kind.ListExpr.GetElements()...)
+	case *exprpb.Expr_StructExpr:
+		// Map keys and values, and the values of a message's fields.
+		for _, en := range kind.StructExpr.GetEntries() {
+			if err = addAll(en.GetMapKey(), en.GetValue()); err != nil {
+				break
+			}
+		}
+	case *exprpb.Expr_ComprehensionExpr:
+		c := kind.ComprehensionExpr
+		// The range and the initial value are read outside the
+		// comprehension; the other parts see its own variables, which hide
+		// an identifier of their name, not a field or the alias of another
+		// identifier.
+		if err = addAll(c.GetIterRange(), c.GetAccuInit()); err != nil {
+			break
+		}
+		for _, part := range []*exprpb.Expr{c.GetLoopCondition(), c.GetLoopStep(), c.GetResult()} {
+			sub, subErr := con.accumulatorRefsIn(part)
+			if subErr != nil {
+				err = subErr
+				break
+			}
+			for _, r := range sub {
+				if r.bind == "" || (r.bind != c.GetIterVar() && r.bind != c.GetIterVar2() && r.bind != c.GetAccuVar()) {
+					add(r)
+				}
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if con.accumulatorNames == nil {
+		con.accumulatorNames = map[int64][]accumulatorRef{}
+	}
+	con.accumulatorNames[e.GetId()] = refs
+	return refs, nil
+}
+
+// higherOrderElemTypeDeclared reports whether the type of an element of
+// iterRange is known: a list whose CEL type names a scalar element, or a
+// repeated JSON column whose schema declares an element type. It is not for
+// a dyn list, a dyn value under a JSON column, or a repeated JSON column
+// without an element type (conformance SPEC.md, "Comprehensions on Spark").
+func (con *converter) higherOrderElemTypeDeclared(iterRange *exprpb.Expr) bool {
+	if !con.isJSONArrayField(iterRange) && !con.isJSONListAccess(iterRange) {
+		return true
+	}
+	if typ := con.getType(iterRange); isListType(typ) && typ.GetListType().GetElemType().GetPrimitive() != exprpb.Type_PRIMITIVE_TYPE_UNSPECIFIED {
+		return true
+	}
+	if !con.isJSONArrayField(iterRange) {
+		return false
+	}
+	sel := iterRange.GetSelectExpr()
+	ident := sel.GetOperand().GetIdentExpr()
+	return ident != nil && con.getFieldElementType(ident.GetName(), sel.GetField()) != ""
 }
 
 // higherOrderElemType returns the CEL type name of an element of iterRange
