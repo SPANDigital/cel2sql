@@ -63,66 +63,12 @@
 - id: json/json_dyn_list_nested_exists_negated_concat
   dialects: [spark]
   reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
-- id: json/json_int_divided
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
-  reason: "A JSON int in / is not cast to the dialect's integer type (and / is not the integer form)."
-- id: json/json_int_divided_negative
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
-  reason: "A JSON int in / is not cast to the dialect's integer type (and / is not the integer form)."
-- id: json/json_int_in_timestamp
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
-  reason: "A JSON int in the argument of timestamp() is not cast to the dialect's integer type; MySQL writes FROM_UNIXTIME."
-- id: json/json_int_timestamp
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
-  reason: "A JSON int in the argument of timestamp() is not cast to the dialect's integer type; MySQL writes FROM_UNIXTIME."
 - id: json/json_repeated_list_filter_size_zero_null
   dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
   reason: "No size() guard on map()/filter() of a list that may be NULL (repeated JSON column, split)."
 - id: json/json_repeated_list_map_size_zero_null
   dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
   reason: "No size() guard on map()/filter() of a list that may be NULL (repeated JSON column, split)."
-- id: operators/int_division
-  dialects: [mysql, duckdb, bigquery, spark]
-  reason: "Integer / is written as /, which does not truncate on this dialect; v0.21.0 expects DIV / // / DIV() / div."
-- id: operators/int_division_by_expression
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
-  reason: "A divisor that is not an int literal is not wrapped in NULLIF(d, 0) (v0.21.0, Integer division)."
-- id: operators/int_division_by_zero
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
-  reason: "A literal 0 divisor is not refused with invalid-arguments (v0.21.0, Integer division)."
-- id: operators/int_division_in_arithmetic
-  dialects: [mysql, duckdb, bigquery, spark]
-  reason: "Integer / is written as /, which does not truncate on this dialect; v0.21.0 expects DIV / // / DIV() / div."
-- id: operators/int_division_negative
-  dialects: [mysql, duckdb, bigquery, spark]
-  reason: "Integer / is written as /, which does not truncate on this dialect; v0.21.0 expects DIV / // / DIV() / div."
-- id: operators/int_modulo_by_expression
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
-  reason: "A divisor that is not an int literal is not wrapped in NULLIF(d, 0) (v0.21.0, Integer division)."
-- id: operators/int_modulo_by_zero
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
-  reason: "A literal 0 divisor is not refused with invalid-arguments (v0.21.0, Integer division)."
-- id: operators/int_modulo_negative
-  dialects: [opensearch]
-  reason: "OpenSearch writes MOD(), which does not take the sign of the dividend; v0.21.0 expects a % b."
-- id: operators/modulo
-  dialects: [opensearch]
-  reason: "OpenSearch writes MOD(), which does not take the sign of the dividend; v0.21.0 expects a % b."
 - id: strings/split_filter_size_zero_null
   dialects: [postgresql, duckdb, bigquery]
   reason: "No size() guard on map()/filter() of a list that may be NULL (repeated JSON column, split)."
-- id: timestamps/timestamp_of_int_compare
-  dialects: [mysql]
-  reason: "MySQL timestamp(n) is FROM_UNIXTIME(n); v0.21.0 expects TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND."
-- id: timestamps/timestamp_of_int_division
-  dialects: [mysql, duckdb, bigquery, spark]
-  reason: "Integer / is written as /, which does not truncate on this dialect; v0.21.0 expects DIV / // / DIV() / div."
-- id: timestamps/timestamp_of_int_expression
-  dialects: [mysql]
-  reason: "MySQL timestamp(n) is FROM_UNIXTIME(n); v0.21.0 expects TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND."
-- id: timestamps/timestamp_of_int_getFullYear
-  dialects: [mysql]
-  reason: "MySQL timestamp(n) is FROM_UNIXTIME(n); v0.21.0 expects TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND."
-- id: timestamps/timestamp_of_negative_int_getFullYear
-  dialects: [mysql]
-  reason: "MySQL timestamp(n) is FROM_UNIXTIME(n); v0.21.0 expects TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND."

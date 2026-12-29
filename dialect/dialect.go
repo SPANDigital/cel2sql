@@ -1012,3 +1012,26 @@ type DurationPrecisionDialect interface {
 	// number, coarser than a microsecond. For SQLite: time.Millisecond.
 	DurationPrecision() time.Duration
 }
+
+// IntegerDivisionDialect is an optional interface for a dialect whose / of
+// two integers does not truncate toward zero, as CEL's / of two ints does.
+// MySQL's / gives a DECIMAL, DuckDB's and Spark's a DOUBLE and BigQuery's a
+// FLOAT64; each has another form that truncates (conformance SPEC.md,
+// "Integer division"). A dialect that does not implement it writes a / b.
+type IntegerDivisionDialect interface {
+	// IntegerDivision returns the form of CEL's / of two ints: an infix
+	// operator that binds as tightly as *, such as DIV, // or div, or, when
+	// function is true, the name of a function of the two operands, such as
+	// BigQuery's DIV.
+	IntegerDivision() (name string, function bool)
+}
+
+// ModuloOperatorDialect is an optional interface for a dialect whose MOD()
+// does not take the sign of the dividend, as CEL's % does. OpenSearch's
+// MOD(-10, 7) is 4, and its % is -3 (conformance SPEC.md, "Integer
+// division"). A dialect that does not implement it writes MOD(a, b).
+type ModuloOperatorDialect interface {
+	// ModuloOperator returns the infix operator for CEL's %, which binds as
+	// tightly as *. For OpenSearch: %.
+	ModuloOperator() string
+}

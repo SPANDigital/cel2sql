@@ -777,3 +777,8 @@ func (d *Dialect) CoalesceJSONListMembership() bool { return true }
 // NULL written to an ARRAY column is read back as an empty one. It implements
 // dialect.NonNullListColumnsDialect.
 func (d *Dialect) ListColumnsAreNeverNull() bool { return true }
+
+// IntegerDivision returns the form of CEL's / of two ints. GoogleSQL's / gives a FLOAT64; DIV(a, b) truncates toward zero
+// (conformance SPEC.md, "Integer division"). It implements
+// dialect.IntegerDivisionDialect.
+func (d *Dialect) IntegerDivision() (string, bool) { return "DIV", true }

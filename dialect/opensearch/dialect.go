@@ -704,3 +704,8 @@ func (d *Dialect) WriteTimeIntervalArithmetic(w *strings.Builder, op string, wri
 // "Durations outside timestamp arithmetic"). It implements
 // dialect.DurationValuesDialect.
 func (d *Dialect) DurationsAreValues() bool { return false }
+
+// ModuloOperator returns %, which takes the sign of the dividend as CEL's %
+// does; OpenSearch's MOD(-10, 7) is 4 (conformance SPEC.md, "Integer
+// division"). It implements dialect.ModuloOperatorDialect.
+func (d *Dialect) ModuloOperator() string { return "%" }

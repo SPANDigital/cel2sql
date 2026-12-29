@@ -818,3 +818,8 @@ func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) er
 	w.WriteString(")")
 	return nil
 }
+
+// IntegerDivision returns the form of CEL's / of two ints. DuckDB's / of two integers gives a DOUBLE; // truncates toward zero, for a negative operand too, and is exact beyond 2^53
+// (conformance SPEC.md, "Integer division"). It implements
+// dialect.IntegerDivisionDialect.
+func (d *Dialect) IntegerDivision() (string, bool) { return "//", false }

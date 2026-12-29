@@ -283,16 +283,26 @@ func (d *Dialect) WriteEpochExtract(w *strings.Builder, writeExpr func() error) 
 }
 
 // WriteTimestampFromSeconds writes timestamp(n) of an int n, the instant n
-// seconds after the Unix epoch, as FROM_UNIXTIME(n) (conformance SPEC.md, "Timestamps
-// from numbers"). It implements dialect.TimestampFromSecondsWriter.
+// seconds after the Unix epoch, as TIMESTAMP '1970-01-01 00:00:00' +
+// INTERVAL n SECOND: the DATETIME that holds the instant in UTC, as a column
+// does, whatever the session's time_zone, and right for a negative n.
+// FROM_UNIXTIME(n) writes the instant in the session's time zone and is NULL
+// for a negative n (conformance SPEC.md, "Timestamps from numbers"). MySQL
+// reads the INTERVAL quantity whole, so n takes no parentheses. It implements
+// dialect.TimestampFromSecondsWriter.
 func (d *Dialect) WriteTimestampFromSeconds(w *strings.Builder, writeSeconds func() error) error {
-	w.WriteString("FROM_UNIXTIME(")
+	w.WriteString("TIMESTAMP '1970-01-01 00:00:00' + INTERVAL ")
 	if err := writeSeconds(); err != nil {
 		return err
 	}
-	w.WriteString(")")
+	w.WriteString(" SECOND")
 	return nil
 }
+
+// IntegerDivision returns DIV, which truncates toward zero, for CEL's / of two
+// ints; MySQL's / gives a DECIMAL. It implements
+// dialect.IntegerDivisionDialect.
+func (d *Dialect) IntegerDivision() (string, bool) { return "DIV", false }
 
 // WriteTimestampCast writes CAST(x AS DATETIME(6)), timestamp(x) of a string
 // that is not a literal. Its form cannot depend on a fraction known only when

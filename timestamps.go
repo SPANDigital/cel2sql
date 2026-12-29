@@ -237,9 +237,11 @@ func (con *converter) callTimestampFromString(_ *exprpb.Expr, args []*exprpb.Exp
 		// is not the cast of a string on most engines (conformance SPEC.md,
 		// "Timestamps from numbers").
 		if isIntType(con.getType(args[0])) {
+			writeSeconds := func() error { return con.writeTimestampSeconds(args[0]) }
 			if sw, ok := con.dialect.(dialect.TimestampFromSecondsWriter); ok {
-				return sw.WriteTimestampFromSeconds(&con.str, writeArg)
+				return sw.WriteTimestampFromSeconds(&con.str, writeSeconds)
 			}
+			return con.dialect.WriteTimestampCast(&con.str, writeSeconds)
 		}
 		// A dialect whose form depends on the fraction of a second gets the
 		// literal's text (conformance SPEC.md, "Timestamp literals").
@@ -267,6 +269,18 @@ func (con *converter) callTimestampFromString(_ *exprpb.Expr, args []*exprpb.Exp
 	}
 
 	return fmt.Errorf("%w: timestamp function expects 1 or 2 arguments, got %d", ErrInvalidArguments, len(args))
+}
+
+// writeTimestampSeconds writes n, the int argument of timestamp(n). A JSON
+// int anywhere in the arithmetic of n is cast to the dialect's integer type:
+// BigQuery's TIMESTAMP_SECONDS takes no FLOAT64, and the rule is one on every
+// dialect (conformance SPEC.md, "JSON numbers").
+func (con *converter) writeTimestampSeconds(n *exprpb.Expr) error {
+	defer con.enterJSONIntCast(true)()
+	if con.isJSONIntAccess(n) {
+		return con.writeJSONInt(overloads.TypeConvertTimestamp, n)
+	}
+	return con.visit(n)
 }
 
 // isTimestampAccessor reports whether expr is a call to one of the timestamp
@@ -560,7 +574,7 @@ func (con *converter) timestampOperand(expr *exprpb.Expr) dialect.TimestampOpera
 			}
 		}
 		if isIntType(con.getType(arg)) {
-			return dialect.TimestampOperand{Write: func() error { return con.visit(arg) }, UnixSeconds: true}
+			return dialect.TimestampOperand{Write: func() error { return con.writeTimestampSeconds(arg) }, UnixSeconds: true}
 		}
 		if !isTimestampType(con.getType(arg)) {
 			return dialect.TimestampOperand{Write: func() error { return con.visit(arg) }}

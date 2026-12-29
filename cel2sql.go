@@ -546,6 +546,10 @@ type converter struct {
 	// plugin runs them as a script, in which an exists() over a list held in
 	// a field has no value (conformance SPEC.md, "Conditionals").
 	searchValueDepth int
+	// jsonIntCast is set while an operand of / or % between ints, or the
+	// argument of timestamp() of an int, is written: a JSON int in it is
+	// cast to the dialect's integer type (division.go).
+	jsonIntCast bool
 	// inListColumnGuard is set while writeCallBinary writes a membership in
 	// a list column inside the guard it has written for it.
 	inListColumnGuard bool
@@ -822,6 +826,14 @@ func (con *converter) visitCall(expr *exprpb.Expr) error {
 
 	c := expr.GetCallExpr()
 	fun := c.GetFunction()
+	// A JSON int is cast only through the arithmetic that forms an operand
+	// of integer division or the argument of timestamp() (division.go).
+	if con.jsonIntCast && !isArithmeticOperator(fun) {
+		defer con.enterJSONIntCast(false)()
+	}
+	if (fun == operators.Divide || fun == operators.Modulo) && con.isIntDivision(expr) {
+		return con.writeIntDivision(expr)
+	}
 	switch fun {
 	// ternary operator
 	case operators.Conditional:

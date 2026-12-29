@@ -293,13 +293,13 @@ func TestBinaryOperatorEdgeCases(t *testing.T) {
 		{
 			name:        "modulo_operator",
 			expression:  "a % b == 0",
-			expectedSQL: "MOD(a, b) = 0",
+			expectedSQL: "MOD(a, NULLIF(b, 0)) = 0",
 			description: "Modulo operator",
 		},
 		{
 			name:        "division_operator",
 			expression:  "a / b > 0",
-			expectedSQL: "a / b > 0",
+			expectedSQL: "a / NULLIF(b, 0) > 0",
 			description: "Division operator",
 		},
 		{
