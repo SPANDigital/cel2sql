@@ -568,6 +568,9 @@ type converter struct {
 	builtConcatOperands map[int64]bool
 	// listNullTests caches hasListNullTest by expression id.
 	listNullTests map[int64]bool
+	// failureTests counts the failure tests written (null_safe_elements.go),
+	// so that a Spark filter() can tell whether its predicate has one.
+	failureTests int
 	// foldIterVars counts, by name, the iteration variables of the
 	// comprehensions foldEmptyLists is inside.
 	foldIterVars map[string]int

@@ -14,6 +14,8 @@ import (
 //
 //   - a literal, a parameter, a variable of the environment, a field of a
 //     row-typed variable or an element: no test;
+//   - a field of an element that is a row, r.name over a list of rows:
+//     r IS NOT NULL;
 //   - a conditional c ? a : b: c IS NOT NULL when neither branch has a test,
 //     otherwise CASE c WHEN TRUE THEN F(a) WHEN FALSE THEN F(b) END, with
 //     TRUE for a branch that has none;
@@ -46,10 +48,33 @@ func (con *converter) hasFailureTest(e *exprpb.Expr) bool {
 		if sel.GetTestOnly() || ident == nil || con.getType(sel.GetOperand()).GetMessageType() == "" {
 			return true
 		}
-		name := ident.GetName()
-		return con.iterVars[name] && (con.jsonIterVars[name] || con.shouldUseJSONPath(sel.GetOperand(), sel.GetField()))
+		// A field of an element that is a row fails on a null row; a field
+		// of a row-typed variable is a column.
+		return con.iterVars[ident.GetName()]
 	}
 	return true
+}
+
+// rowElementOfField returns the element whose field e is, where e is a field
+// of an element that is a row of a native list (r.name over a list of rows),
+// and nil otherwise. Its failure test is r IS NOT NULL: CEL fails on a field
+// of a null row, and a NULL field of a row that is present is CEL's null
+// (conformance SPEC.md, "Comprehensions on Spark").
+func (con *converter) rowElementOfField(e *exprpb.Expr) *exprpb.Expr {
+	sel := e.GetSelectExpr()
+	if sel == nil || sel.GetTestOnly() {
+		return nil
+	}
+	operand := sel.GetOperand()
+	ident := operand.GetIdentExpr()
+	if ident == nil || con.getType(operand).GetMessageType() == "" {
+		return nil
+	}
+	name := ident.GetName()
+	if !con.iterVars[name] || con.jsonIterVars[name] || con.shouldUseJSONPath(operand, sel.GetField()) {
+		return nil
+	}
+	return operand
 }
 
 // bindsLooserThanIsNull reports whether e, written before IS NOT NULL, needs
@@ -66,6 +91,14 @@ func (con *converter) bindsLooserThanIsNull(e *exprpb.Expr) bool {
 // as in the comparison, in parentheses where paren says so, and also where
 // its SQL may bind more loosely than IS NOT NULL (bindsLooserThanIsNull).
 func (con *converter) writeFailureTest(e *exprpb.Expr, paren bool) error {
+	con.failureTests++
+	if row := con.rowElementOfField(e); row != nil {
+		if err := con.visit(row); err != nil {
+			return err
+		}
+		con.str.WriteString(" IS NOT NULL")
+		return nil
+	}
 	call := e.GetCallExpr()
 	if call == nil || call.GetFunction() != operators.Conditional || len(call.GetArgs()) != 3 {
 		if err := con.visitMaybeNested(e, paren || con.bindsLooserThanIsNull(e)); err != nil {

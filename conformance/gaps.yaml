@@ -17,12 +17,6 @@
 #
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
-- id: comprehensions/exists_negated_row_list_null_row
-  dialects: [spark]
-  reason: "Spark: a field of a row in a list of rows has no r IS NOT NULL failure test. Text-only (not engine-run)."
-- id: comprehensions/filter_not_equals_missing_key
-  dialects: [spark]
-  reason: "Spark filter() whose predicate can fail has no forall(..., (p) IS NOT NULL) guard. Text-only (not engine-run)."
 - id: json/json_array_all
   dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
   reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'

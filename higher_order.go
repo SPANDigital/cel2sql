@@ -76,7 +76,16 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 	case ComprehensionAll:
 		return true, call(dialect.HigherOrderForall, writeList, condition(info.Predicate, false))()
 	case ComprehensionFilter:
-		return true, call(dialect.HigherOrderFilter, writeList, condition(info.Predicate, true))()
+		return true, con.writeHigherOrderFilter(call(dialect.HigherOrderFilter, writeList, condition(info.Predicate, true)),
+			call(dialect.HigherOrderForall, writeList, func() error {
+				con.str.WriteString("(")
+				if err := con.visitCondition(info.Predicate); err != nil {
+					return err
+				}
+				con.str.WriteString(") IS NOT NULL")
+				return nil
+			}),
+			usesFieldsOf(info.Predicate, info.IterVar) && con.iterRangeYieldsJSON(iterRange, true))
 	case ComprehensionMap:
 		list := writeList
 		if info.Filter != nil {
@@ -126,6 +135,43 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 	// The length of filter() of a NULL list is NULL, so exists_one() needs
 	// no guard (conformance SPEC.md, "Comprehensions on Spark").
 	return true, writeCount(true)
+}
+
+// writeHigherOrderFilter writes filter(L, x -> p), which writeFilter writes.
+// filter() drops an element on which p is NULL, where CEL's filter() fails.
+// So where p has a failure test (null_safe_elements.go), or reads a field of
+// an element of a list of JSON objects (readsObjectFields), the filter is
+// taken only where p is not NULL on any element, as exists_one() is:
+// CASE WHEN forall(L, x -> (p) IS NOT NULL) THEN filter(L, x -> p) END, which
+// writeForall writes the forall() of (conformance SPEC.md, "Comprehensions on
+// Spark", filter() whose predicate can fail). p is written twice, and its
+// parameters bound twice. Whether p has a failure test is known once it is
+// written: the filter is written first, and again inside the CASE when it
+// has one.
+func (con *converter) writeHigherOrderFilter(writeFilter, writeForall func() error, readsObjectFields bool) error {
+	start, params, paramCount, tests := con.str.Len(), len(con.parameters), con.paramCount, con.failureTests
+	if err := writeFilter(); err != nil {
+		return err
+	}
+	if !readsObjectFields && con.failureTests == tests {
+		return nil
+	}
+	// Write it again, guarded: drop what was written and bound.
+	written := con.str.String()[:start]
+	con.str.Reset()
+	con.str.WriteString(written)
+	con.parameters = con.parameters[:params]
+	con.paramCount = paramCount
+	con.str.WriteString("CASE WHEN ")
+	if err := writeForall(); err != nil {
+		return err
+	}
+	con.str.WriteString(" THEN ")
+	if err := writeFilter(); err != nil {
+		return err
+	}
+	con.str.WriteString(" END")
+	return nil
 }
 
 // writeHigherOrderList writes the range of a comprehension as the list a
