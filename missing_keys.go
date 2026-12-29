@@ -107,32 +107,146 @@ func (con *converter) jsonNullTestOperand(expr *exprpb.Expr) (*exprpb.Expr, bool
 // for == and in, and TRUE for !=. A search-query dialect cannot tell a JSON
 // null, which is not indexed, from a missing key, and fails.
 func (con *converter) writeJSONNullTested(value *exprpb.Expr, then string, writeComparison func() error) error {
+	return con.writeJSONNullTestedBeside(value, nil, then, writeComparison)
+}
+
+// writeJSONNullTestedBeside writes writeJSONNullTested's form, and where
+// other is not nil, an operand of the comparison that may fail (mayFail), it
+// takes the null branch only where other is present:
+// CASE WHEN <value is JSON null> AND other IS NOT NULL THEN <then> ELSE ...
+// (conformance SPEC.md, "Missing keys and JSON null", Beside an operand that
+// may fail). other is written twice, its parameters bound twice.
+func (con *converter) writeJSONNullTestedBeside(value, other *exprpb.Expr, then string, writeComparison func() error) error {
+	if _, ok := con.dialect.(dialect.JSONNullTestWriter); !ok {
+		return errUnsupportedJSONNull()
+	}
+	con.str.WriteString("CASE WHEN ")
+	if err := con.writeJSONNullTest(value, false); err != nil {
+		return err
+	}
+	if other != nil {
+		con.str.WriteString(" AND ")
+		if err := con.visitMaybeNested(other, isComplexOperatorWithRespectTo(operators.Equals, other) || con.bindsLooserThanIsNull(other) ||
+			con.jsonAccessOperandNeedsParens(other)); err != nil {
+			return err
+		}
+		con.str.WriteString(" IS NOT NULL")
+	}
+	return con.writeJSONNullTestedRest(then, writeComparison)
+}
+
+// writeJSONNullTest writes the test that value, a dyn JSON value
+// (isDynJSONValue), is JSON null, through dialect.JSONNullTestWriter or, for
+// an index, dialect.JSONIndexNullTestWriter. With valueTest it writes the null
+// test of a value that can be null, which must be NULL for a missing key:
+// through dialect.JSONValueNullTestWriter where the dialect implements it.
+func (con *converter) writeJSONNullTest(value *exprpb.Expr, valueTest bool) error {
 	tw, ok := con.dialect.(dialect.JSONNullTestWriter)
 	if !ok {
 		return errUnsupportedJSONNull()
 	}
+	vw, strict := con.dialect.(dialect.JSONValueNullTestWriter)
+	strict = strict && valueTest
 	if con.isDynJSONIndex(value) {
 		args := value.GetCallExpr().GetArgs()
 		writeBase, path, err := con.jsonArrayPathSteps(args[0])
 		if err != nil {
 			return err
 		}
-		con.str.WriteString("CASE WHEN ")
-		iw := con.dialect.(dialect.JSONIndexNullTestWriter)
-		if err := iw.WriteJSONIndexNullTest(&con.str, !con.jsonRootIsPlainJSON(args[0]), writeBase, path, args[1].GetConstExpr().GetInt64Value()); err != nil {
-			return err
+		isJSONB, index := !con.jsonRootIsPlainJSON(args[0]), args[1].GetConstExpr().GetInt64Value()
+		if strict {
+			return vw.WriteJSONIndexValueNullTest(&con.str, isJSONB, writeBase, path, index)
 		}
-		return con.writeJSONNullTestedRest(then, writeComparison)
+		iw := con.dialect.(dialect.JSONIndexNullTestWriter)
+		return iw.WriteJSONIndexNullTest(&con.str, isJSONB, writeBase, path, index)
 	}
 	writeBase, path, err := con.jsonValueSteps(value)
 	if err != nil {
 		return err
 	}
-	con.str.WriteString("CASE WHEN ")
-	if err := tw.WriteJSONNullTest(&con.str, !con.jsonRootIsPlainJSON(value), writeBase, path); err != nil {
+	if strict {
+		return vw.WriteJSONValueNullTest(&con.str, !con.jsonRootIsPlainJSON(value), writeBase, path)
+	}
+	return tw.WriteJSONNullTest(&con.str, !con.jsonRootIsPlainJSON(value), writeBase, path)
+}
+
+// canBeNull reports whether expr is a value that can be null: a dyn JSON
+// value (isDynJSONValue), which may also be missing, or a nullable column
+// (isNullableColumn), whose NULL is CEL's null and which is never missing
+// (conformance SPEC.md, "Missing keys and JSON null", Two values that can be
+// null). It looks at expr's own node only.
+func (con *converter) canBeNull(expr *exprpb.Expr) bool {
+	return con.isDynJSONValue(expr) || con.isNullableColumn(expr)
+}
+
+// mayFail reports whether expr, compared with a dyn JSON value, is an operand
+// that is never null in CEL but may fail: neither a literal (nor a parameter)
+// nor a value that can be null. A value of a map<K, V> variable, arithmetic,
+// a function call and an index are such operands; their SQL is NULL only
+// where CEL fails (conformance SPEC.md, "Missing keys and JSON null", Beside
+// an operand that may fail).
+func (con *converter) mayFail(expr *exprpb.Expr) bool {
+	return expr.GetConstExpr() == nil && !con.canBeNull(expr)
+}
+
+// writeNullTest writes the null test of expr, a value that can be null
+// (canBeNull): TRUE where it is null, FALSE where it is another value and,
+// for a dyn JSON value, NULL where it is missing.
+func (con *converter) writeNullTest(expr *exprpb.Expr) error {
+	if con.isDynJSONValue(expr) {
+		return con.writeJSONNullTest(expr, true)
+	}
+	if err := con.visit(expr); err != nil {
 		return err
 	}
-	return con.writeJSONNullTestedRest(then, writeComparison)
+	con.str.WriteString(" IS NULL")
+	return nil
+}
+
+// writeTwoNullableComparison writes a == b or a != b, both operands values
+// that can be null and one of them a dyn JSON value, wherever it is, the top
+// included: CASE WHEN Na OR Nb THEN Na AND Nb ELSE a = b END, and
+// CASE WHEN Na OR Nb THEN NOT (Na AND Nb) ELSE a != b END, Na and Nb the null
+// tests of the operands (writeNullTest). A missing key on either side gives
+// NULL, where CEL fails; otherwise two nulls are equal and a null is unequal
+// to a value. The ELSE compares with the plain operators: no operand is null
+// there, and one may be missing (conformance SPEC.md, "Missing keys and JSON
+// null", Two values that can be null). A search-query dialect fails.
+func (con *converter) writeTwoNullableComparison(expr *exprpb.Expr, top bool) error {
+	if _, ok := con.dialect.(dialect.JSONNullTestWriter); !ok {
+		return errUnsupportedJSONNull()
+	}
+	args := expr.GetCallExpr().GetArgs()
+	a, b := args[0], args[1]
+	writeTests := func(op string) error {
+		if err := con.writeNullTest(a); err != nil {
+			return err
+		}
+		con.str.WriteString(op)
+		return con.writeNullTest(b)
+	}
+	negate := expr.GetCallExpr().GetFunction() == operators.NotEquals
+	con.str.WriteString("CASE WHEN ")
+	if err := writeTests(" OR "); err != nil {
+		return err
+	}
+	con.str.WriteString(" THEN ")
+	if negate {
+		con.str.WriteString("NOT (")
+	}
+	if err := writeTests(" AND "); err != nil {
+		return err
+	}
+	if negate {
+		con.str.WriteString(")")
+	}
+	con.str.WriteString(" ELSE ")
+	con.plainComparison = true
+	if err := con.writeCallBinary(expr, false, top); err != nil {
+		return err
+	}
+	con.str.WriteString(" END")
+	return nil
 }
 
 // writeJSONNullTestedRest writes the THEN <then> ELSE <comparison> END of

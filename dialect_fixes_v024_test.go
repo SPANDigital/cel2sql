@@ -86,8 +86,14 @@ func TestV024Forms(t *testing.T) {
 		},
 		// The Spark filter() start is slice(L, 1, 0) where the type of an
 		// element is not known.
+		`size(labels.filter(x, x != doc.title + "!")) == 1`: {
+			spark.New(): {sql: `array_size(aggregate(from_json(labels, 'ARRAY<STRING>'), slice(from_json(labels, 'ARRAY<STRING>'), 1, 0), (__result__, x) -> CASE CASE WHEN concat(get_json_object(doc, '$.title'), '!') IS NOT NULL THEN NOT (x <=> concat(get_json_object(doc, '$.title'), '!')) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 1`},
+		},
+		// An element beside a dyn JSON value takes the form for two values
+		// that can be null, which has no failure test, so filter() stays
+		// plain (SPEC.md, "Missing keys and JSON null", v0.25.0).
 		`size(labels.filter(x, x != doc.title)) == 1`: {
-			spark.New(): {sql: `array_size(aggregate(from_json(labels, 'ARRAY<STRING>'), slice(from_json(labels, 'ARRAY<STRING>'), 1, 0), (__result__, x) -> CASE CASE WHEN is_variant_null(variant_get(parse_json(doc), '$.title')) THEN TRUE ELSE CASE WHEN get_json_object(doc, '$.title') IS NOT NULL THEN NOT (x <=> get_json_object(doc, '$.title')) END END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 1`},
+			spark.New(): {sql: `array_size(filter(from_json(labels, 'ARRAY<STRING>'), x -> CASE WHEN x IS NULL OR schema_of_variant(variant_get(parse_json(doc), '$.title')) = 'VOID' THEN NOT (x IS NULL AND schema_of_variant(variant_get(parse_json(doc), '$.title')) = 'VOID') ELSE x != get_json_object(doc, '$.title') END)) = 1`},
 		},
 	})
 }
@@ -115,18 +121,18 @@ func TestSparkFilterAccumulatorName(t *testing.T) {
 		opts []cel2sql.ConvertOption
 		want string
 	}{
-		{`size(tags.filter(x, x != doc.title && name != "a")) == 1`, opts, "(__result__, x) ->"},
-		{`size(tags.filter(x, x != doc.title && name != "a")) == 1`, aliased, "(__result_1__, x) ->"},
-		{`size(tags.filter(__result_1__, __result_1__ != doc.title && name != "a")) == 1`, aliased, "(__result_2__, __result_1__) ->"},
-		{`size(tags.filter(x, x != doc.__result__)) == 1`, opts, "(__result_1__, x) ->"},
+		{`size(tags.filter(x, x != doc.title + "!" && name != "a")) == 1`, opts, "(__result__, x) ->"},
+		{`size(tags.filter(x, x != doc.title + "!" && name != "a")) == 1`, aliased, "(__result_1__, x) ->"},
+		{`size(tags.filter(__result_1__, __result_1__ != doc.title + "!" && name != "a")) == 1`, aliased, "(__result_2__, __result_1__) ->"},
+		{`size(tags.filter(x, x != doc.__result__ + "!")) == 1`, opts, "(__result_1__, x) ->"},
 		// The inner exists() binds its own accumulator __result__, which
 		// hides an identifier of that name but not the alias of name.
-		{`size(tags.filter(x, x != doc.title && tags.exists(y, y == name))) == 1`, aliased, "(__result_1__, x) ->"},
+		{`size(tags.filter(x, x != doc.title + "!" && tags.exists(y, y == name))) == 1`, aliased, "(__result_1__, x) ->"},
 		// Nor a field read inside it.
-		{`size(tags.filter(x, x != doc.title && tags.exists(y, y == doc.__result__))) == 1`, opts, "(__result_1__, x) ->"},
+		{`size(tags.filter(x, x != doc.title + "!" && tags.exists(y, y == doc.__result__))) == 1`, opts, "(__result_1__, x) ->"},
 		// Map values are read too.
-		{`size(tags.filter(x, x != doc.title && {"k": name}["k"] != "")) == 1`, aliased, "(__result_1__, x) ->"},
-		{`["a"].exists(__result_1__, size(tags.filter(x, x != doc.title && __result_1__ != "")) == 1)`, opts, "(__result__, x) ->"},
+		{`size(tags.filter(x, x != doc.title + "!" && {"k": name}["k"] != "")) == 1`, aliased, "(__result_1__, x) ->"},
+		{`["a"].exists(__result_1__, size(tags.filter(x, x != doc.title + "!" && __result_1__ != "")) == 1)`, opts, "(__result__, x) ->"},
 	} {
 		ast, issues := env.Compile(tc.expr)
 		require.NoError(t, issues.Err(), tc.expr)
@@ -143,9 +149,9 @@ func TestSparkFilterAccumulatorName(t *testing.T) {
 		expr string
 		opts []cel2sql.ConvertOption
 	}{
-		{`size(tags.filter(x, x != doc.title && tags.exists(y, y == name))) == 1`, aliased},
-		{`size(tags.filter(x, x != doc.title && tags.exists(y, y == doc.__result__))) == 1`, opts},
-		{`size(tags.filter(x, x != doc.title && tags.exists(y, {"k": name}["k"] == y))) == 1`, aliased},
+		{`size(tags.filter(x, x != doc.title + "!" && tags.exists(y, y == name))) == 1`, aliased},
+		{`size(tags.filter(x, x != doc.title + "!" && tags.exists(y, y == doc.__result__))) == 1`, opts},
+		{`size(tags.filter(x, x != doc.title + "!" && tags.exists(y, {"k": name}["k"] == y))) == 1`, aliased},
 	} {
 		ast, issues := legacy.Compile(tc.expr)
 		require.NoError(t, issues.Err(), tc.expr)
@@ -155,7 +161,7 @@ func TestSparkFilterAccumulatorName(t *testing.T) {
 		require.Contains(t, got, "(__result_1__, x) ->", tc.expr)
 	}
 	// filter(filter(...)) keeps __result__ at both levels.
-	ast, issues := legacy.Compile(`size(tags.filter(x, x != doc.title).filter(y, y != doc.title)) == 1`)
+	ast, issues := legacy.Compile(`size(tags.filter(x, x != doc.title + "!").filter(y, y != doc.title + "!")) == 1`)
 	require.NoError(t, issues.Err())
 	got, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(spark.New())}, opts...)...)
 	require.NoError(t, err)
@@ -173,7 +179,7 @@ func (l legacyStrictFilter) WriteHigherOrderStrictFilterAccumulator() {}
 // start.
 func TestSparkStrictFilterLegacyInterface(t *testing.T) {
 	env, opts := v024Env(t)
-	ast, issues := env.Compile(`size(labels.filter(x, x != doc.title)) == 1`)
+	ast, issues := env.Compile(`size(labels.filter(x, x != doc.title + "!")) == 1`)
 	require.NoError(t, issues.Err())
 	d := legacyStrictFilter{spark.New()}
 	var _ dialect.HigherOrderStrictFilterWriter = d

@@ -687,6 +687,30 @@ type JSONIndexNullTestWriter interface {
 	WriteJSONIndexNullTest(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, index int64) error
 }
 
+// JSONValueNullTestWriter is an optional interface for a dialect whose test
+// of JSONNullTestWriter (and of JSONIndexNullTestWriter) is FALSE for a
+// missing key, where the null test of a value that can be null must be NULL.
+// Where both operands of == or != are values that can be null, a dyn JSON
+// value or a column, and one is a dyn JSON value, the converter writes
+// CASE WHEN Na OR Nb THEN Na AND Nb ELSE a = b END (NOT (Na AND Nb) and !=
+// for !=), Na and Nb the null tests of the operands: TRUE for a JSON null,
+// FALSE for another value and NULL for a missing key (conformance SPEC.md,
+// "Missing keys and JSON null", Two values that can be null). Where the
+// dialect implements this interface the converter calls it for those null
+// tests in place of JSONNullTestWriter and JSONIndexNullTestWriter. A dialect
+// that does not implement it gets those tests, which must then be NULL for a
+// missing key already.
+type JSONValueNullTestWriter interface {
+	// WriteJSONValueNullTest writes the null test of the JSON value at path
+	// below the JSON value writeBase writes. For Spark:
+	// schema_of_variant(variant_get(parse_json(base), '$.k')) = 'VOID'.
+	WriteJSONValueNullTest(w *strings.Builder, isJSONB bool, writeBase func() error, path []string) error
+	// WriteJSONIndexValueNullTest writes the null test of the element at
+	// index of the list read by the fields of path below the JSON value
+	// writeBase writes.
+	WriteJSONIndexValueNullTest(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, index int64) error
+}
+
 // AnyOfComparisonWriter is an optional interface for a dialect whose
 // optimizer may rewrite TRUE IN (SELECT p FROM <elements>) and
 // FALSE NOT IN (...), the forms of exists() and all() over a list of objects

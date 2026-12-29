@@ -11,6 +11,7 @@ import (
 
 var (
 	_ dialect.JSONNullTestWriter               = (*Dialect)(nil)
+	_ dialect.JSONValueNullTestWriter          = (*Dialect)(nil)
 	_ dialect.JSONListMembershipNullPropagator = (*Dialect)(nil)
 	_ dialect.HigherOrderComprehensionWriter   = (*Dialect)(nil)
 	_ dialect.ListLengthWriter                 = (*Dialect)(nil)
@@ -923,17 +924,7 @@ func (d *Dialect) WriteComprehensionNotExists(w *strings.Builder, writeBody func
 // is_variant_null(variant_get(parse_json(base), '$.a[n]')). It implements
 // dialect.JSONIndexNullTestWriter.
 func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string, index int64) error {
-	w.WriteString("is_variant_null(variant_get(parse_json(")
-	if err := writeBase(); err != nil {
-		return err
-	}
-	w.WriteString("), '$")
-	for _, field := range path {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(field))
-	}
-	fmt.Fprintf(w, "[%d]'))", index)
-	return nil
+	return writeVariantTest(w, "is_variant_null(", ")", writeBase, path, &index)
 }
 
 // WriteJSONNullTest writes is_variant_null(variant_get(parse_json(base),
@@ -942,7 +933,30 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 // gives SQL NULL for a JSON null and for a missing key alike (conformance
 // SPEC.md, "Missing keys and JSON null"; not executed there).
 func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
-	w.WriteString("is_variant_null(variant_get(parse_json(")
+	return writeVariantTest(w, "is_variant_null(", ")", writeBase, path, nil)
+}
+
+// WriteJSONValueNullTest writes schema_of_variant(variant_get(parse_json(base),
+// '$.a.b')) = 'VOID' (Spark 4.0 or later), which is true for a JSON null,
+// false for another value and NULL for a missing key, where is_variant_null()
+// is false. It implements dialect.JSONValueNullTestWriter (conformance
+// SPEC.md, "Missing keys and JSON null", Two values that can be null).
+func (d *Dialect) WriteJSONValueNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
+	return writeVariantTest(w, "schema_of_variant(", ") = 'VOID'", writeBase, path, nil)
+}
+
+// WriteJSONIndexValueNullTest writes
+// schema_of_variant(variant_get(parse_json(base), '$.a[0]')) = 'VOID'. It
+// implements dialect.JSONValueNullTestWriter.
+func (d *Dialect) WriteJSONIndexValueNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string, index int64) error {
+	return writeVariantTest(w, "schema_of_variant(", ") = 'VOID'", writeBase, path, &index)
+}
+
+// writeVariantTest writes open variant_get(parse_json(base), '$.a.b[i]') close,
+// the index step only where index is not nil.
+func writeVariantTest(w *strings.Builder, open, closing string, writeBase func() error, path []string, index *int64) error {
+	w.WriteString(open)
+	w.WriteString("variant_get(parse_json(")
 	if err := writeBase(); err != nil {
 		return err
 	}
@@ -951,7 +965,11 @@ func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func()
 		w.WriteString(".")
 		w.WriteString(escapeJSONFieldName(field))
 	}
-	w.WriteString("'))")
+	if index != nil {
+		fmt.Fprintf(w, "[%d]", *index)
+	}
+	w.WriteString("')")
+	w.WriteString(closing)
 	return nil
 }
 

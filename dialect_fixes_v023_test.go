@@ -125,7 +125,7 @@ func TestDeepInputNeverExhaustsTheStack(t *testing.T) {
 func TestSparkNestedFilterGrowsLinearly(t *testing.T) {
 	env := fixesEnv(t)
 	size := func(depth int) int {
-		expr := "tags" + strings.Repeat(`.filter(x, x != doc.title)`, depth)
+		expr := "tags" + strings.Repeat(`.filter(x, x != doc.title + "!")`, depth)
 		ast, issues := env.Compile("size(" + expr + ") == 0")
 		require.NoError(t, issues.Err())
 		got, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(spark.New())}, fixesOpts...)...)
