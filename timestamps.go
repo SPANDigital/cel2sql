@@ -268,6 +268,23 @@ func (con *converter) callExtractFromTimestamp(function string, target *exprpb.E
 		return con.visit(target)
 	}
 
+	// An accessor of a duration is the whole number of units in it, not a
+	// field of an interval (conformance SPEC.md, "Duration accessors").
+	if con.getType(target).GetWellKnown() == exprpb.Type_DURATION {
+		if d, ok := con.dialect.(dialect.DurationValuesDialect); ok && !d.DurationsAreValues() {
+			return fmt.Errorf("%w: %s of a duration on the %s dialect", ErrUnsupportedDialectFeature, function, con.dialect.Name())
+		}
+		if dw, ok := con.dialect.(dialect.DurationAccessorWriter); ok {
+			unit := part
+			if part == "MILLISECONDS" {
+				unit = "MILLISECOND"
+			}
+			return dw.WriteDurationAccessor(&con.str, unit, func(operand bool) error {
+				return con.visitMaybeNested(target, operand && isBinaryOrTernaryOperator(target))
+			})
+		}
+	}
+
 	var writeTZ func() error
 	if isTimestampType(con.getType(target)) && len(args) == 1 {
 		writeTZ = func() error {

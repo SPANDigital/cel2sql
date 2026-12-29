@@ -470,6 +470,20 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	return nil
 }
 
+// WriteDurationAccessor writes DIV(UNIX_MICROS(TIMESTAMP_MICROS(0) + d), n):
+// the epoch moved by d is d's length in microseconds, divided by the unit
+// with truncation toward zero (conformance SPEC.md, "Duration accessors",
+// written from BigQuery's documentation). It implements
+// dialect.DurationAccessorWriter.
+func (d *Dialect) WriteDurationAccessor(w *strings.Builder, unit string, writeDuration func(operand bool) error) error {
+	w.WriteString("DIV(UNIX_MICROS(TIMESTAMP_MICROS(0) + ")
+	if err := writeDuration(true); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "), %d)", dialect.DurationAccessorMicros(unit))
+	return nil
+}
+
 // WriteTimestampArithmetic writes BigQuery timestamp arithmetic using functions.
 // BigQuery uses TIMESTAMP_ADD/TIMESTAMP_SUB instead of + / - operators.
 func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeTS, writeDur func() error) error {

@@ -77,18 +77,6 @@
 - id: comprehensions/schema_list_filter_size_null
   dialects: [postgresql, mysql, sqlite, duckdb]
   reason: "A native repeated field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1."
-- id: durations/duration_getMilliseconds_total
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
-  reason: "Duration accessors are the component EXTRACT, not totals; MySQL, SQLite and OpenSearch convert instead of refusing. Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
-- id: durations/duration_getMinutes_total
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
-  reason: "Duration accessors are the component EXTRACT, not totals; MySQL, SQLite and OpenSearch convert instead of refusing. Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
-- id: durations/duration_getSeconds_total
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
-  reason: "Duration accessors are the component EXTRACT, not totals; MySQL, SQLite and OpenSearch convert instead of refusing. Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
-- id: durations/timestamp_difference_getHours
-  dialects: [postgresql, duckdb, bigquery, spark]
-  reason: "Duration accessors are the component EXTRACT, not totals; MySQL, SQLite and OpenSearch convert instead of refusing. Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
 - id: json/json_repeated_list_all_null
   dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
   reason: "A repeated JSON field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."

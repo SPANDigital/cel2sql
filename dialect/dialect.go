@@ -851,6 +851,36 @@ type NonNullListColumnsDialect interface {
 	ListColumnsAreNeverNull() bool
 }
 
+// DurationAccessorWriter is an optional interface for a dialect that writes
+// the accessors of a CEL duration, getHours(), getMinutes(), getSeconds() and
+// getMilliseconds(), as the whole number of units in the duration, truncated
+// toward zero: 90 minutes is 1 hour, 90 minutes and 5400 seconds. They are not
+// the fields of an interval, which EXTRACT gives (conformance SPEC.md,
+// "Duration accessors"). A dialect that does not implement it writes the
+// accessor with WriteExtract.
+type DurationAccessorWriter interface {
+	// WriteDurationAccessor writes the number of units, HOUR, MINUTE, SECOND
+	// or MILLISECOND, in the duration writeDuration writes. writeDuration
+	// takes whether the duration is an operand of an operator, where it is
+	// put in parentheses if it is one itself.
+	WriteDurationAccessor(w *strings.Builder, unit string, writeDuration func(operand bool) error) error
+}
+
+// DurationAccessorMicros returns the number of microseconds in unit, HOUR,
+// MINUTE, SECOND or MILLISECOND, for a DurationAccessorWriter that divides a
+// length in microseconds.
+func DurationAccessorMicros(unit string) int64 {
+	switch unit {
+	case "HOUR":
+		return 3600000000
+	case "MINUTE":
+		return 60000000
+	case "SECOND":
+		return 1000000
+	}
+	return 1000
+}
+
 // DurationValuesDialect is an optional interface for a dialect that has no
 // value for a duration outside timestamp arithmetic. MySQL has no interval
 // value (INTERVAL 10 SECOND > INTERVAL 9 SECOND is a syntax error, and

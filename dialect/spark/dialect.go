@@ -541,6 +541,19 @@ func writeLocalTime(w *strings.Builder, writeExpr, writeTZ func() error) error {
 	return nil
 }
 
+// WriteDurationAccessor writes unix_micros(timestamp_micros(0) + d) div n:
+// Spark has no length of a day-time interval, and the epoch moved by d is
+// its length in microseconds in any session time zone (conformance SPEC.md,
+// "Duration accessors"). It implements dialect.DurationAccessorWriter.
+func (d *Dialect) WriteDurationAccessor(w *strings.Builder, unit string, writeDuration func(operand bool) error) error {
+	w.WriteString("unix_micros(timestamp_micros(0) + ")
+	if err := writeDuration(true); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, ") div %d", dialect.DurationAccessorMicros(unit))
+	return nil
+}
+
 // WriteTimestampArithmetic writes Spark timestamp arithmetic.
 func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeTS, writeDur func() error) error {
 	if err := writeTS(); err != nil {

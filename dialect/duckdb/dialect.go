@@ -558,6 +558,29 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	return nil
 }
 
+// WriteDurationAccessor writes TRUNC(EXTRACT(EPOCH FROM d) / n), the
+// length of d in seconds divided by the unit and truncated toward zero:
+// TRUNC(EXTRACT(EPOCH FROM d)) for seconds and TRUNC(EXTRACT(EPOCH FROM d) *
+// 1000) for milliseconds (conformance SPEC.md, "Duration accessors"). It
+// implements dialect.DurationAccessorWriter.
+func (d *Dialect) WriteDurationAccessor(w *strings.Builder, unit string, writeDuration func(operand bool) error) error {
+	w.WriteString("TRUNC(EXTRACT(EPOCH FROM ")
+	if err := writeDuration(false); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	switch unit {
+	case "HOUR":
+		w.WriteString(" / 3600")
+	case "MINUTE":
+		w.WriteString(" / 60")
+	case "MILLISECOND":
+		w.WriteString(" * 1000")
+	}
+	w.WriteString(")")
+	return nil
+}
+
 // WriteTimestampArithmetic writes DuckDB timestamp arithmetic.
 func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeTS, writeDur func() error) error {
 	if err := writeTS(); err != nil {
