@@ -84,13 +84,13 @@
 
 - id: operators/modulo
   note: |-
-    Before v0.21.0 the OpenSearch text was MOD(5, 3) = 2. OpenSearch's MOD() takes the sign of the divisor, MOD(-10, 7) being 4, where CEL's % takes the sign of the dividend; its % does as CEL does (3.5.0; operators/int_modulo_negative, SPEC.md, "Integer division"). The operands here are positive, and the rows are the same.
+    Before v0.21.0 the OpenSearch text was MOD(5, 3) = 2. OpenSearch's MOD() takes the sign of the divisor, MOD(-10, 7) being 4, where CEL's % takes the sign of the dividend; its % does as CEL does (3.5.0; operators/int_modulo_negative, SPEC.md, "Integer division"). The operands here are positive, and the rows are the same. From v0.22.0 the SQLite text is %, which takes two INTEGERs; MOD() there is a REAL, and loses the remainder of an int above 2^53 (operators/int_modulo_large). The rows are the same (SPEC.md, "Integer division").
   cel: 5 % 3 == 2
   env: default
   sql:
     postgresql: MOD(5, 3) = 2
     mysql: MOD(5, 3) = 2
-    sqlite: MOD(5, 3) = 2
+    sqlite: 5 % 3 = 2
     duckdb: MOD(5, 3) = 2
     bigquery: MOD(5, 3) = 2
     spark: MOD(5, 3) = 2
@@ -160,13 +160,13 @@
 
 - id: operators/list_concat_columns_in
   note: |-
-    unique is never in tags and is in string_list on rows 3 and 16, so the second list must be kept. On PostgreSQL tags + string_list is an error ("operator does not exist: text[] + text[]"); lists are joined with ||, and on MySQL, where lists are JSON columns, with JSON_MERGE_PRESERVE. BigQuery documents ARRAY<T> || ARRAY<T> (GoogleSQL operators, concatenation operator), and Spark || on arrays (Spark SQL built-in functions, "|| for arrays is available since 2.4.0"). On SQLite tags || string_list joins the two JSON texts, as in operators/list_concat_literals_membership, so conversion must fail there.
+    unique is never in tags and is in string_list on rows 3 and 16, so the second list must be kept. On PostgreSQL tags + string_list is an error ("operator does not exist: text[] + text[]"); lists are joined with ||, and on MySQL, where lists are JSON columns, with JSON_MERGE_PRESERVE. BigQuery documents ARRAY<T> || ARRAY<T> (GoogleSQL operators, concatenation operator), and Spark || on arrays (Spark SQL built-in functions, "|| for arrays is available since 2.4.0"). On SQLite tags || string_list joins the two JSON texts, as in operators/list_concat_literals_membership, so conversion must fail there. From v0.22.0 the PostgreSQL concatenation is guarded by the NULL test of each list operand, CASE WHEN ... IS NOT NULL AND ... IS NOT NULL THEN ... END: || takes a NULL array as an empty one, so a NULL list beside one that is not NULL gave the other list where CEL fails. Row 28's lists are both NULL, and the rows are the same (SPEC.md, "NULL lists in a concatenation").
   cel: |-
     "unique" in tags + string_list
   env: default
   sql:
     postgresql: |-
-      'unique' = ANY(tags || string_list)
+      'unique' = ANY(CASE WHEN tags IS NOT NULL AND string_list IS NOT NULL THEN tags || string_list END)
     mysql: |-
       JSON_OVERLAPS(JSON_ARRAY('unique'), JSON_MERGE_PRESERVE(tags, string_list))
     duckdb: |-
@@ -544,13 +544,13 @@
 
 - id: operators/int_modulo_negative
   note: |-
-    CEL's % takes the sign of the dividend, as Go's does: (age - 40) % 7 is -3 for ages 9, 23, 30 and 37 (-31, -17, -10 and -3), rows 13, 7, 1 and 21. MOD() does so on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6 and 2.0.0, BigQuery (GoogleSQL mathematical functions: the result has the sign of X) and Spark 3.5.3 and 4.3.0. OpenSearch's MOD() takes the sign of the divisor, MOD(-10, 7) being 4, and selected nothing; its % takes the sign of the dividend (3.5.0). So on OpenSearch % is x % y (SPEC.md, "Integer division").
+    CEL's % takes the sign of the dividend, as Go's does: (age - 40) % 7 is -3 for ages 9, 23, 30 and 37 (-31, -17, -10 and -3), rows 13, 7, 1 and 21. MOD() does so on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6 and 2.0.0, BigQuery (GoogleSQL mathematical functions: the result has the sign of X) and Spark 3.5.3 and 4.3.0. OpenSearch's MOD() takes the sign of the divisor, MOD(-10, 7) being 4, and selected nothing; its % takes the sign of the dividend (3.5.0). So on OpenSearch % is x % y (SPEC.md, "Integer division"). From v0.22.0 the SQLite text is %, which takes two INTEGERs; MOD() there is a REAL, and loses the remainder of an int above 2^53 (operators/int_modulo_large). The rows are the same (SPEC.md, "Integer division").
   cel: (age - 40) % 7 == -3
   env: default
   sql:
     postgresql: MOD(age - 40, 7) = -3
     mysql: MOD(age - 40, 7) = -3
-    sqlite: MOD(age - 40, 7) = -3
+    sqlite: (age - 40) % 7 = -3
     duckdb: MOD(age - 40, 7) = -3
     bigquery: MOD(age - 40, 7) = -3
     spark: MOD(age - 40, 7) = -3
@@ -578,13 +578,13 @@
 
 - id: operators/int_modulo_by_expression
   note: |-
-    % of a divisor that is not a literal, which is 0 on row 1, where CEL fails. As for / (operators/int_division_by_expression) the divisor is NULLIF(d, 0): MOD(30, 0) fails the query on PostgreSQL 16 and 17 and DuckDB 2.0.0, and in Spark's ANSI mode. The rows are those where age is a multiple of age - 30, negative divisors included: 20 % -10 is 0.
+    % of a divisor that is not a literal, which is 0 on row 1, where CEL fails. As for / (operators/int_division_by_expression) the divisor is NULLIF(d, 0): MOD(30, 0) fails the query on PostgreSQL 16 and 17 and DuckDB 2.0.0, and in Spark's ANSI mode. The rows are those where age is a multiple of age - 30, negative divisors included: 20 % -10 is 0. From v0.22.0 the SQLite text is %, which takes two INTEGERs; MOD() there is a REAL, and loses the remainder of an int above 2^53 (operators/int_modulo_large). The rows are the same (SPEC.md, "Integer division").
   cel: age % (age - 30) == 0
   env: default
   sql:
     postgresql: MOD(age, NULLIF(age - 30, 0)) = 0
     mysql: MOD(age, NULLIF(age - 30, 0)) = 0
-    sqlite: MOD(age, NULLIF(age - 30, 0)) = 0
+    sqlite: age % NULLIF(age - 30, 0) = 0
     duckdb: MOD(age, NULLIF(age - 30, 0)) = 0
     bigquery: MOD(age, NULLIF(age - 30, 0)) = 0
     spark: MOD(age, NULLIF(age - 30, 0)) = 0
@@ -609,3 +609,71 @@
   error:
     kind: invalid-arguments
     dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: operators/int_modulo_large
+  note: |-
+    The remainder of an int above 2^53. SQLite's MOD() is a REAL: MOD(9007199254741025, 4) reads the dividend as the nearest double, 9007199254741024, and gives 0.0 where the remainder is 1 (3.51). SQLite's % takes two INTEGERs and gives the remainder with the sign of the dividend, so on SQLite % is written %, with its operands in parentheses as for / (SPEC.md, "Integer division"). The other dialects keep MOD(), and OpenSearch %. Row 29's age is NULL, and CEL fails on null + 9007199254740995.
+  cel: (age + 9007199254740995) % 4 == 1
+  env: default
+  sql:
+    postgresql: MOD(age + 9007199254740995, 4) = 1
+    mysql: MOD(age + 9007199254740995, 4) = 1
+    sqlite: (age + 9007199254740995) % 4 = 1
+    duckdb: MOD(age + 9007199254740995, 4) = 1
+    bigquery: MOD(age + 9007199254740995, 4) = 1
+    spark: MOD(age + 9007199254740995, 4) = 1
+    opensearch: (age + 9007199254740995) % 4 = 1
+  rows:
+    dataset: people
+    ids: [1, 6, 10, 14, 18, 22]
+
+- id: operators/int_modulo_large_in_division
+  note: |-
+    The remainder of an int above 2^53, divided by an int. % and / bind alike and associate to the left. On SQLite the remainder is %, an INTEGER, which / divides as an integer; CAST(MOD(...) AS INTEGER) / 2, which the libraries wrote, cast a remainder already rounded through a double (SPEC.md, "Integer division"). The rows are those whose age + 3 leaves 2 or 3 modulo 4.
+  cel: (age + 9007199254740995) % 4 / 2 == 1
+  env: default
+  sql:
+    postgresql: MOD(age + 9007199254740995, 4) / 2 = 1
+    mysql: MOD(age + 9007199254740995, 4) DIV 2 = 1
+    sqlite: (age + 9007199254740995) % 4 / 2 = 1
+    duckdb: MOD(age + 9007199254740995, 4) // 2 = 1
+    bigquery: DIV(MOD(age + 9007199254740995, 4), 2) = 1
+    spark: MOD(age + 9007199254740995, 4) div 2 = 1
+    opensearch: (age + 9007199254740995) % 4 / 2 = 1
+  rows:
+    dataset: people
+    ids: [4, 7, 8, 11, 12, 15, 16, 19, 20, 23, 24, 25, 26, 27, 28]
+
+- id: operators/not_operand_of_equals
+  note: |-
+    A negation that is an operand of a comparison is written in parentheses: active = (NOT adult). NOT binds less tightly than = in SQL, and active = NOT adult is a syntax error on MySQL (8.0 and 8.4) and Spark (3.5.3 and 4.3.0); PostgreSQL, SQLite and DuckDB read it. On OpenSearch the negation of a boolean column is adult = false, in parentheses as an operand, which runs on the current engine (3.5.0); active = adult = false does not mean it (SPEC.md, "Negation as an operand"). Rows 12 and 13 are active and not adult; row 24's adult is NULL, and CEL fails on !null.
+  cel: active == !adult
+  env: default
+  sql:
+    postgresql: active = (NOT adult)
+    mysql: active = (NOT adult)
+    sqlite: active = (NOT adult)
+    duckdb: active = (NOT adult)
+    bigquery: active = (NOT adult)
+    spark: active = (NOT adult)
+    opensearch: active = (adult = false)
+  rows:
+    dataset: people
+    ids: [12, 13]
+
+- id: operators/not_operand_of_not_equals
+  note: |-
+    A negation that is an operand of !=, in parentheses. The other operand is an expression, so != keeps its plain form (SPEC.md, "NULL columns"). Row 24's adult is NULL, and CEL fails; rows 12 and 13 are active and not adult (SPEC.md, "Negation as an operand").
+  cel: active != !adult
+  env: default
+  sql:
+    postgresql: active != (NOT adult)
+    mysql: active != (NOT adult)
+    sqlite: active != (NOT adult)
+    duckdb: active != (NOT adult)
+    bigquery: active != (NOT adult)
+    spark: active != (NOT adult)
+    opensearch: active != (adult = false)
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29]

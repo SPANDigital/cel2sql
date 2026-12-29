@@ -18,4 +18,168 @@
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
 
-[]
+- id: arrays/concatenation_empty_list_membership
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: "An empty literal operand of + is not left out (ARRAY[] has no type on PostgreSQL; SQLite refuses the concatenation). Observed: query fails on PostgreSQL 17; text-only on the other dialects listed."
+- id: arrays/concatenation_null_list_membership
+  dialects: [postgresql]
+  reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Observed: wrong rows on PostgreSQL 17."
+- id: arrays/list_index_computed
+  dialects: [spark]
+  reason: "Spark list index written L[i]; v0.22.0 expects get(L, i). Text-only (not engine-run)."
+- id: arrays/list_index_literal
+  dialects: [spark]
+  reason: "Spark list index written L[i]; v0.22.0 expects get(L, i). Text-only (not engine-run)."
+- id: arrays/list_var_index
+  dialects: [spark]
+  reason: "Spark list index written L[i]; v0.22.0 expects get(L, i). Text-only (not engine-run)."
+- id: arrays/schema_list_membership_negated_null
+  dialects: [sqlite, duckdb]
+  reason: "A native repeated field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on SQLite, wrong rows on DuckDB 2.0.1."
+- id: arrays/size_concatenation
+  dialects: [postgresql]
+  reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Text-only (no engine runs it wrong)."
+- id: arrays/size_concatenation_conditional
+  dialects: [postgresql]
+  reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Observed: wrong rows on PostgreSQL 17."
+- id: arrays/size_concatenation_conditional_filter_branch
+  dialects: [postgresql, mysql, duckdb]
+  reason: "A map()/filter() operand of + is not guarded in place (PostgreSQL concatenation guard, DuckDB CASE WHEN T(r), MySQL COALESCE(..., JSON_ARRAY())). Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on DuckDB 2.0.1."
+- id: arrays/size_concatenation_empty_list
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: "An empty literal operand of + is not left out (ARRAY[] has no type on PostgreSQL; SQLite refuses the concatenation). Observed: query fails on PostgreSQL 17; text-only on the other dialects listed."
+- id: arrays/size_concatenation_null_list
+  dialects: [postgresql]
+  reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Observed: wrong rows on PostgreSQL 17."
+- id: arrays/size_list_of_lists_column
+  dialects: [postgresql, bigquery]
+  reason: "List of lists: PostgreSQL size() is CARDINALITY (counts every element), BigQuery converts instead of refusing. Observed: wrong rows on PostgreSQL 17; text-only on the other dialects listed."
+- id: arrays/size_list_of_lists_column_empty
+  dialects: [postgresql, bigquery]
+  reason: "List of lists: PostgreSQL size() is CARDINALITY (counts every element), BigQuery converts instead of refusing. Text-only (no engine runs it wrong)."
+- id: comprehensions/exists_negated_element_vs_not
+  dialects: [spark]
+  reason: "Spark: NOT adult compared with an element has no failure test and no parentheses. Text-only (not engine-run)."
+- id: comprehensions/exists_negated_row_list_null_row
+  dialects: [spark]
+  reason: "Spark: a field of a row in a list of rows has no r IS NOT NULL failure test. Text-only (not engine-run)."
+- id: comprehensions/exists_not_equals_json_list_index
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: "An index into a JSON list is not part of the path (doc->>'labels'[1] on PostgreSQL). Observed: query fails on PostgreSQL 17, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+- id: comprehensions/filter_concatenation_size_null_list
+  dialects: [postgresql, duckdb]
+  reason: "A map()/filter() operand of + is not guarded in place (PostgreSQL concatenation guard, DuckDB CASE WHEN T(r), MySQL COALESCE(..., JSON_ARRAY())). Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1."
+- id: comprehensions/filter_not_equals_missing_key
+  dialects: [spark]
+  reason: "Spark filter() whose predicate can fail has no forall(..., (p) IS NOT NULL) guard. Text-only (not engine-run)."
+- id: comprehensions/filter_size_over_concatenation
+  dialects: [postgresql, mysql, duckdb]
+  reason: "size() of filter() over a computed list (conditional or concatenation) is not guarded by T(range). Observed: wrong rows on PostgreSQL 17; text-only on the other dialects listed."
+- id: comprehensions/filter_size_over_conditional
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: "size() of filter() over a computed list (conditional or concatenation) is not guarded by T(range). Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+- id: comprehensions/map_concatenation_membership_null_list
+  dialects: [postgresql, duckdb]
+  reason: "A map()/filter() operand of + is not guarded in place (PostgreSQL concatenation guard, DuckDB CASE WHEN T(r), MySQL COALESCE(..., JSON_ARRAY())). Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1."
+- id: comprehensions/map_to_lists_size
+  dialects: [bigquery]
+  reason: "List of lists: PostgreSQL size() is CARDINALITY (counts every element), BigQuery converts instead of refusing. Text-only (not engine-run)."
+- id: comprehensions/schema_list_all_null
+  dialects: [postgresql, mysql, sqlite, duckdb]
+  reason: "A native repeated field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1."
+- id: comprehensions/schema_list_exists_negated_null
+  dialects: [postgresql, mysql, sqlite, duckdb]
+  reason: "A native repeated field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1."
+- id: comprehensions/schema_list_filter_size_null
+  dialects: [postgresql, mysql, sqlite, duckdb]
+  reason: "A native repeated field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1."
+- id: durations/duration_getMilliseconds_total
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "Duration accessors are the component EXTRACT, not totals; MySQL, SQLite and OpenSearch convert instead of refusing. Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+- id: durations/duration_getMinutes_total
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "Duration accessors are the component EXTRACT, not totals; MySQL, SQLite and OpenSearch convert instead of refusing. Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+- id: durations/duration_getSeconds_total
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "Duration accessors are the component EXTRACT, not totals; MySQL, SQLite and OpenSearch convert instead of refusing. Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+- id: durations/timestamp_difference_getHours
+  dialects: [postgresql, duckdb, bigquery, spark]
+  reason: "Duration accessors are the component EXTRACT, not totals; MySQL, SQLite and OpenSearch convert instead of refusing. Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+- id: json/json_list_index
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: "An index into a JSON list is not part of the path (doc->>'labels'[1] on PostgreSQL). Observed: query fails on PostgreSQL 17, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+- id: json/json_repeated_list_all_null
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: "A repeated JSON field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+- id: json/json_repeated_list_exists_negated_null
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: "A repeated JSON field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+- id: json/json_repeated_list_membership_negated_null
+  dialects: [postgresql, sqlite, duckdb, bigquery]
+  reason: "A repeated JSON field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on SQLite, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+- id: json/json_uint_divided
+  dialects: [postgresql, sqlite, bigquery, spark, opensearch]
+  reason: "JSON uint: the numeric (DOUBLE) form is not exact above 2^53; no exact cast (NUMERIC/UNSIGNED/UBIGINT/DECIMAL(20,0)), no refusal on SQLite/OpenSearch or for Spark division. Observed: query fails on PostgreSQL 17; text-only on the other dialects listed."
+- id: json/json_uint_equals_large
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "JSON uint: the numeric (DOUBLE) form is not exact above 2^53; no exact cast (NUMERIC/UNSIGNED/UBIGINT/DECIMAL(20,0)), no refusal on SQLite/OpenSearch or for Spark division. Observed: wrong rows on MySQL 8.4, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+- id: json/json_uint_modulo
+  dialects: [postgresql, sqlite, bigquery, spark, opensearch]
+  reason: "JSON uint: the numeric (DOUBLE) form is not exact above 2^53; no exact cast (NUMERIC/UNSIGNED/UBIGINT/DECIMAL(20,0)), no refusal on SQLite/OpenSearch or for Spark division. Observed: query fails on PostgreSQL 17; text-only on the other dialects listed."
+- id: operators/int_modulo_by_expression
+  dialects: [sqlite]
+  reason: "SQLite % is written MOD(), a REAL; v0.22.0 expects %. Text-only (no engine runs it wrong)."
+- id: operators/int_modulo_large
+  dialects: [sqlite]
+  reason: "SQLite % is written MOD(), a REAL; v0.22.0 expects %. Observed: wrong rows on SQLite."
+- id: operators/int_modulo_large_in_division
+  dialects: [sqlite]
+  reason: "SQLite % is written MOD(), a REAL; v0.22.0 expects %. Observed: wrong rows on SQLite."
+- id: operators/int_modulo_negative
+  dialects: [sqlite]
+  reason: "SQLite % is written MOD(), a REAL; v0.22.0 expects %. Text-only (no engine runs it wrong)."
+- id: operators/list_concat_columns_in
+  dialects: [postgresql]
+  reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Text-only (no engine runs it wrong)."
+- id: operators/modulo
+  dialects: [sqlite]
+  reason: "SQLite % is written MOD(), a REAL; v0.22.0 expects %. Text-only (no engine runs it wrong)."
+- id: operators/not_operand_of_equals
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "NOT as a comparison operand is not parenthesised (OpenSearch writes active = adult = false). Observed: query fails on MySQL 8.4; text-only on the other dialects listed."
+- id: operators/not_operand_of_not_equals
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "NOT as a comparison operand is not parenthesised (OpenSearch writes active = adult = false). Observed: query fails on MySQL 8.4; text-only on the other dialects listed."
+- id: strings/split_limit_rest
+  dialects: [spark]
+  reason: "Spark list index written L[i]; v0.22.0 expects get(L, i). Text-only (not engine-run)."
+- id: timestamps/timestamp_getDate_withTimezone_comparison
+  dialects: [spark]
+  reason: "Spark zone accessor written with AT TIME ZONE; v0.22.0 expects from_utc_timestamp(x, zone). Text-only (not engine-run)."
+- id: timestamps/timestamp_getDayOfMonth_withTimezone_comparison
+  dialects: [spark]
+  reason: "Spark zone accessor written with AT TIME ZONE; v0.22.0 expects from_utc_timestamp(x, zone). Text-only (not engine-run)."
+- id: timestamps/timestamp_getDayOfWeek_withTimezone_comparison
+  dialects: [spark]
+  reason: "Spark zone accessor written with AT TIME ZONE; v0.22.0 expects from_utc_timestamp(x, zone). Text-only (not engine-run)."
+- id: timestamps/timestamp_getDayOfYear_withTimezone_comparison
+  dialects: [spark]
+  reason: "Spark zone accessor written with AT TIME ZONE; v0.22.0 expects from_utc_timestamp(x, zone). Text-only (not engine-run)."
+- id: timestamps/timestamp_getFullYear_withTimezone_comparison
+  dialects: [spark]
+  reason: "Spark zone accessor written with AT TIME ZONE; v0.22.0 expects from_utc_timestamp(x, zone). Text-only (not engine-run)."
+- id: timestamps/timestamp_getHours_withTimezone
+  dialects: [spark]
+  reason: "Spark zone accessor written with AT TIME ZONE; v0.22.0 expects from_utc_timestamp(x, zone). Text-only (not engine-run)."
+- id: timestamps/timestamp_getHours_withTimezone_comparison
+  dialects: [spark]
+  reason: "Spark zone accessor written with AT TIME ZONE; v0.22.0 expects from_utc_timestamp(x, zone). Text-only (not engine-run)."
+- id: timestamps/timestamp_getMinutes_withTimezone_comparison
+  dialects: [spark]
+  reason: "Spark zone accessor written with AT TIME ZONE; v0.22.0 expects from_utc_timestamp(x, zone). Text-only (not engine-run)."
+- id: timestamps/timestamp_getMonth_withTimezone_comparison
+  dialects: [spark]
+  reason: "Spark zone accessor written with AT TIME ZONE; v0.22.0 expects from_utc_timestamp(x, zone). Text-only (not engine-run)."
+- id: timestamps/timestamp_getSeconds_withTimezone_comparison
+  dialects: [spark]
+  reason: "Spark zone accessor written with AT TIME ZONE; v0.22.0 expects from_utc_timestamp(x, zone). Text-only (not engine-run)."

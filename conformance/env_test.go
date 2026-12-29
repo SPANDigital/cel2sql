@@ -47,16 +47,20 @@ const (
 	envDefault     = "default"
 	envSQLDatetime = "sql-datetime"
 	envProduct     = "product"
+	envUnsigned    = "unsigned"
+	envRowLists    = "row-lists"
 )
 
 // buildEnv builds the named environment.
 //
-//   - default: the declared variables and functions, mapped to cel-go types.
+//   - default, unsigned: the declared variables and functions, mapped to
+//     cel-go types.
 //   - sql-datetime: testutil.NewTimestampEnv, which SPEC.md names as the
 //     reference declaration; the variables listed in the suite are then checked
 //     against it, so the two cannot drift apart silently.
-//   - product: the declared variables, with a type provider and the
-//     WithSchemas option built from the environment's schemas block.
+//   - product, row-lists: the declared variables, with a type provider and the
+//     WithSchemas option built from the environment's schemas block. In
+//     row-lists the variable is a list of rows.
 //
 // In every environment, each map<K,V> variable is named to WithJSONVariables:
 // SPEC.md makes that part of building the environment, because such a variable
@@ -68,7 +72,7 @@ func buildEnv(name string, spec environment, stringsExt bool) (*builtEnv, error)
 	var built builtEnv
 	var err error
 	switch name {
-	case envDefault:
+	case envDefault, envUnsigned, envProduct, envRowLists:
 		opts, declErr := variableDecls(spec.Variables)
 		if declErr != nil {
 			return nil, declErr
@@ -78,6 +82,11 @@ func buildEnv(name string, spec environment, stringsExt bool) (*builtEnv, error)
 			return nil, declErr
 		}
 		opts = append(opts, funcs...)
+		if len(spec.Schemas) > 0 {
+			schemas := buildSchemas(spec.Schemas)
+			opts = append(opts, cel.CustomTypeProvider(pg.NewTypeProvider(schemas)))
+			built.opts = []cel2sql.ConvertOption{cel2sql.WithSchemas(schemas)}
+		}
 		built.env, err = cel.NewEnv(opts...)
 	case envSQLDatetime:
 		var res *testutil.EnvResult
@@ -85,25 +94,6 @@ func buildEnv(name string, spec environment, stringsExt bool) (*builtEnv, error)
 			built.env, built.opts = res.Env, res.Opts
 			err = checkDeclared(built.env, spec.Variables)
 		}
-	case envProduct:
-		schemas := map[string]schema.Schema{}
-		for table, fields := range spec.Schemas {
-			fs := make([]schema.FieldSchema, 0, len(fields))
-			for _, f := range fields {
-				fs = append(fs, schema.FieldSchema{
-					Name: f.Name, Type: f.Type, IsJSON: f.JSON, IsJSONB: f.JSONB,
-					Repeated: f.Repeated, ElementType: f.ElementType,
-				})
-			}
-			schemas[table] = schema.NewSchema(fs)
-		}
-		opts, declErr := variableDecls(spec.Variables)
-		if declErr != nil {
-			return nil, declErr
-		}
-		opts = append(opts, cel.CustomTypeProvider(pg.NewTypeProvider(schemas)))
-		built.env, err = cel.NewEnv(opts...)
-		built.opts = []cel2sql.ConvertOption{cel2sql.WithSchemas(schemas)}
 	default:
 		return nil, fmt.Errorf("environment %q is in environments.yaml but this runner does not know how to build it", name)
 	}
@@ -122,6 +112,22 @@ func buildEnv(name string, spec environment, stringsExt bool) (*builtEnv, error)
 		}
 	}
 	return &built, nil
+}
+
+// buildSchemas turns an environment's schemas block into cel2sql schemas.
+func buildSchemas(spec map[string][]schemaField) map[string]schema.Schema {
+	schemas := map[string]schema.Schema{}
+	for table, fields := range spec {
+		fs := make([]schema.FieldSchema, 0, len(fields))
+		for _, f := range fields {
+			fs = append(fs, schema.FieldSchema{
+				Name: f.Name, Type: f.Type, IsJSON: f.JSON, IsJSONB: f.JSONB,
+				Repeated: f.Repeated, ElementType: f.ElementType,
+			})
+		}
+		schemas[table] = schema.NewSchema(fs)
+	}
+	return schemas
 }
 
 func variableDecls(variables map[string]string) ([]cel.EnvOption, error) {
@@ -208,6 +214,7 @@ func checkDeclared(env *cel.Env, variables map[string]string) error {
 var scalarTypes = map[string]*cel.Type{
 	"string":    cel.StringType,
 	"int":       cel.IntType,
+	"uint":      cel.UintType,
 	"double":    cel.DoubleType,
 	"bool":      cel.BoolType,
 	"bytes":     cel.BytesType,
@@ -343,6 +350,8 @@ func TestCELType(t *testing.T) {
 		"map<string,int>":        cel.MapType(cel.StringType, cel.IntType),
 		"map<string, list<int>>": cel.MapType(cel.StringType, cel.ListType(cel.IntType)),
 		"object<product>":        cel.ObjectType("product"),
+		"map<string,uint>":       cel.MapType(cel.StringType, cel.UintType),
+		"list<object<rec>>":      cel.ListType(cel.ObjectType("rec")),
 		"null":                   cel.NullType,
 	} {
 		got, err := celType(name)

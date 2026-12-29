@@ -3112,3 +3112,177 @@
   rows:
     dataset: people
     ids: [1, 3]
+
+- id: json/json_repeated_list_all_null
+  note: |-
+    all() over a repeated JSON field of a row-typed variable, product.notes, which is NULL on rows 4 to 7. It is guarded wherever it is, as over a list column: NOT EXISTS over jsonb_array_elements_text(NULL) is true, and selected rows 4 to 7. A JSON value may be NULL on BigQuery, and is guarded there too (SPEC.md, "NULL list columns"). Before v0.22.0 only size() of map() or filter() of a repeated JSON field was guarded.
+  cel: |-
+    product.notes.all(n, n != "z")
+  env: product
+  sql:
+    postgresql: |-
+      CASE WHEN product.notes IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.notes) AS n WHERE NOT (n IS DISTINCT FROM 'z')) END
+    mysql: |-
+      CASE WHEN product.notes IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.notes, '$[*]' COLUMNS(value TEXT PATH '$')) AS n WHERE NOT (NOT (n.value <=> 'z'))) = 0 END
+    sqlite: |-
+      CASE WHEN product.notes IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(product.notes) AS n WHERE NOT (n.value IS NOT 'z')) END
+    duckdb: |-
+      CASE WHEN product.notes IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.notes AS VARCHAR[])) AS _t(n) WHERE NOT (n IS DISTINCT FROM 'z')) END
+    bigquery: |-
+      CASE WHEN product.notes IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.notes)) AS n WHERE NOT (n IS DISTINCT FROM 'z')) END
+    spark: |-
+      forall(from_json(product.notes, 'ARRAY<STRING>'), n -> NOT (n <=> 'z'))
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 3]
+
+- id: json/json_repeated_list_exists_negated_null
+  note: |-
+    ! of exists() over a repeated JSON field of a row-typed variable. Away from the top it is guarded: NOT EXISTS (...) selected rows 4 to 7, whose notes are NULL. Row 2's notes are empty (SPEC.md, "NULL list columns").
+  cel: |-
+    !product.notes.exists(n, n == "x")
+  env: product
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.notes) AS n WHERE n = 'x') END)
+    mysql: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.notes, '$[*]' COLUMNS(value TEXT PATH '$')) AS n WHERE n.value = 'x') > 0 END)
+    sqlite: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(product.notes) AS n WHERE n.value = 'x') END)
+    duckdb: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.notes AS VARCHAR[])) AS _t(n) WHERE n = 'x') END)
+    bigquery: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.notes)) AS n WHERE n = 'x') END)
+    spark: |-
+      NOT exists(from_json(product.notes, 'ARRAY<STRING>'), n -> n <=> 'x')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2]
+
+- id: json/json_repeated_list_membership_negated_null
+  note: |-
+    Negated membership in a repeated JSON field of a row-typed variable. On PostgreSQL ARRAY(SELECT jsonb_array_elements_text(NULL)) is an empty array, and = ANY of it is false; SQLite's and DuckDB's EXISTS over json_each(NULL) and BigQuery's IN UNNEST(JSON_VALUE_ARRAY(NULL)) are false too. Their NOT selected rows 4 to 7, whose notes are NULL, so the membership is guarded there. MySQL's JSON_OVERLAPS and Spark's array_contains are NULL for a NULL list (SPEC.md, "NULL list columns").
+  cel: |-
+    !("x" in product.notes)
+  env: product
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN 'x' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.notes))) END)
+    mysql: |-
+      NOT (JSON_OVERLAPS(JSON_ARRAY('x'), product.notes))
+    sqlite: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(product.notes) WHERE value = 'x') END)
+    duckdb: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(product.notes) WHERE json_extract_string(value, '$') = 'x') END)
+    bigquery: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN 'x' IN UNNEST(JSON_VALUE_ARRAY(product.notes)) END)
+    spark: |-
+      NOT (array_contains(from_json(product.notes, 'ARRAY<STRING>'), 'x'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2]
+
+- id: json/json_uint_divided
+  note: |-
+    A JSON uint above 2^63 divided by a uint. Row 1's big is 2^64 - 1, and its quotient by 2 truncates to 2^63 - 1; no signed 64-bit integer holds the dividend, so the cast to BIGINT of a JSON int fails, and a DOUBLE rounds it to 2^64. A JSON uint is cast to an exact type: NUMERIC on PostgreSQL and BigQuery, UNSIGNED on MySQL, UBIGINT on DuckDB, and divided with each dialect's truncating division, DIV(a, b) on PostgreSQL, whose DIV of two NUMERICs truncates toward zero (16 and 17). Spark's div of a DECIMAL(20, 0) is a BIGINT, and wraps around above 2^63 - 1 with and without ANSI mode (div 1 of 2^64 - 1 is -1, 3.5.3), so a uint division fails there with unsupported-dialect-feature. SQLite's json_extract gives a REAL above 2^63 - 1 and OpenSearch's SQL plugin does not read an unsigned_long field, so a JSON uint fails on both (SPEC.md, "JSON uints").
+  cel: string_uint_map.big / 2u == 9223372036854775807u
+  env: unsigned
+  requires: [json]
+  sql:
+    postgresql: |-
+      DIV(CAST(string_uint_map->>'big' AS NUMERIC), 2) = 9223372036854775807
+    mysql: |-
+      CAST(string_uint_map->>'$.big' AS UNSIGNED) DIV 2 = 9223372036854775807
+    duckdb: |-
+      CAST(string_uint_map->>'big' AS UBIGINT) // 2 = 9223372036854775807
+    bigquery: |-
+      DIV(CAST(JSON_VALUE(string_uint_map, '$.big') AS NUMERIC), 2) = 9223372036854775807
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_uint_equals_large
+  note: |-
+    A JSON uint compared with a uint literal above 2^63. Row 2's big is 2^63 + 1 and row 4's 2^63; as a DOUBLE both are 2^63, and the numeric form of a JSON number ((x->>'$.k') + 0 on MySQL) selected both (8.0 and 8.4). A JSON uint is cast to an exact type wherever it is: DECIMAL(20, 0) on Spark, which compares exactly (3.5.3 and 4.3.0, with and without ANSI mode). A uint literal is written as its digits; on BigQuery, whose INT64 literal stops at 2^63 - 1, one above it is a NUMERIC literal (SPEC.md, "JSON uints").
+  cel: string_uint_map.big == 9223372036854775809u
+  env: unsigned
+  requires: [json]
+  sql:
+    postgresql: |-
+      CAST(string_uint_map->>'big' AS NUMERIC) = 9223372036854775809
+    mysql: |-
+      CAST(string_uint_map->>'$.big' AS UNSIGNED) = 9223372036854775809
+    duckdb: |-
+      CAST(string_uint_map->>'big' AS UBIGINT) = 9223372036854775809
+    bigquery: |-
+      CAST(JSON_VALUE(string_uint_map, '$.big') AS NUMERIC) = NUMERIC '9223372036854775809'
+    spark: |-
+      CAST(get_json_object(string_uint_map, '$.big') AS DECIMAL(20, 0)) = 9223372036854775809
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: json/json_uint_modulo
+  note: |-
+    The remainder of a JSON uint above 2^63. 2^64 - 1 modulo 10 is 5; as a DOUBLE the value is 2^64, whose remainder is 6. MOD() of the exact cast is exact on every dialect that has one, Spark's DECIMAL(20, 0) included (3.5.3 and 4.3.0, with and without ANSI mode) (SPEC.md, "JSON uints").
+  cel: string_uint_map.big % 10u == 5u
+  env: unsigned
+  requires: [json]
+  sql:
+    postgresql: |-
+      MOD(CAST(string_uint_map->>'big' AS NUMERIC), 10) = 5
+    mysql: |-
+      MOD(CAST(string_uint_map->>'$.big' AS UNSIGNED), 10) = 5
+    duckdb: |-
+      MOD(CAST(string_uint_map->>'big' AS UBIGINT), 10) = 5
+    bigquery: |-
+      MOD(CAST(JSON_VALUE(string_uint_map, '$.big') AS NUMERIC), 10) = 5
+    spark: |-
+      MOD(CAST(get_json_object(string_uint_map, '$.big') AS DECIMAL(20, 0)), 10) = 5
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_list_index
+  note: |-
+    An index into a list held in JSON. doc.labels[0] is read with the index in the path: doc->'labels'->>0 on PostgreSQL, doc->>'$.labels[0]' on MySQL, json_extract(doc, '$.labels[0]') on SQLite, (doc->'labels'->>0) on DuckDB, a chain in parentheses, JSON_VALUE(doc, '$.labels[0]') on BigQuery and get_json_object(doc, '$.labels[0]') on Spark. The Go library wrote doc->>'labels'[1] on PostgreSQL and DuckDB, which subscripts the text 'labels' (SPEC.md, "JSON lists"). Row 1's first label is x; row 2's labels are empty and row 4 has none, and CEL fails on both. OpenSearch has no list index.
+  cel: |-
+    doc.labels[0] == "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      doc->'labels'->>0 = 'x'
+    mysql: |-
+      doc->>'$.labels[0]' = 'x'
+    sqlite: |-
+      json_extract(doc, '$.labels[0]') = 'x'
+    duckdb: |-
+      (doc->'labels'->>0) = 'x'
+    bigquery: |-
+      JSON_VALUE(doc, '$.labels[0]') = 'x'
+    spark: |-
+      get_json_object(doc, '$.labels[0]') = 'x'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]

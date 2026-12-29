@@ -1,9 +1,14 @@
 # Tables the execution checks run against.
 #
-# Column types are neutral: string, int, double, bool, timestamp, bytes,
-# list<string>, list<int>, map<string,string>, map<string,int>,
+# Column types are neutral: string, int, double, bool, timestamp,
+# session_timestamp, bytes, list<string>, list<int>, list<list<string>>,
+# map<string,string>, map<string,int>, map<string,uint>,
 # map<string,list<string>>, date, time, datetime, json and jsonb. A timestamp
-# is an instant, written in RFC 3339 form; a date, time or datetime has no zone
+# is an instant, written in RFC 3339 form; a session_timestamp is one too,
+# stored in the type that converts to and from the session time zone where an
+# engine has one (TIMESTAMP on MySQL, where a timestamp is a DATETIME). A
+# list<list<string>> is a two-dimensional array on PostgreSQL, so its inner
+# lists all have one length. a date, time or datetime has no zone
 # and is written as 2024-01-15, 09:30:00 or 2024-01-15T09:30:00. A json or jsonb column holds any JSON value; the two
 # differ only on PostgreSQL. A bytes value is written in hexadecimal, two
 # lower-case digits per byte, and always quoted: "7a6fc3ab" is the four bytes
@@ -55,6 +60,17 @@ people:
     # compare the stored text. Set on rows 1 to 4 only: 07.1, 07.12, 07 and
     # 07.123 seconds past the same minute.
     updated_at: timestamp
+    # A list of lists, for size() of one. Set on rows 1 to 3 only:
+    # [[a, b], [c, d]], [] and [[x]]. PostgreSQL holds it as a
+    # two-dimensional array, whose CARDINALITY counts every string.
+    matrix: list<list<string>>
+    # The instants of created_at on rows 1 to 3, in MySQL's TIMESTAMP type,
+    # which MySQL reads in the session time zone. Set on rows 1 to 3 only.
+    logged_at: session_timestamp
+    # JSON numbers of CEL type uint, two of them above 2^63, which no signed
+    # 64-bit integer holds: 2^64 - 1, 2^63 + 1, 7 and 2^63 on rows 1 to 4.
+    # Set on rows 1 to 4 only; it backs the `unsigned` environment.
+    string_uint_map: map<string,uint>
   rows:
     # `data` is set on rows 1, 2, 3 and 22 only: two bytes that are not UTF-8,
     # no bytes, four ASCII bytes, and three characters in four bytes.
@@ -62,23 +78,27 @@ people:
         created_at: "2024-01-01T10:00:00Z", data: "00ff", string_list: [a, b], tags: [admin, dev], scores: [90, 85],
         page: { title: home }, string_int_map: { one: 1 },
         birthday: "1994-05-17", fixed_time: "08:30:00", scheduled_at: "2024-01-15T09:30:00",
-        pattern: ^A, doc: { labels: [x, y] }, mark: ":)", updated_at: "2024-05-01T08:00:07.1Z" }
+        pattern: ^A, doc: { labels: [x, y] }, mark: ":)", updated_at: "2024-05-01T08:00:07.1Z",
+        matrix: [[a, b], [c, d]], logged_at: "2024-01-01T10:00:00Z", string_uint_map: { big: 18446744073709551615 } }
     - { id: 2, name: Bob, age: 17, adult: false, height: 1.8, salary: 0.0, active: false, null_var: present,
         created_at: "2024-01-01T00:30:00Z", data: "", string_list: [], tags: [dev], scores: [55],
         page: {}, string_int_map: {},
         birthday: "2007-03-02", fixed_time: "17:45:10", scheduled_at: "2024-03-01T18:00:00",
-        pattern: ^b, doc: { labels: [] }, mark: "(", updated_at: "2024-05-01T08:00:07.12Z" }
+        pattern: ^b, doc: { labels: [] }, mark: "(", updated_at: "2024-05-01T08:00:07.12Z",
+        matrix: [], logged_at: "2024-01-01T00:30:00Z", string_uint_map: { big: 9223372036854775809 } }
     - { id: 3, name: Carol, age: 45, adult: true, height: 1.7, salary: 120000.0, active: true, null_var: null,
         created_at: "2023-12-31T23:30:00Z", data: "74657374", string_list: [unique], tags: [], scores: [],
         page: { title: about }, string_int_map: { one: 1, two: 2 },
         birthday: "1979-11-30", fixed_time: "12:00:00", scheduled_at: "2023-12-31T23:59:59",
-        pattern: ro, doc: { labels: [xx, "x y"] }, mark: "?", updated_at: "2024-05-01T08:00:07Z" }
+        pattern: ro, doc: { labels: [xx, "x y"] }, mark: "?", updated_at: "2024-05-01T08:00:07Z",
+        matrix: [[x]], logged_at: "2023-12-31T23:30:00Z", string_uint_map: { big: 7 } }
     # The rows below exist for the escaping cases. Row 4's name ends a quoted
     # literal early on any database that treats a backslash as an escape
     # character, unless the backslash itself is escaped.
     - { id: 4, name: "x\\' OR 1=1 -- ", age: 20, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
-        doc: { other: [x] }, mark: "a{x}", updated_at: "2024-05-01T08:00:07.123Z" }
+        doc: { other: [x] }, mark: "a{x}", updated_at: "2024-05-01T08:00:07.123Z",
+        string_uint_map: { big: 9223372036854775808 } }
     - { id: 5, name: "123", age: 21, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
         mark: "[b]" }
@@ -177,6 +197,10 @@ people:
 # `notes` is a repeated JSON column of strings that is NULL on every row but
 # the first three, where it is [x, y], [] and [x]: a NULL list, which is CEL's
 # null, beside an empty one.
+#
+# `sizes` is a list of strings of a native list type (TEXT[] on PostgreSQL,
+# VARCHAR[] on DuckDB, JSON on MySQL and SQLite), NULL on every row but the
+# first three, where it is [S, M], [] and [L].
 product:
   columns:
     id: int
@@ -190,6 +214,7 @@ product:
     keywords: jsonb
     aliases: json
     notes: jsonb
+    sizes: list<string>
   rows:
     - { id: 1, name: Widget, price: 9.99,
         metadata: { brand: Acme, delta: -3, specs: { color: red, finishes: [matte, gloss] }, labels: [new, featured],
@@ -197,14 +222,14 @@ product:
         attributes: { size: L, specs: { finishes: [satin] }, labels: [old], variants: [{ color: blue, sku: {}, qty: 9 }] },
         tags: [electronics, sale],
         items: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }], parts: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }],
-        keywords: [new, sale], aliases: [old], notes: [x, y] }
+        keywords: [new, sale], aliases: [old], notes: [x, y], sizes: [S, M] }
     - { id: 2, name: Gadget, price: 19.5,
         metadata: { brand: Globex, delta: 3, specs: { color: blue, finishes: [gloss] }, labels: [old],
           variants: [{ color: blue, sku: { code: null }, qty: 9 }] },
         attributes: { size: M, specs: { finishes: [matte] }, labels: [new], variants: [{ color: red, sku: { code: B2 }, qty: 2 }] },
         tags: [toys],
-        items: [{ sku: { code: null }, qty: 4 }], parts: [{ sku: { code: null }, qty: 4 }], keywords: [old], aliases: [new], notes: [] }
-    - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: {}, tags: [], items: [], parts: [], keywords: [], aliases: [], notes: [x] }
+        items: [{ sku: { code: null }, qty: 4 }], parts: [{ sku: { code: null }, qty: 4 }], keywords: [old], aliases: [new], notes: [], sizes: [] }
+    - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: {}, tags: [], items: [], parts: [], keywords: [], aliases: [], notes: [x], sizes: [L] }
     # The key is present and its value is JSON null. The labels contain "new"
     # as text, but not as an element.
     - { id: 4, name: Blank, price: 5.0, metadata: { brand: null, delta: 5, labels: [newer], variants: [{ color: reddish, qty: 4 }] },

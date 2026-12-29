@@ -29,6 +29,8 @@ default:
     doc: map<string,list<string>>
     mark: string
     updated_at: timestamp
+    matrix: list<list<string>>
+    logged_at: timestamp
   # Conversions CEL does not define, which cel2sql translates to a SQL CAST.
   functions:
     - bool(int) -> bool
@@ -55,6 +57,16 @@ sql-datetime:
     fixed_time: sql.time
     scheduled_at: sql.datetime
 
+# JSON numbers of CEL type uint, beside a name. A value of a map<string,uint>
+# variable may exceed 2^63, which no signed 64-bit integer holds. The
+# environment is apart from `default` so that a port without uint can still
+# build that one.
+unsigned:
+  dataset: people
+  variables:
+    name: string
+    string_uint_map: map<string,uint>
+
 # One variable, `product`, typed as a row of the table described under
 # `schemas`. Ports that cannot declare a row-typed variable lack the
 # object-types capability.
@@ -75,3 +87,15 @@ product:
       - { name: keywords, type: jsonb, json: true, jsonb: true, repeated: true }
       - { name: aliases, type: json, json: true, repeated: true }
       - { name: notes, type: jsonb, json: true, jsonb: true, repeated: true, element_type: text }
+      - { name: sizes, type: text, repeated: true, element_type: text }
+
+# A list of rows: `recs` is a list whose elements are rows of the table
+# `rec` under `schemas`, as an ARRAY<STRUCT<name STRING>> is on Spark. It has
+# no dataset; the cases that use it assert Spark only.
+row-lists:
+  requires: [object-types]
+  variables:
+    recs: list<object<rec>>
+  schemas:
+    rec:
+      - { name: name, type: text }

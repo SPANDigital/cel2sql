@@ -80,7 +80,8 @@
     ids: [18]
 
 - id: timestamps/timestamp_getHours_withTimezone
-  note: MySQL has no AT TIME ZONE. CONVERT_TZ does the conversion from UTC, which is what a DATETIME column holds here; it needs the time zone tables, which the official container image loads, and returns NULL without them. SQLite has no time zone data at all, so the conversion must fail there and not silently return the UTC hour.
+  note: |-
+    MySQL has no AT TIME ZONE. CONVERT_TZ does the conversion from UTC, which is what a DATETIME column holds here; it needs the time zone tables, which the official container image loads, and returns NULL without them. SQLite has no time zone data at all, so the conversion must fail there and not silently return the UTC hour. From v0.22.0 the Spark text reads the local time with from_utc_timestamp(x, zone); Spark has no AT TIME ZONE, and the old text failed to parse (3.5.3 and 4.3.0) (SPEC.md, "Timestamp accessors").
   cel: |-
     created_at.getHours("Asia/Tokyo")
   env: default
@@ -94,14 +95,15 @@
     bigquery: |-
       EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')
     spark: |-
-      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo')
+      EXTRACT(HOUR FROM from_utc_timestamp(created_at, 'Asia/Tokyo'))
   error:
     kind: unsupported-dialect-feature
     dialects: [sqlite, opensearch]
   unexecuted: 'Not a condition: the expression is an int, so it cannot be a WHERE clause. timestamps/timestamp_getHours_withTimezone_comparison runs the same SQL inside a comparison.'
 
 - id: timestamps/timestamp_getHours_withTimezone_comparison
-  note: Row 1 is 10:00 UTC, which is 19:00 in Tokyo. See timestamps/timestamp_getHours_withTimezone.
+  note: |-
+    Row 1 is 10:00 UTC, which is 19:00 in Tokyo. See timestamps/timestamp_getHours_withTimezone. From v0.22.0 the Spark text reads the local time with from_utc_timestamp(x, zone); Spark has no AT TIME ZONE, and the old text failed to parse (3.5.3 and 4.3.0) (SPEC.md, "Timestamp accessors").
   cel: |-
     created_at.getHours("Asia/Tokyo") == 19
   env: default
@@ -115,7 +117,7 @@
     bigquery: |-
       EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 19
     spark: |-
-      EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 19
+      EXTRACT(HOUR FROM from_utc_timestamp(created_at, 'Asia/Tokyo')) = 19
   error:
     kind: unsupported-dialect-feature
     dialects: [sqlite, opensearch]
@@ -140,7 +142,8 @@
     ids: [3]
 
 - id: timestamps/timestamp_getFullYear_withTimezone_comparison
-  note: Row 25 is 20:00 UTC on 31 December 2022, which is 2023 in Tokyo. Row 3, in 2023 by UTC, is in 2024 there. A conversion that ignores the zone selects row 3 instead.
+  note: |-
+    Row 25 is 20:00 UTC on 31 December 2022, which is 2023 in Tokyo. Row 3, in 2023 by UTC, is in 2024 there. A conversion that ignores the zone selects row 3 instead. From v0.22.0 the Spark text reads the local time with from_utc_timestamp(x, zone); Spark has no AT TIME ZONE, and the old text failed to parse (3.5.3 and 4.3.0) (SPEC.md, "Timestamp accessors").
   cel: |-
     created_at.getFullYear("Asia/Tokyo") == 2023
   env: default
@@ -154,7 +157,7 @@
     bigquery: |-
       EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 2023
     spark: |-
-      EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Tokyo') = 2023
+      EXTRACT(YEAR FROM from_utc_timestamp(created_at, 'Asia/Tokyo')) = 2023
   params:
     sql:
       postgresql: EXTRACT(YEAR FROM created_at AT TIME ZONE $1) = $2
@@ -162,7 +165,7 @@
         EXTRACT(YEAR FROM CONVERT_TZ(created_at, '+00:00', ?)) = ?
       duckdb: EXTRACT(YEAR FROM created_at AT TIME ZONE $1) = $2
       bigquery: EXTRACT(YEAR FROM created_at AT TIME ZONE @p1) = @p2
-      spark: EXTRACT(YEAR FROM created_at AT TIME ZONE ?) = ?
+      spark: EXTRACT(YEAR FROM from_utc_timestamp(created_at, ?)) = ?
     values:
       - string: Asia/Tokyo
       - {int: 2023}
@@ -192,7 +195,8 @@
     ids: [3, 25]
 
 - id: timestamps/timestamp_getMonth_withTimezone_comparison
-  note: Rows 3 and 25 are in December by UTC and in January in Tokyo.
+  note: |-
+    Rows 3 and 25 are in December by UTC and in January in Tokyo. From v0.22.0 the Spark text reads the local time with from_utc_timestamp(x, zone); Spark has no AT TIME ZONE, and the old text failed to parse (3.5.3 and 4.3.0) (SPEC.md, "Timestamp accessors").
   cel: |-
     created_at.getMonth("Asia/Tokyo") == 0
   env: default
@@ -206,7 +210,7 @@
     bigquery: |-
       EXTRACT(MONTH FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
     spark: |-
-      EXTRACT(MONTH FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
+      EXTRACT(MONTH FROM from_utc_timestamp(created_at, 'Asia/Tokyo')) - 1 = 0
   params:
     sql:
       postgresql: EXTRACT(MONTH FROM created_at AT TIME ZONE $1) - 1 = $2
@@ -214,7 +218,7 @@
         EXTRACT(MONTH FROM CONVERT_TZ(created_at, '+00:00', ?)) - 1 = ?
       duckdb: EXTRACT(MONTH FROM created_at AT TIME ZONE $1) - 1 = $2
       bigquery: EXTRACT(MONTH FROM created_at AT TIME ZONE @p1) - 1 = @p2
-      spark: EXTRACT(MONTH FROM created_at AT TIME ZONE ?) - 1 = ?
+      spark: EXTRACT(MONTH FROM from_utc_timestamp(created_at, ?)) - 1 = ?
     values:
       - string: Asia/Tokyo
       - {int: 0}
@@ -244,7 +248,8 @@
     ids: [23]
 
 - id: timestamps/timestamp_getDate_withTimezone_comparison
-  note: Row 23 is 15:25 UTC on the 8th, which is the 9th in Tokyo.
+  note: |-
+    Row 23 is 15:25 UTC on the 8th, which is the 9th in Tokyo. From v0.22.0 the Spark text reads the local time with from_utc_timestamp(x, zone); Spark has no AT TIME ZONE, and the old text failed to parse (3.5.3 and 4.3.0) (SPEC.md, "Timestamp accessors").
   cel: |-
     created_at.getDate("Asia/Tokyo") == 9
   env: default
@@ -258,7 +263,7 @@
     bigquery: |-
       EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') = 9
     spark: |-
-      EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') = 9
+      EXTRACT(DAY FROM from_utc_timestamp(created_at, 'Asia/Tokyo')) = 9
   params:
     sql:
       postgresql: EXTRACT(DAY FROM created_at AT TIME ZONE $1) = $2
@@ -266,7 +271,7 @@
         EXTRACT(DAY FROM CONVERT_TZ(created_at, '+00:00', ?)) = ?
       duckdb: EXTRACT(DAY FROM created_at AT TIME ZONE $1) = $2
       bigquery: EXTRACT(DAY FROM created_at AT TIME ZONE @p1) = @p2
-      spark: EXTRACT(DAY FROM created_at AT TIME ZONE ?) = ?
+      spark: EXTRACT(DAY FROM from_utc_timestamp(created_at, ?)) = ?
     values:
       - string: Asia/Tokyo
       - {int: 9}
@@ -296,7 +301,8 @@
     ids: [23]
 
 - id: timestamps/timestamp_getDayOfMonth_withTimezone_comparison
-  note: Row 23 is the 9th in Tokyo, which is 8 counting from zero.
+  note: |-
+    Row 23 is the 9th in Tokyo, which is 8 counting from zero. From v0.22.0 the Spark text reads the local time with from_utc_timestamp(x, zone); Spark has no AT TIME ZONE, and the old text failed to parse (3.5.3 and 4.3.0) (SPEC.md, "Timestamp accessors").
   cel: |-
     created_at.getDayOfMonth("Asia/Tokyo") == 8
   env: default
@@ -310,7 +316,7 @@
     bigquery: |-
       EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 8
     spark: |-
-      EXTRACT(DAY FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 8
+      EXTRACT(DAY FROM from_utc_timestamp(created_at, 'Asia/Tokyo')) - 1 = 8
   params:
     sql:
       postgresql: EXTRACT(DAY FROM created_at AT TIME ZONE $1) - 1 = $2
@@ -318,7 +324,7 @@
         EXTRACT(DAY FROM CONVERT_TZ(created_at, '+00:00', ?)) - 1 = ?
       duckdb: EXTRACT(DAY FROM created_at AT TIME ZONE $1) - 1 = $2
       bigquery: EXTRACT(DAY FROM created_at AT TIME ZONE @p1) - 1 = @p2
-      spark: EXTRACT(DAY FROM created_at AT TIME ZONE ?) - 1 = ?
+      spark: EXTRACT(DAY FROM from_utc_timestamp(created_at, ?)) - 1 = ?
     values:
       - string: Asia/Tokyo
       - {int: 8}
@@ -348,7 +354,8 @@
     ids: [23]
 
 - id: timestamps/timestamp_getDayOfWeek_withTimezone_comparison
-  note: Rows 1, 2 and 3 are Monday 1 January 2024 in Tokyo; row 3 is still Sunday by UTC.
+  note: |-
+    Rows 1, 2 and 3 are Monday 1 January 2024 in Tokyo; row 3 is still Sunday by UTC. From v0.22.0 the Spark text reads the local time with from_utc_timestamp(x, zone); Spark has no AT TIME ZONE, and the old text failed to parse (3.5.3 and 4.3.0) (SPEC.md, "Timestamp accessors").
   cel: |-
     created_at.getDayOfWeek("Asia/Tokyo") == 1
   env: default
@@ -362,7 +369,7 @@
     bigquery: |-
       (EXTRACT(DAYOFWEEK FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1) = 1
     spark: |-
-      (dayofweek(created_at AT TIME ZONE 'Asia/Tokyo') - 1) = 1
+      (dayofweek(from_utc_timestamp(created_at, 'Asia/Tokyo')) - 1) = 1
   params:
     sql:
       postgresql: EXTRACT(DOW FROM created_at AT TIME ZONE $1) = $2
@@ -370,7 +377,7 @@
         DAYOFWEEK(CONVERT_TZ(created_at, '+00:00', ?)) - 1 = ?
       duckdb: EXTRACT(DOW FROM created_at AT TIME ZONE $1) = $2
       bigquery: (EXTRACT(DAYOFWEEK FROM created_at AT TIME ZONE @p1) - 1) = @p2
-      spark: (dayofweek(created_at AT TIME ZONE ?) - 1) = ?
+      spark: (dayofweek(from_utc_timestamp(created_at, ?)) - 1) = ?
     values:
       - string: Asia/Tokyo
       - {int: 1}
@@ -400,7 +407,8 @@
     ids: [23]
 
 - id: timestamps/timestamp_getDayOfYear_withTimezone_comparison
-  note: 1 January in Tokyo. Rows 3 and 25 are 31 December by UTC.
+  note: |-
+    1 January in Tokyo. Rows 3 and 25 are 31 December by UTC. From v0.22.0 the Spark text reads the local time with from_utc_timestamp(x, zone); Spark has no AT TIME ZONE, and the old text failed to parse (3.5.3 and 4.3.0) (SPEC.md, "Timestamp accessors").
   cel: |-
     created_at.getDayOfYear("Asia/Tokyo") == 0
   env: default
@@ -414,7 +422,7 @@
     bigquery: |-
       EXTRACT(DAYOFYEAR FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
     spark: |-
-      EXTRACT(DOY FROM created_at AT TIME ZONE 'Asia/Tokyo') - 1 = 0
+      EXTRACT(DOY FROM from_utc_timestamp(created_at, 'Asia/Tokyo')) - 1 = 0
   params:
     sql:
       postgresql: EXTRACT(DOY FROM created_at AT TIME ZONE $1) - 1 = $2
@@ -422,7 +430,7 @@
         DAYOFYEAR(CONVERT_TZ(created_at, '+00:00', ?)) - 1 = ?
       duckdb: EXTRACT(DOY FROM created_at AT TIME ZONE $1) - 1 = $2
       bigquery: EXTRACT(DAYOFYEAR FROM created_at AT TIME ZONE @p1) - 1 = @p2
-      spark: EXTRACT(DOY FROM created_at AT TIME ZONE ?) - 1 = ?
+      spark: EXTRACT(DOY FROM from_utc_timestamp(created_at, ?)) - 1 = ?
     values:
       - string: Asia/Tokyo
       - {int: 0}
@@ -466,7 +474,8 @@
     ids: [23]
 
 - id: timestamps/timestamp_getMinutes_withTimezone_comparison
-  note: India is five and a half hours ahead of UTC, so the half hours of rows 2 and 3 become whole hours and the whole hours of the other rows do not.
+  note: |-
+    India is five and a half hours ahead of UTC, so the half hours of rows 2 and 3 become whole hours and the whole hours of the other rows do not. From v0.22.0 the Spark text reads the local time with from_utc_timestamp(x, zone); Spark has no AT TIME ZONE, and the old text failed to parse (3.5.3 and 4.3.0) (SPEC.md, "Timestamp accessors").
   cel: |-
     created_at.getMinutes("Asia/Kolkata") == 0
   env: default
@@ -480,7 +489,7 @@
     bigquery: |-
       EXTRACT(MINUTE FROM created_at AT TIME ZONE 'Asia/Kolkata') = 0
     spark: |-
-      EXTRACT(MINUTE FROM created_at AT TIME ZONE 'Asia/Kolkata') = 0
+      EXTRACT(MINUTE FROM from_utc_timestamp(created_at, 'Asia/Kolkata')) = 0
   params:
     sql:
       postgresql: EXTRACT(MINUTE FROM created_at AT TIME ZONE $1) = $2
@@ -488,7 +497,7 @@
         EXTRACT(MINUTE FROM CONVERT_TZ(created_at, '+00:00', ?)) = ?
       duckdb: EXTRACT(MINUTE FROM created_at AT TIME ZONE $1) = $2
       bigquery: EXTRACT(MINUTE FROM created_at AT TIME ZONE @p1) = @p2
-      spark: EXTRACT(MINUTE FROM created_at AT TIME ZONE ?) = ?
+      spark: EXTRACT(MINUTE FROM from_utc_timestamp(created_at, ?)) = ?
     values:
       - string: Asia/Kolkata
       - {int: 0}
@@ -518,7 +527,8 @@
     ids: [23]
 
 - id: timestamps/timestamp_getSeconds_withTimezone_comparison
-  note: No zone moves the seconds; this checks that the form with a zone runs and still drops the fraction. On Spark that is second(), as in timestamps/timestamp_getSeconds.
+  note: |-
+    No zone moves the seconds; this checks that the form with a zone runs and still drops the fraction. On Spark that is second(), as in timestamps/timestamp_getSeconds. From v0.22.0 the Spark text reads the local time with from_utc_timestamp(x, zone); Spark has no AT TIME ZONE, and the old text failed to parse (3.5.3 and 4.3.0) (SPEC.md, "Timestamp accessors").
   cel: |-
     created_at.getSeconds("Asia/Tokyo") == 7
   env: default
@@ -532,7 +542,7 @@
     bigquery: |-
       EXTRACT(SECOND FROM created_at AT TIME ZONE 'Asia/Tokyo') = 7
     spark: |-
-      second(created_at AT TIME ZONE 'Asia/Tokyo') = 7
+      second(from_utc_timestamp(created_at, 'Asia/Tokyo')) = 7
   params:
     sql:
       postgresql: FLOOR(EXTRACT(SECOND FROM created_at AT TIME ZONE $1)) = $2
@@ -540,7 +550,7 @@
         EXTRACT(SECOND FROM CONVERT_TZ(created_at, '+00:00', ?)) = ?
       duckdb: EXTRACT(SECOND FROM created_at AT TIME ZONE $1) = $2
       bigquery: EXTRACT(SECOND FROM created_at AT TIME ZONE @p1) = @p2
-      spark: second(created_at AT TIME ZONE ?) = ?
+      spark: second(from_utc_timestamp(created_at, ?)) = ?
     values:
       - string: Asia/Tokyo
       - {int: 7}
@@ -1616,3 +1626,40 @@
     except:
       opensearch: |-
         FROM_UNIXTIME is NULL for a negative argument on OpenSearch 3.5.0, and the case selects nothing there. CEL's timestamp(-1) is 1969-12-31T23:59:59Z (SPEC.md, "Tested engines").
+
+- id: timestamps/session_timestamp_compare_int
+  note: |-
+    A timestamp held in MySQL's TIMESTAMP type compared with timestamp(n). logged_at holds the instants of created_at on rows 1 to 3, in a TIMESTAMP(6) column on MySQL, which converts to and from the session time zone; the other engines hold it as they hold created_at. In the UTC session the suite requires the text is that of a DATETIME column. In a session at +02:00 MySQL reads logged_at as 12:00 for row 1, two hours from TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND, and the case selected nothing (8.0 and 8.4); a port cannot tell a TIMESTAMP column from a DATETIME one, and the suite does not normalise either (SPEC.md, "Tested engines").
+  cel: logged_at == timestamp(1704103200)
+  env: default
+  sql:
+    postgresql: logged_at = to_timestamp(1704103200)
+    mysql: |-
+      logged_at = TIMESTAMP '1970-01-01 00:00:00' + INTERVAL 1704103200 SECOND
+    sqlite: |-
+      julianday(logged_at) = julianday(1704103200, 'unixepoch')
+    duckdb: logged_at = to_timestamp(1704103200)
+    bigquery: logged_at = TIMESTAMP_SECONDS(1704103200)
+    spark: logged_at = CAST(1704103200 AS TIMESTAMP)
+    opensearch: logged_at = FROM_UNIXTIME(1704103200)
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: timestamps/session_timestamp_getHours
+  note: |-
+    An accessor of a timestamp held in MySQL's TIMESTAMP type. In the UTC session the suite requires, EXTRACT(HOUR FROM logged_at) is 10 for row 1, as for created_at; in a session at +02:00 it is 12 on MySQL, and the case selected nothing (8.0 and 8.4) (SPEC.md, "Tested engines").
+  cel: logged_at.getHours() == 10
+  env: default
+  sql:
+    postgresql: EXTRACT(HOUR FROM logged_at) = 10
+    mysql: EXTRACT(HOUR FROM logged_at) = 10
+    sqlite: |-
+      CAST(strftime('%H', logged_at) AS INTEGER) = 10
+    duckdb: EXTRACT(HOUR FROM logged_at) = 10
+    bigquery: EXTRACT(HOUR FROM logged_at) = 10
+    spark: EXTRACT(HOUR FROM logged_at) = 10
+    opensearch: EXTRACT(HOUR FROM logged_at) = 10
+  rows:
+    dataset: people
+    ids: [1]
