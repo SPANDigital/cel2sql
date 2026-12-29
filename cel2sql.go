@@ -125,7 +125,8 @@ func WithJSONVariables(vars ...string) ConvertOption {
 // Variables(). Names are compared without regard to ASCII case, as
 // PostgreSQL folds an unquoted name to lower case. Without this option only
 // the names the expression itself uses, and its iteration variables, are
-// known; the schemas given to WithSchemas are not read for names
+// known; the schemas given to WithSchemas and the names given to
+// WithJSONVariables are not read for names
 // (conformance SPEC.md, "Environments", Variable names).
 //
 // Example:
@@ -3982,16 +3983,23 @@ func (con *converter) writeJSONArraySource(isJSONB, asText bool, writeArray func
 // isEnvironmentName reports whether name is known to be a name an outer
 // reference may be written with, ASCII letters compared without regard to
 // case (PostgreSQL folds an unquoted name to lower case): a variable of the
-// environment (WithVariables), a JSON variable (WithJSONVariables), or a
-// variable the expression names outside any comprehension that binds it, or
-// the SQL name it is written with (WithColumnAliases). The converter is not
+// environment (WithVariables) and, where those are named, a JSON variable
+// (WithJSONVariables); or a variable the expression names outside any
+// comprehension that binds it, or the SQL name it is written with
+// (WithColumnAliases). The converter is not
 // given the environment, so where the caller names no variables only the
 // expression's own names are known, never every field of the schemas
 // (conformance SPEC.md, "Environments", Variable names).
 func (con *converter) isEnvironmentName(name string) bool {
 	if con.foldedEnvNames == nil {
 		con.foldedEnvNames = map[string]bool{}
-		for _, names := range []map[string]bool{con.jsonVars, con.envVars, con.freeNames} {
+		names := []map[string]bool{con.envVars, con.freeNames}
+		// The JSON variables count where the caller names the variables;
+		// without that, only those the expression uses (freeNames).
+		if len(con.envVars) > 0 {
+			names = append(names, con.jsonVars)
+		}
+		for _, names := range names {
 			for n := range names {
 				con.foldedEnvNames[asciiLower(n)] = true
 			}

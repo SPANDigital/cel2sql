@@ -11,7 +11,7 @@ The defects that conformance suite v0.25.0 found (its SPEC.md, "Missing keys and
 ### Changed
 - **BEHAVIOUR CHANGE: SQL text changes users may notice**: the comparisons above. **Who is affected:** callers comparing the SQL text.
 - **BEHAVIOUR CHANGE: newly rejected** (`ErrUnsupportedDialectFeature`) on OpenSearch: `==` at the top of a `dyn` JSON value and a column or another `dyn` value.
-- Without `WithVariables`, a PostgreSQL alias collides only with the names the expression uses and its loop variables; the names of the schemas given to `WithSchemas` no longer count, so the SQL depends only on the expression and the schemas it reads.
+- Without `WithVariables`, a PostgreSQL alias collides only with the names the expression uses and its loop variables; the names of the schemas given to `WithSchemas`, and `WithJSONVariables` names the expression does not use, no longer count, so the SQL depends only on the expression and the schemas it reads.
 - New optional dialect interface `dialect.JSONValueNullTestWriter` (Spark).
 - BigQuery integration tests terminate their emulator containers in `t.Cleanup`, also where the emulator fails to start and the test is skipped; they were left behind stopped.
 - **Conformance suite updated to v0.25.0**: 590 cases. `conformance/gaps.yaml` is empty.

@@ -131,7 +131,7 @@ sql, err := cel2sql.Convert(ast,
 - `WithSchemas(map[string]pg.Schema)` - Provide table schemas for JSON detection
 - `WithJSONVariables(vars ...string)` - Declare CEL variables that map to flat JSONB columns
 - `WithColumnAliases(map[string]string)` - Map CEL variable names to different SQL column names
-- `WithVariables(names ...string)` - Name the variables of the CEL environment (e.g. from `env.Variables()`), so that a loop variable named like one that the expression does not otherwise use still gets its own column on PostgreSQL (`AS age(age)`); names are compared without regard to ASCII case. Without it, only the names the expression uses and its loop variables count
+- `WithVariables(names ...string)` - Name the variables of the CEL environment (e.g. from `env.Variables()`), so that a loop variable named like one that the expression does not otherwise use still gets its own column on PostgreSQL (`AS age(age)`); names are compared without regard to ASCII case. Without it, only the names the expression uses and its loop variables count (not unused `WithJSONVariables` names)
 - `WithContext(context.Context)` - Enable cancellation and timeouts
 - `WithLogger(*slog.Logger)` - Enable structured logging
 - `WithMaxDepth(int)` - Set custom recursion depth limit (default: 100)

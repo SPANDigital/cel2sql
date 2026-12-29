@@ -84,7 +84,7 @@ func TestV025TwoNullableValuesOnOpenSearch(t *testing.T) {
 // Without WithVariables, only the names the expression uses, and its
 // iteration variables, are taken by a PostgreSQL alias, compared without
 // regard to ASCII case; never the schemas the converter was given, nor their
-// fields (SPEC.md, "Environments", Variable names).
+// fields, nor a WithJSONVariables name the expression does not use (SPEC.md, "Environments", Variable names).
 func TestV025VariablesFallback(t *testing.T) {
 	env, opts := v023Env(t)
 	schemas := map[string]schema.Schema{
@@ -101,6 +101,12 @@ func TestV025VariablesFallback(t *testing.T) {
 		{`doc.labels.exists(age, age == "x")`, withSchemas, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS age WHERE age = 'x')`},
 		{`doc.labels.exists(items, items == "x")`, withSchemas, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS items WHERE items = 'x')`},
 		{`doc.labels.exists(kind, kind == "x")`, withSchemas, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS kind WHERE kind = 'x')`},
+		// A JSON variable the expression does not use is not taken
+		// (doc, lists, labels, nums and page are WithJSONVariables).
+		{`doc.labels.exists(page, page == "x")`, opts, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS page WHERE page = 'x')`},
+		{`doc.labels.exists(Lists, Lists == "x")`, opts, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS Lists WHERE Lists = 'x')`},
+		// One it uses is, in any case.
+		{`doc.labels.exists(DOC, DOC == "x")`, opts, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS DOC(DOC) WHERE DOC = 'x')`},
 		// A variable the expression uses is, in any case.
 		{`doc.labels.exists(AGE, AGE == "x") && age > 1`, opts, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS AGE(AGE) WHERE AGE = 'x') AND age > 1`},
 		// So is the SQL name of a variable the expression uses, and not
