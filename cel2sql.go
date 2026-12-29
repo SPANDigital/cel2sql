@@ -3999,16 +3999,42 @@ func (con *converter) writeListSize(argExpr *exprpb.Expr) error {
 			return con.visit(argExpr)
 		})
 	}
-	// The subquery of map() or filter() over a NULL list column gives an
-	// empty list, whose length is 0, where CEL fails: the length is guarded
-	// by the column, wherever it is (conformance SPEC.md, "NULL list
-	// columns").
-	column := builtListColumn(argExpr)
-	guard := argExpr.GetComprehensionExpr() != nil && con.guardsListColumn(column, false)
-	return con.writeListColumnGuarded(column, guard, func() error {
+	// The length of a concatenation of lists is NULL where a list is, as
+	// CEL fails there: it takes no COALESCE, and the concatenation is a
+	// function argument (conformance SPEC.md, "NULL list columns", size() of
+	// a computed list).
+	if call := argExpr.GetCallExpr(); call != nil && call.GetFunction() == operators.Add && dimension == 1 {
+		writeList := func() error { return con.visit(argExpr) }
+		if lw, ok := con.dialect.(dialect.ListLengthWriter); ok {
+			return lw.WriteListLength(&con.str, writeList)
+		}
+		if !con.listColumnsMayBeNull() {
+			return con.dialect.WriteArrayLength(&con.str, dimension, writeList)
+		}
+	}
+	// The subquery of map() or filter() over a NULL list gives an empty
+	// list, whose length is 0, where CEL fails: the length is guarded by the
+	// list it ranges over at the bottom, wherever it is (conformance SPEC.md,
+	// "NULL list columns").
+	writeLength := func() error {
 		return con.dialect.WriteArrayLength(&con.str, dimension, func() error {
 			nested := isBinaryOrTernaryOperator(argExpr)
 			return con.visitMaybeNested(argExpr, nested)
 		})
-	})
+	}
+	if argExpr.GetComprehensionExpr() == nil {
+		return writeLength()
+	}
+	column := builtListColumn(argExpr)
+	switch {
+	case con.guardsListColumn(column, false):
+		return con.writeListColumnGuarded(column, true, writeLength)
+	case con.isJSONArrayField(column) || isSplitCall(column):
+		// A repeated JSON column, and a split of a NULL string, are NULL on
+		// every dialect, BigQuery included.
+		return con.writeListColumnGuarded(column, true, writeLength)
+	case con.isJSONListAccess(column):
+		return con.writeJSONListGuarded(column, true, writeLength)
+	}
+	return writeLength()
 }

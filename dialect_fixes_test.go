@@ -339,7 +339,7 @@ func TestMySQLListConcatenationUsesJSONMergePreserve(t *testing.T) {
 			pg: {sql: "'z' = ANY(tags || ARRAY['z'])"},
 		},
 		`size(tags + ["a"] + ["b"]) == 4`: {my: {
-			sql: "COALESCE(JSON_LENGTH((JSON_MERGE_PRESERVE(JSON_MERGE_PRESERVE(tags, JSON_ARRAY('a')), JSON_ARRAY('b')))), 0) = 4",
+			sql: "JSON_LENGTH(JSON_MERGE_PRESERVE(JSON_MERGE_PRESERVE(tags, JSON_ARRAY('a')), JSON_ARRAY('b'))) = 4",
 		}},
 		`"b" in tags + (["a"] + ["b"])`: {my: {
 			sql: "JSON_OVERLAPS(JSON_ARRAY('b'), JSON_MERGE_PRESERVE(tags, JSON_MERGE_PRESERVE(JSON_ARRAY('a'), JSON_ARRAY('b'))))",
@@ -483,8 +483,8 @@ func TestMySQLJSONListOfObjectsUsesAJSONColumn(t *testing.T) {
 			},
 		},
 		`doc.variants.filter(v, has(v.sku.code)).size() > 0`: {
-			mysql.New(): {sql: "COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(v.value) FROM JSON_TABLE(doc->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v " +
-				"WHERE JSON_CONTAINS_PATH(v.value, 'one', '$.sku.code'))), 0) > 0"},
+			mysql.New(): {sql: "CASE WHEN doc->'$.variants' IS NOT NULL THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(v.value) FROM JSON_TABLE(doc->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v " +
+				"WHERE JSON_CONTAINS_PATH(v.value, 'one', '$.sku.code'))), 0) END > 0"},
 		},
 		`doc.labels.exists(l, l == "x")`: {
 			mysql.New(): {sql: "(SELECT COUNT(*) FROM JSON_TABLE(doc->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE l.value = 'x') > 0"},

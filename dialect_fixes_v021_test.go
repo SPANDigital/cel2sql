@@ -83,3 +83,28 @@ func TestJSONIntInIntegerDivision(t *testing.T) {
 		},
 	})
 }
+
+// size() of map() or filter() is guarded by the list it ranges over when that
+// list may be NULL: a list column (not on BigQuery), a list read from a JSON
+// key and a split (on BigQuery too). size(a + b) takes no COALESCE (SPEC.md,
+// "NULL list columns").
+func TestSizeOfListsThatMayBeNull(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`size(lists.labels.filter(l, l != "x")) == 0`: {
+			postgres.New(): {sql: `CASE WHEN lists->'labels' IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT l FROM jsonb_array_elements_text(lists->'labels') AS l WHERE l IS DISTINCT FROM 'x'), 1), 0) END = 0`},
+			bigquery.New(): {sql: `CASE WHEN JSON_QUERY(lists, '$.labels') IS NOT NULL THEN ARRAY_LENGTH(ARRAY(SELECT l FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(lists, '$.labels'))) AS l WHERE l IS DISTINCT FROM 'x')) END = 0`},
+		},
+		`size(name.split(" ").map(w, w + "!")) == 0`: {
+			bigquery.New(): {sql: `CASE WHEN SPLIT(name, ' ') IS NOT NULL THEN ARRAY_LENGTH(ARRAY(SELECT w || '!' FROM UNNEST(SPLIT(name, ' ')) AS w)) END = 0`},
+		},
+		`size(tags.filter(x, x != "a")) == 0`: {
+			bigquery.New(): {sql: `ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(tags) AS x WHERE x IS DISTINCT FROM 'a')) = 0`},
+		},
+		`size(tags + tags) == 0`: {
+			postgres.New(): {sql: `CARDINALITY(tags || tags) = 0`},
+			duckdb.New():   {sql: `array_length(tags || tags) = 0`},
+			bigquery.New(): {sql: `ARRAY_LENGTH(tags || tags) = 0`},
+			spark.New():    {sql: `array_size(tags || tags) = 0`},
+		},
+	})
+}

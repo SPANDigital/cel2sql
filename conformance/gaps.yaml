@@ -18,9 +18,6 @@
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
 
-- id: arrays/size_concatenation
-  dialects: [postgresql, mysql, duckdb, bigquery, spark]
-  reason: "size(a + b) is wrapped in COALESCE(..., 0); v0.21.0 expects none."
 - id: comprehensions/exists_negated_element_vs_conditional
   dialects: [spark]
   reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
@@ -57,18 +54,6 @@
 - id: json/json_dyn_list_exists_not_equals_expression
   dialects: [spark]
   reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
-- id: json/json_dyn_list_filter_size_zero
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
-  reason: "No size() guard on filter() of a JSON key list that may be NULL."
 - id: json/json_dyn_list_nested_exists_negated_concat
   dialects: [spark]
   reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
-- id: json/json_repeated_list_filter_size_zero_null
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
-  reason: "No size() guard on map()/filter() of a list that may be NULL (repeated JSON column, split)."
-- id: json/json_repeated_list_map_size_zero_null
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
-  reason: "No size() guard on map()/filter() of a list that may be NULL (repeated JSON column, split)."
-- id: strings/split_filter_size_zero_null
-  dialects: [postgresql, duckdb, bigquery]
-  reason: "No size() guard on map()/filter() of a list that may be NULL (repeated JSON column, split)."
