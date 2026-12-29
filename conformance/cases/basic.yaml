@@ -502,3 +502,40 @@
   rows:
     dataset: people
     ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: basic/inequality_two_null_columns
+  note: |-
+    != of two columns, each of which may be NULL. Row 29's name and mark are both NULL, CEL's null != null, false; rows 7 to 28 have a name and no mark, CEL's "x" != null, true; rows 1 to 6 have both, and differ. != of a column is null-safe wherever it is, beside another column as beside a literal (SPEC.md, "NULL columns"). On OpenSearch NOT name = mark selected row 29, which has neither field, and the case does not assert it.
+  cel: name != mark
+  env: default
+  sql:
+    postgresql: name IS DISTINCT FROM mark
+    mysql: NOT (name <=> mark)
+    sqlite: name IS NOT mark
+    duckdb: name IS DISTINCT FROM mark
+    bigquery: name IS DISTINCT FROM mark
+    spark: NOT (name <=> mark)
+  unsupported:
+    opensearch: |-
+      Two fields compared on OpenSearch are not covered: NOT name = mark selects a document that has neither field (3.5.0), where CEL's null != null is false.
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+
+- id: basic/equality_two_null_columns_negated
+  note: |-
+    As basic/inequality_two_null_columns, by == under !. Row 29's two NULLs are equal in CEL, and not selected; every other row's name and mark differ. Below the top == of a column is null-safe (SPEC.md, "NULL columns").
+  cel: '!(name == mark)'
+  env: default
+  sql:
+    postgresql: NOT (name IS NOT DISTINCT FROM mark)
+    mysql: NOT (name <=> mark)
+    sqlite: NOT (name IS mark)
+    duckdb: NOT (name IS NOT DISTINCT FROM mark)
+    bigquery: NOT (name IS NOT DISTINCT FROM mark)
+    spark: NOT (name <=> mark)
+  unsupported:
+    opensearch: Two fields compared on OpenSearch are not covered, as in basic/inequality_two_null_columns.
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
