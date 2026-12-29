@@ -150,3 +150,31 @@ func TestDurationValuesRefused(t *testing.T) {
 		}
 	}
 }
+
+// On Spark an element compared with an operand that CEL may reject is
+// compared only where the operand's failure test is TRUE; a literal, a
+// column and another element have none, and a conditional tests its
+// condition, or each branch that has a test (SPEC.md, "Comprehensions on
+// Spark").
+func TestSparkElementFailureTest(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`!tags.exists(x, x == (age > 30 ? name + "!" : "x"))`: {
+			spark.New(): {sql: `NOT exists(tags, x -> CASE WHEN CASE age > 30 WHEN TRUE THEN concat(name, '!') IS NOT NULL WHEN FALSE THEN TRUE END THEN x <=> (CASE age > 30 WHEN TRUE THEN concat(name, '!') WHEN FALSE THEN 'x' END) END)`},
+		},
+		`!tags.exists(x, x == (age > 30 ? name : "x"))`: {
+			spark.New(): {sql: `NOT exists(tags, x -> CASE WHEN (age > 30) IS NOT NULL THEN x <=> (CASE age > 30 WHEN TRUE THEN name WHEN FALSE THEN 'x' END) END)`},
+		},
+		`!tags.exists(x, x == name)`: {
+			spark.New(): {sql: `NOT exists(tags, x -> x <=> name)`},
+		},
+		`tags.all(x, tags.exists(y, y != x))`: {
+			spark.New(): {sql: `forall(tags, x -> exists(tags, y -> NOT (y <=> x)))`},
+		},
+		`size(tags.filter(x, x != name + "!")) == 0`: {
+			spark.New(): {sql: `array_size(filter(tags, x -> CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END)) = 0`},
+		},
+		`![["a"]].exists(l, l == tags + ["b"])`: {
+			spark.New(): {sql: `NOT exists(array(array('a')), l -> CASE WHEN tags || array('b') IS NOT NULL THEN l <=> tags || array('b') END)`},
+		},
+	})
+}

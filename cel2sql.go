@@ -550,6 +550,9 @@ type converter struct {
 	// argument of timestamp() of an int, is written: a JSON int in it is
 	// cast to the dialect's integer type (division.go).
 	jsonIntCast bool
+	// failureTests holds, by id, whether a conditional compared with an
+	// element has a failure test (null_safe_elements.go).
+	failureTests map[int64]bool
 	// inListColumnGuard is set while writeCallBinary writes a membership in
 	// a list column inside the guard it has written for it.
 	inListColumnGuard bool

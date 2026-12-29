@@ -86,6 +86,11 @@ func (con *converter) isNullSafeOperand(expr *exprpb.Expr) bool {
 // x = concat(y, '!') a NULL element makes it NULL where CEL's is false
 // (conformance SPEC.md, "Comprehensions on Spark").
 func (con *converter) isNullSafeComparison(lhs, rhs *exprpb.Expr) bool {
+	// An element that is itself a list is compared the same way.
+	if (con.isHigherOrderElement(lhs) && con.isHigherOrderElementComparison(lhs, rhs)) ||
+		(con.isHigherOrderElement(rhs) && con.isHigherOrderElementComparison(rhs, lhs)) {
+		return true
+	}
 	switch {
 	case con.isNullableColumn(lhs):
 		return con.isNullSafeOperand(rhs) || con.isHigherOrderElementComparison(lhs, rhs)
@@ -151,7 +156,29 @@ func (con *converter) writeNullSafeComparison(fun string, lhs, rhs *exprpb.Expr,
 	if !ok {
 		return false, nil
 	}
-	return true, nw.WriteNullSafeComparison(&con.str, fun == operators.NotEquals, writeLHS, writeRHS)
+	// An element compared with an operand whose NULL may be CEL's error is
+	// compared only where the operand's failure test is TRUE (null_safe_elements.go).
+	var other *exprpb.Expr
+	writeOther := writeRHS
+	switch {
+	case con.isHigherOrderElement(lhs) && !con.isHigherOrderElement(rhs):
+		other = rhs
+	case con.isHigherOrderElement(rhs) && !con.isHigherOrderElement(lhs):
+		other, writeOther = lhs, writeLHS
+	}
+	if other == nil || isNullLiteral(other) || isBoolLiteral(other) || !con.hasFailureTest(other) {
+		return true, nw.WriteNullSafeComparison(&con.str, fun == operators.NotEquals, writeLHS, writeRHS)
+	}
+	con.str.WriteString("CASE WHEN ")
+	if err := con.writeFailureTest(other, writeOther); err != nil {
+		return true, err
+	}
+	con.str.WriteString(" THEN ")
+	if err := nw.WriteNullSafeComparison(&con.str, fun == operators.NotEquals, writeLHS, writeRHS); err != nil {
+		return true, err
+	}
+	con.str.WriteString(" END")
+	return true, nil
 }
 
 // writeNullSafeMembership writes x in <list>, x a nullable column and the

@@ -18,30 +18,4 @@
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
 
-- id: comprehensions/exists_negated_element_vs_conditional
-  dialects: [spark]
-  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
-- id: comprehensions/exists_negated_element_vs_conditional_null_condition
-  dialects: [spark]
-  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
-- id: comprehensions/exists_negated_element_vs_missing_key
-  dialects: [spark]
-  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
-- id: comprehensions/exists_negated_element_vs_missing_key_arithmetic
-  dialects: [spark]
-  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
-- id: comprehensions/exists_negated_list_elements
-  dialects: [spark]
-  reason: "Spark compares list-valued elements with = instead of <=> inside a below-top exists()."
-- id: comprehensions/exists_not_equals_missing_key
-  dialects: [spark]
-  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
-- id: json/json_dyn_list_exists_negated_concat
-  dialects: [spark]
-  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
-- id: json/json_dyn_list_exists_not_equals_expression
-  dialects: [spark]
-  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
-- id: json/json_dyn_list_nested_exists_negated_concat
-  dialects: [spark]
-  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
+[]
