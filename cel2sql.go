@@ -489,18 +489,18 @@ func checkQuestionPlaceholders(style PlaceholderStyle, sql string, paramCount in
 }
 
 type converter struct {
-	str                strings.Builder
-	typeMap            map[int64]*exprpb.Type
-	schemas            map[string]schema.Schema
-	jsonVars           map[string]bool   // Variable names that are JSONB columns
-	columnAlias        map[string]string // CEL variable name → SQL column name
-	ctx                context.Context
-	logger             *slog.Logger
-	dialect            dialect.Dialect
-	placeholderStyle   PlaceholderStyle
-	depth              int // Current recursion depth
-	maxDepth           int // Maximum allowed recursion depth
-	maxOutputLen       int // Maximum allowed SQL output length
+	str              strings.Builder
+	typeMap          map[int64]*exprpb.Type
+	schemas          map[string]schema.Schema
+	jsonVars         map[string]bool   // Variable names that are JSONB columns
+	columnAlias      map[string]string // CEL variable name → SQL column name
+	ctx              context.Context
+	logger           *slog.Logger
+	dialect          dialect.Dialect
+	placeholderStyle PlaceholderStyle
+	depth            int // Current recursion depth
+	maxDepth         int // Maximum allowed recursion depth
+	maxOutputLen     int // Maximum allowed SQL output length
 	// boundLen is the length of the string and bytes values bound as
 	// parameters. It counts toward the output length limit, so that a long
 	// literal fails ConvertParameterized as it fails Convert (conformance
@@ -519,7 +519,7 @@ type converter struct {
 	outerBindings map[string][]iterVarBinding
 	// capturedLen is the length of the SQL set aside while capture writes
 	// into a fresh builder, so that the output length limit still counts it.
-	capturedLen int
+	capturedLen        int
 	comprehensionDepth int // Current comprehension nesting depth
 	// iterVars are the comprehension iteration variables in scope. A
 	// reference to one is written by the dialect, which knows whether its own

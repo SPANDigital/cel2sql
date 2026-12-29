@@ -485,7 +485,8 @@ func (con *converter) jsonAccessOperandNeedsParens(expr *exprpb.Expr) bool {
 		if err != nil {
 			return false
 		}
-		path, isAccess = append(listPath, ""), true
+		path = make([]string, 0, len(listPath)+1)
+		path, isAccess = append(append(path, listPath...), ""), true
 	}
 	return isAccess && p.ParenthesizeJSONAccessOperand(path, true)
 }

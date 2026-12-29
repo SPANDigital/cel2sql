@@ -147,7 +147,7 @@ func (con *converter) writeJSONListMembership(elem, list *exprpb.Expr, elemParen
 		}
 		// A list of numbers is a native array of its declared type
 		// (conformance SPEC.md, "JSON lists", JSON lists of numbers).
-		if elemType := con.jsonListElemType(list); elemType == "int" || elemType == "double" {
+		if elemType := con.jsonListElemType(list); isNumberTypeName(elemType) {
 			if tw, ok := con.dialect.(dialect.TypedJSONListWriter); ok {
 				return con.dialect.WriteArrayMembership(&con.str, writeElem, func() error {
 					return tw.WriteJSONListAsTypedList(&con.str, con.jsonValueIsJSONB(list), elemType, writeList)

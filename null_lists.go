@@ -312,7 +312,7 @@ func (con *converter) writeJSONConcatOperand(expr *exprpb.Expr) error {
 		// INT64 on BigQuery. A list whose element type is not declared has
 		// no type for a native array (conformance SPEC.md, "JSON lists").
 		elemType := con.jsonListElemType(expr)
-		if elemType == "int" || elemType == "double" {
+		if isNumberTypeName(elemType) {
 			if tw, ok := con.dialect.(dialect.TypedJSONListWriter); ok {
 				return tw.WriteJSONListAsTypedList(&con.str, isJSONB, elemType, writeJSON)
 			}
@@ -368,9 +368,9 @@ func (con *converter) jsonListElemType(expr *exprpb.Expr) string {
 		case exprpb.Type_STRING:
 			return "string"
 		case exprpb.Type_INT64:
-			return "int"
+			return typeNameInt
 		case exprpb.Type_DOUBLE:
-			return "double"
+			return typeNameDouble
 		}
 	}
 	if !con.isJSONArrayField(expr) {
@@ -380,10 +380,23 @@ func (con *converter) jsonListElemType(expr *exprpb.Expr) string {
 	switch strings.ToLower(con.getFieldElementType(sel.GetOperand().GetIdentExpr().GetName(), sel.GetField())) {
 	case "text", "varchar", "character varying", "string":
 		return "string"
-	case "integer", "int", "bigint", "smallint":
-		return "int"
-	case "double", "double precision", "real", "float":
-		return "double"
+	case "integer", typeNameInt, "bigint", "smallint":
+		return typeNameInt
+	case typeNameDouble, "double precision", "real", "float":
+		return typeNameDouble
 	}
 	return ""
+}
+
+// The type names of WriteTypeName for the element types of JSON lists of
+// numbers (jsonListElemType).
+const (
+	typeNameInt    = "int"
+	typeNameDouble = "double"
+)
+
+// isNumberTypeName reports whether name, from jsonListElemType, is a number
+// type.
+func isNumberTypeName(name string) bool {
+	return name == typeNameInt || name == typeNameDouble
 }
