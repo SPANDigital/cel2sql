@@ -295,3 +295,25 @@ func TestConcatenationMembershipBelowTheTop(t *testing.T) {
 		},
 	})
 }
+
+// A JSON list of numbers cannot be made a native list of text and joined
+// with a native list: it is refused where the dialect joins native lists,
+// and MySQL, which joins JSON arrays, keeps converting it.
+func TestJSONNumberListConcatenationIsRefused(t *testing.T) {
+	env, err := cel.NewEnv(cel.Variable("nums", cel.MapType(cel.StringType, cel.ListType(cel.IntType))))
+	require.NoError(t, err)
+	opts := []cel2sql.ConvertOption{cel2sql.WithJSONVariables("nums")}
+	ast, issues := env.Compile(`1 in nums.list + [2]`)
+	require.NoError(t, issues.Err())
+	for _, d := range []dialect.Dialect{postgres.New(), duckdb.New(), bigquery.New(), spark.New()} {
+		_, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(d)}, opts...)...)
+		require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature, d.Name())
+		_, err = cel2sql.ConvertParameterized(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(d)}, opts...)...)
+		require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature, d.Name())
+	}
+	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
+		`1 in nums.list + [2]`: {
+			mysql.New(): {sql: `JSON_OVERLAPS(JSON_ARRAY(1), JSON_MERGE_PRESERVE(nums->'$.list', JSON_ARRAY(2)))`},
+		},
+	})
+}

@@ -1,6 +1,8 @@
 package cel2sql
 
 import (
+	"fmt"
+
 	"cel.dev/cel-go/common/operators"
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
 
@@ -302,6 +304,15 @@ func (con *converter) writeJSONConcatOperand(expr *exprpb.Expr) error {
 		writeJSON = func() error { return con.visitNestedJSONForArray(expr) }
 	}
 	if w, ok := con.dialect.(dialect.JSONListAsNativeListWriter); ok {
+		// The native list is a list of text, which joins only a list of
+		// strings: text[] || integer[] fails on PostgreSQL, and so do
+		// arrays of STRING and INT64 on BigQuery.
+		if typ := con.getType(expr); isListType(typ) {
+			elem := typ.GetListType().GetElemType()
+			if elem.GetPrimitive() != exprpb.Type_STRING && !isDynType(elem) {
+				return fmt.Errorf("%w: a concatenation with a list held in JSON whose elements are not strings on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
+			}
+		}
 		return w.WriteJSONListAsNativeList(&con.str, isJSONB, writeJSON)
 	}
 	return writeJSON()
