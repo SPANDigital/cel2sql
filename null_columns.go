@@ -295,12 +295,9 @@ func builtListColumn(expr *exprpb.Expr) *exprpb.Expr {
 }
 
 // writeListColumnGuarded writes what write writes, in
-// CASE WHEN <column> IS NOT NULL THEN ... END where guard is set, so that it
-// is NULL where the list column is.
-func (con *converter) writeListColumnGuarded(column *exprpb.Expr, guard bool, write func() error) error {
-	if !guard {
-		return write()
-	}
+// CASE WHEN <column> IS NOT NULL THEN ... END, so that it is NULL where the
+// list is.
+func (con *converter) writeListColumnGuarded(column *exprpb.Expr, write func() error) error {
 	con.str.WriteString("CASE WHEN ")
 	if err := con.visit(column); err != nil {
 		return err

@@ -550,9 +550,6 @@ type converter struct {
 	// argument of timestamp() of an int, is written: a JSON int in it is
 	// cast to the dialect's integer type (division.go).
 	jsonIntCast bool
-	// failureTests holds, by id, whether a conditional compared with an
-	// element has a failure test (null_safe_elements.go).
-	failureTests map[int64]bool
 	// inListColumnGuard is set while writeCallBinary writes a membership in
 	// a list column inside the guard it has written for it.
 	inListColumnGuard bool
@@ -1017,7 +1014,7 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 	// be NULL is guarded where the dialect's membership is false for a NULL
 	// list (SPEC.md, "NULL list columns").
 	if fun == operators.In && !top && !searchQuery && !con.inListColumnGuard && con.guardsListColumn(rhs, true) {
-		return con.writeListColumnGuarded(rhs, true, func() error {
+		return con.writeListColumnGuarded(rhs, func() error {
 			con.inListColumnGuard = true
 			defer func() { con.inListColumnGuard = false }()
 			return con.writeCallBinary(expr, whole, top)
@@ -4031,11 +4028,11 @@ func (con *converter) writeListSize(argExpr *exprpb.Expr) error {
 	column := builtListColumn(argExpr)
 	switch {
 	case con.guardsListColumn(column, false):
-		return con.writeListColumnGuarded(column, true, writeLength)
+		return con.writeListColumnGuarded(column, writeLength)
 	case con.isJSONArrayField(column) || isSplitCall(column):
 		// A repeated JSON column, and a split of a NULL string, are NULL on
 		// every dialect, BigQuery included.
-		return con.writeListColumnGuarded(column, true, writeLength)
+		return con.writeListColumnGuarded(column, writeLength)
 	case con.isJSONListAccess(column):
 		return con.writeJSONListGuarded(column, true, writeLength)
 	}

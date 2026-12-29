@@ -30,8 +30,9 @@ func (con *converter) isHigherOrderElement(expr *exprpb.Expr) bool {
 	return ident != nil && con.iterVars[ident.GetName()] && !con.objectIterVars[ident.GetName()]
 }
 
-// hasFailureTest reports whether e has a failure test. Its answer for each
-// conditional is kept, so that a chain of conditionals is looked at once.
+// hasFailureTest reports whether e has a failure test. It looks at e's own
+// node only: a conditional always has one, its condition's NULL being CEL's
+// error, so nothing below is searched.
 func (con *converter) hasFailureTest(e *exprpb.Expr) bool {
 	switch kind := e.GetExprKind().(type) {
 	case *exprpb.Expr_ConstExpr, *exprpb.Expr_IdentExpr:
@@ -41,21 +42,6 @@ func (con *converter) hasFailureTest(e *exprpb.Expr) bool {
 		ident := sel.GetOperand().GetIdentExpr()
 		return sel.GetTestOnly() || ident == nil || con.iterVars[ident.GetName()] ||
 			con.getType(sel.GetOperand()).GetMessageType() == ""
-	case *exprpb.Expr_CallExpr:
-		call := kind.CallExpr
-		if call.GetFunction() != operators.Conditional || len(call.GetArgs()) != 3 {
-			return true
-		}
-		if has, ok := con.failureTests[e.GetId()]; ok {
-			return has
-		}
-		if con.failureTests == nil {
-			con.failureTests = map[int64]bool{}
-		}
-		// A conditional always has a test: its condition's NULL is CEL's
-		// error.
-		con.failureTests[e.GetId()] = true
-		return true
 	}
 	return true
 }
