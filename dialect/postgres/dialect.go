@@ -322,6 +322,22 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 // tests of its operands. It implements dialect.ListConcatNullGuarder.
 func (d *Dialect) GuardsListConcatenation() bool { return true }
 
+// WriteJSONListAsNativeList writes ARRAY(SELECT jsonb_array_elements_text(x)), json_array_elements_text for a json value, a list held in JSON made a native
+// list of text before it is concatenated. It implements
+// dialect.JSONListAsNativeListWriter.
+func (d *Dialect) WriteJSONListAsNativeList(w *strings.Builder, isJSONB bool, writeJSON func() error) error {
+	if isJSONB {
+		w.WriteString("ARRAY(SELECT jsonb_array_elements_text(")
+	} else {
+		w.WriteString("ARRAY(SELECT json_array_elements_text(")
+	}
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString("))")
+	return nil
+}
+
 // WriteJSONListIndex writes base->'a'->>n: the index is a step of the path,
 // read as text (conformance SPEC.md, "JSON lists"). It implements
 // dialect.JSONListIndexWriter.

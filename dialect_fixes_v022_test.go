@@ -239,3 +239,29 @@ func TestJSONListIndexReadAsAField(t *testing.T) {
 		},
 	})
 }
+
+// A list held in JSON joined with a native list is made a native list first:
+// PostgreSQL has no jsonb || text[] (Rust review of PR #278). The NULL guard
+// stays; MySQL keeps the JSON array.
+func TestJSONListConcatenatedWithNativeList(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`"z" in lists.labels + ["z"]`: {
+			postgres.New(): {sql: `'z' = ANY(CASE WHEN lists->'labels' IS NOT NULL THEN ARRAY(SELECT jsonb_array_elements_text(lists->'labels')) || ARRAY['z'] END)`},
+			mysql.New():    {sql: `JSON_OVERLAPS(JSON_ARRAY('z'), JSON_MERGE_PRESERVE(lists->'$.labels', JSON_ARRAY('z')))`},
+			bigquery.New(): {sql: `'z' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(lists, '$.labels')) || ['z'])`},
+			spark.New():    {sql: `array_contains(from_json(get_json_object(lists, '$.labels'), 'ARRAY<STRING>') || array('z'), 'z')`},
+		},
+	})
+	schemas := map[string]pg.Schema{"product": pg.NewSchema([]pg.FieldSchema{
+		{Name: "notes", Type: "jsonb", IsJSON: true, IsJSONB: true, Repeated: true, ElementType: "text"},
+	})}
+	env, err := cel.NewEnv(cel.CustomTypeProvider(pg.NewTypeProvider(schemas)), cel.Variable("product", cel.ObjectType("product")))
+	require.NoError(t, err)
+	runFixes(t, env, []cel2sql.ConvertOption{cel2sql.WithSchemas(schemas)}, map[string]map[dialect.Dialect]fixWant{
+		`size(product.notes + ["x"]) == 1`: {
+			postgres.New(): {sql: `CARDINALITY(CASE WHEN product.notes IS NOT NULL THEN ARRAY(SELECT jsonb_array_elements_text(product.notes)) || ARRAY['x'] END) = 1`},
+			duckdb.New():   {sql: `array_length(CAST(product.notes AS VARCHAR[]) || ['x']) = 1`},
+			mysql.New():    {sql: `JSON_LENGTH(JSON_MERGE_PRESERVE(product.notes, JSON_ARRAY('x'))) = 1`},
+		},
+	})
+}

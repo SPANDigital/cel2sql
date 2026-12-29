@@ -350,6 +350,18 @@ func (d *Dialect) CastsIntegerDivisionOperand(kind dialect.IntOperandKind) bool 
 // subquery gives no rows. It implements dialect.BuiltListConcatOperandGuarder.
 func (d *Dialect) GuardsBuiltListConcatOperand() bool { return true }
 
+// WriteJSONListAsNativeList writes CAST(x AS VARCHAR[]), a list held in JSON made a native
+// list of text before it is concatenated. It implements
+// dialect.JSONListAsNativeListWriter.
+func (d *Dialect) WriteJSONListAsNativeList(w *strings.Builder, _ bool, writeJSON func() error) error {
+	w.WriteString("CAST(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(" AS VARCHAR[])")
+	return nil
+}
+
 // WriteJSONListIndex writes (base->'a'->>n), in parentheses as every chain
 // is (conformance SPEC.md, "JSON lists" and "JSON access on DuckDB"). It
 // implements dialect.JSONListIndexWriter.

@@ -570,6 +570,9 @@ type converter struct {
 	// that is one, on a dialect that guards them in place or makes their
 	// empty aggregate an empty list (null_lists.go).
 	builtConcatOperands map[int64]bool
+	// jsonConcatOperands holds, by id, the lists held in JSON that are
+	// operands of the concatenation being written (null_lists.go).
+	jsonConcatOperands map[int64]bool
 	// listNullTests caches hasListNullTest by expression id.
 	listNullTests map[int64]bool
 	// failureTests counts the failure tests written (null_safe_elements.go),
@@ -626,6 +629,9 @@ func (con *converter) visit(expr *exprpb.Expr) error {
 	}
 	if err := con.checkNestedList(expr); err != nil {
 		return err
+	}
+	if con.jsonConcatOperands[expr.GetId()] {
+		return con.writeJSONConcatOperand(expr)
 	}
 	return con.visitKind(expr)
 }
@@ -1067,6 +1073,9 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		}
 		con.markBuiltConcatOperands(lhs)
 		con.markBuiltConcatOperands(rhs)
+		// A list held in JSON is made a native list before it is joined
+		// with another (dialect.JSONListAsNativeListWriter).
+		defer con.markJSONConcatOperands(lhs, rhs)()
 		// List concatenation, on a dialect that does not join lists with
 		// ||. The operands are function arguments, so they need no
 		// parentheses.

@@ -259,6 +259,54 @@ func (con *converter) writeBuiltConcatOperand(expr *exprpb.Expr) error {
 	return con.writeListNullGuarded(expr, write)
 }
 
+// markJSONConcatOperands records the operands of a concatenation that are
+// lists held in JSON, a repeated JSON column or a list read from a JSON key,
+// while the concatenation is written, and returns the function that lifts
+// the marks. visit writes such an operand through writeJSONConcatOperand.
+func (con *converter) markJSONConcatOperands(operands ...*exprpb.Expr) func() {
+	var added []int64
+	for _, op := range operands {
+		if !con.isJSONArrayField(op) && !con.isJSONListAccess(op) {
+			continue
+		}
+		if con.jsonConcatOperands == nil {
+			con.jsonConcatOperands = map[int64]bool{}
+		}
+		if !con.jsonConcatOperands[op.GetId()] {
+			con.jsonConcatOperands[op.GetId()] = true
+			added = append(added, op.GetId())
+		}
+	}
+	return func() {
+		for _, id := range added {
+			delete(con.jsonConcatOperands, id)
+		}
+	}
+}
+
+// writeJSONConcatOperand writes expr, a list held in JSON that is an operand
+// of a concatenation, read as JSON and made a native list where the dialect
+// joins native lists: PostgreSQL has no jsonb || text[], so it is
+// ARRAY(SELECT jsonb_array_elements_text(x)) || ... (conformance SPEC.md,
+// "NULL lists in a concatenation"; Rust review of PR #278). MySQL joins JSON
+// arrays, and keeps the JSON array. The mark is lifted while expr is written
+// and put back after, as an operand may be written more than once.
+func (con *converter) writeJSONConcatOperand(expr *exprpb.Expr) error {
+	id := expr.GetId()
+	delete(con.jsonConcatOperands, id)
+	defer func() { con.jsonConcatOperands[id] = true }()
+	isJSONB := con.isJSONBField(expr)
+	writeJSON := func() error { return con.visitKind(expr) }
+	if !con.isJSONArrayField(expr) {
+		isJSONB = con.jsonValueIsJSONB(expr)
+		writeJSON = func() error { return con.visitNestedJSONForArray(expr) }
+	}
+	if w, ok := con.dialect.(dialect.JSONListAsNativeListWriter); ok {
+		return w.WriteJSONListAsNativeList(&con.str, isJSONB, writeJSON)
+	}
+	return writeJSON()
+}
+
 // guardsListConcatenation reports whether a concatenation of lists is
 // guarded by the NULL tests of its operands (dialect.ListConcatNullGuarder:
 // PostgreSQL, whose || takes a NULL array as an empty one).

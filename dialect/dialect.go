@@ -1166,6 +1166,18 @@ type NestedListLengthWriter interface {
 	WriteNestedListLength(w *strings.Builder, writeExpr func() error) error
 }
 
+// JSONListAsNativeListWriter is an optional interface for a dialect that
+// joins native lists, on which a list held in JSON that is an operand of a
+// concatenation is first made a native list of its elements as text:
+// PostgreSQL has no jsonb || text[]. A dialect that does not implement it
+// writes the JSON list as it is (MySQL, which joins JSON arrays).
+type JSONListAsNativeListWriter interface {
+	// WriteJSONListAsNativeList writes the JSON array writeJSON writes as a
+	// native list of text; isJSONB says whether it is jsonb, where the
+	// dialect has two JSON types.
+	WriteJSONListAsNativeList(w *strings.Builder, isJSONB bool, writeJSON func() error) error
+}
+
 // ListConcatNullGuarder is an optional interface for a dialect whose
 // concatenation of lists is not NULL where an operand is: PostgreSQL's ||
 // takes a NULL array as an empty one, ARRAY['a'] || NULL::text[] being {a},

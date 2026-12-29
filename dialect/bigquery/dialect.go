@@ -309,6 +309,18 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// WriteJSONListAsNativeList writes JSON_VALUE_ARRAY(x), a list held in JSON made a native
+// list of text before it is concatenated. It implements
+// dialect.JSONListAsNativeListWriter.
+func (d *Dialect) WriteJSONListAsNativeList(w *strings.Builder, _ bool, writeJSON func() error) error {
+	w.WriteString("JSON_VALUE_ARRAY(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
 // WriteJSONListIndex writes JSON_VALUE(base, '$.a[n]'): the index is a step of the
 // path, read as text (conformance SPEC.md, "JSON lists"). It implements
 // dialect.JSONListIndexWriter.
