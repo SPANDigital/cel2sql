@@ -55,6 +55,8 @@ func (con *converter) checkDurationValue(fun string, lhsType, rhsType *exprpb.Ty
 	switch {
 	case isNumericComparison(fun) && (lhsType.GetWellKnown() == exprpb.Type_DURATION || rhsType.GetWellKnown() == exprpb.Type_DURATION):
 		return fmt.Errorf("%w: a comparison of durations on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
+	case (fun == operators.In || fun == operators.OldIn) && lhsType.GetWellKnown() == exprpb.Type_DURATION:
+		return fmt.Errorf("%w: a duration in a list on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
 	case fun == operators.Subtract && isTimestampType(lhsType) && isTimestampType(rhsType):
 		return fmt.Errorf("%w: the difference of two timestamps on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
 	}
@@ -91,10 +93,73 @@ func (con *converter) callTimestampOperation(fun string, lhs *exprpb.Expr, rhs *
 		return newConversionError(errMsgInvalidTimestampOp, "unsupported timestamp operation")
 	}
 
-	return con.dialect.WriteTimestampArithmetic(&con.str, sqlOp,
-		func() error { return con.visitMaybeNested(timestamp, timestampParen) },
-		func() error { return con.visitMaybeNested(duration, durationParen) },
-	)
+	moves, err := con.durationMoves(sqlOp, duration, durationParen)
+	if err != nil {
+		return err
+	}
+	return con.writeTimestampMoves(func() error { return con.visitMaybeNested(timestamp, timestampParen) }, moves)
+}
+
+// durationMoves splits dur, a duration added to or subtracted from a
+// timestamp by op, into the moves the timestamp takes, each with the sign it
+// has in the whole: x - (d1 + d2) is x - d1 - d2, and x - (d1 - d2) is
+// x - d1 + d2. A duration that is not a sum or difference of durations is one
+// move (conformance SPEC.md, "Durations", A timestamp moved by a computed
+// duration). Each sum or difference counts toward the depth limit, as
+// visiting it would, and each duration is written at the depth of its node.
+func (con *converter) durationMoves(op string, dur *exprpb.Expr, paren bool) ([]dialect.TimestampMove, error) {
+	start := con.depth
+	defer func() { con.depth = start }()
+	var moves []dialect.TimestampMove
+	var split func(op string, dur *exprpb.Expr, paren bool) error
+	split = func(op string, dur *exprpb.Expr, paren bool) error {
+		if call := dur.GetCallExpr(); call != nil && len(call.GetArgs()) == 2 &&
+			(call.GetFunction() == operators.Add || call.GetFunction() == operators.Subtract) &&
+			isDurationRelatedType(con.getType(call.GetArgs()[0])) && isDurationRelatedType(con.getType(call.GetArgs()[1])) {
+			con.depth++
+			if err := con.checkLimits(); err != nil {
+				return err
+			}
+			defer func() { con.depth-- }()
+			lhs, rhs := call.GetArgs()[0], call.GetArgs()[1]
+			if err := split(op, lhs, isComplexOperatorWithRespectTo(operators.Add, lhs)); err != nil {
+				return err
+			}
+			rhsOp := op
+			if call.GetFunction() == operators.Subtract {
+				rhsOp = map[string]string{"+": "-", "-": "+"}[op]
+			}
+			return split(rhsOp, rhs, isComplexOperatorWithRespectTo(operators.Add, rhs))
+		}
+		depth := con.depth
+		moves = append(moves, dialect.TimestampMove{Op: op, Conditional: callFunction(dur) == operators.Conditional, Write: func() error {
+			saved := con.depth
+			con.depth = depth
+			defer func() { con.depth = saved }()
+			return con.visitMaybeNested(dur, paren)
+		}})
+		return nil
+	}
+	if err := split(op, dur, paren); err != nil {
+		return nil, err
+	}
+	return moves, nil
+}
+
+// writeTimestampMoves writes the timestamp writeTS writes moved by each of
+// moves in turn: x + d1 + d2 on PostgreSQL, TIMESTAMP_ADD(TIMESTAMP_ADD(x, d1),
+// d2) on BigQuery. A move by a conditional, an interval value, is written by
+// dialect.TimestampIntervalValueWriter where the dialect has it.
+func (con *converter) writeTimestampMoves(writeTS func() error, moves []dialect.TimestampMove) error {
+	if len(moves) == 0 {
+		return writeTS()
+	}
+	last := moves[len(moves)-1]
+	inner := func() error { return con.writeTimestampMoves(writeTS, moves[:len(moves)-1]) }
+	if vw, ok := con.dialect.(dialect.TimestampIntervalValueWriter); ok && last.Conditional {
+		return vw.WriteTimestampIntervalValue(&con.str, last.Op, inner, last.Write)
+	}
+	return con.dialect.WriteTimestampArithmetic(&con.str, last.Op, inner, last.Write)
 }
 
 // callDuration converts CEL duration expressions to PostgreSQL INTERVAL
@@ -237,9 +302,11 @@ func (con *converter) callTimestampFromString(_ *exprpb.Expr, args []*exprpb.Exp
 		// is not the cast of a string on most engines (conformance SPEC.md,
 		// "Timestamps from numbers").
 		if isIntType(con.getType(args[0])) {
+			writeSeconds := func() error { return con.writeTimestampSeconds(args[0]) }
 			if sw, ok := con.dialect.(dialect.TimestampFromSecondsWriter); ok {
-				return sw.WriteTimestampFromSeconds(&con.str, writeArg)
+				return sw.WriteTimestampFromSeconds(&con.str, writeSeconds)
 			}
+			return con.dialect.WriteTimestampCast(&con.str, writeSeconds)
 		}
 		// A dialect whose form depends on the fraction of a second gets the
 		// literal's text (conformance SPEC.md, "Timestamp literals").
@@ -267,6 +334,18 @@ func (con *converter) callTimestampFromString(_ *exprpb.Expr, args []*exprpb.Exp
 	}
 
 	return fmt.Errorf("%w: timestamp function expects 1 or 2 arguments, got %d", ErrInvalidArguments, len(args))
+}
+
+// writeTimestampSeconds writes n, the int argument of timestamp(n). A JSON
+// int anywhere in the arithmetic of n is cast to the dialect's integer type:
+// BigQuery's TIMESTAMP_SECONDS takes no FLOAT64, and the rule is one on every
+// dialect (conformance SPEC.md, "JSON numbers").
+func (con *converter) writeTimestampSeconds(n *exprpb.Expr) error {
+	defer con.enterJSONIntCast(true)()
+	if con.isJSONIntAccess(n) {
+		return con.writeJSONInt(overloads.TypeConvertTimestamp, n)
+	}
+	return con.visit(n)
 }
 
 // isTimestampAccessor reports whether expr is a call to one of the timestamp
@@ -469,9 +548,14 @@ func (con *converter) writeTimestampComparisonOperand(expr *exprpb.Expr) error {
 	var moves []dialect.TimestampMove
 	ts := expr
 	for {
-		next, move, ok := con.timestampMove(ts)
+		next, tsMoves, ok, err := con.timestampMove(ts)
+		if err != nil {
+			return err
+		}
 		if ok {
-			moves = append(moves, move)
+			// The moves of one node are in order; moves is reversed below.
+			slices.Reverse(tsMoves)
+			moves = append(moves, tsMoves...)
 		} else if arg, cast := identityTimestampCast(con, ts); cast {
 			next = arg
 		} else {
@@ -503,12 +587,13 @@ func identityTimestampCast(con *converter, expr *exprpb.Expr) (*exprpb.Expr, boo
 }
 
 // timestampMove splits expr, where it is a timestamp plus or minus a duration
-// or an interval, x + d, x - d or d + x, into x and the move by d.
-func (con *converter) timestampMove(expr *exprpb.Expr) (*exprpb.Expr, dialect.TimestampMove, bool) {
+// or an interval, x + d, x - d or d + x, into x and the moves by d, more than
+// one where d is a sum or difference of durations (durationMoves).
+func (con *converter) timestampMove(expr *exprpb.Expr) (*exprpb.Expr, []dialect.TimestampMove, bool, error) {
 	call := expr.GetCallExpr()
 	if call == nil || len(call.GetArgs()) != 2 ||
 		(call.GetFunction() != operators.Add && call.GetFunction() != operators.Subtract) {
-		return nil, dialect.TimestampMove{}, false
+		return nil, nil, false, nil
 	}
 	fun := call.GetFunction()
 	lhs, rhs := call.GetArgs()[0], call.GetArgs()[1]
@@ -520,22 +605,16 @@ func (con *converter) timestampMove(expr *exprpb.Expr) (*exprpb.Expr, dialect.Ti
 	case fun == operators.Add && isTimestampType(rhsType) && isMove(lhsType):
 		ts, dur = rhs, lhs
 	default:
-		return nil, dialect.TimestampMove{}, false
+		return nil, nil, false, nil
 	}
 	op := "+"
 	if fun == operators.Subtract {
 		op = "-"
 	}
-	durParen := isComplexOperatorWithRespectTo(fun, dur)
 	// The duration is a child of expr, and is visited at the depth of expr,
 	// whatever depth the normalization has reached when it is written.
-	depth := con.depth
-	return ts, dialect.TimestampMove{Op: op, Write: func() error {
-		saved := con.depth
-		con.depth = depth
-		defer func() { con.depth = saved }()
-		return con.visitMaybeNested(dur, durParen)
-	}}, true
+	moves, err := con.durationMoves(op, dur, isComplexOperatorWithRespectTo(fun, dur))
+	return ts, moves, true, err
 }
 
 // timestampOperand describes the timestamp expr for a
@@ -560,7 +639,7 @@ func (con *converter) timestampOperand(expr *exprpb.Expr) dialect.TimestampOpera
 			}
 		}
 		if isIntType(con.getType(arg)) {
-			return dialect.TimestampOperand{Write: func() error { return con.visit(arg) }, UnixSeconds: true}
+			return dialect.TimestampOperand{Write: func() error { return con.writeTimestampSeconds(arg) }, UnixSeconds: true}
 		}
 		if !isTimestampType(con.getType(arg)) {
 			return dialect.TimestampOperand{Write: func() error { return con.visit(arg) }}

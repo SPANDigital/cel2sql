@@ -371,3 +371,117 @@
   rows:
     dataset: people
     ids: [2, 3]
+
+- id: durations/timestamp_plus_duration_sum
+  note: |-
+    A timestamp plus a sum of durations is moved by each in turn (SPEC.md, "Durations"). 61 minutes after row 3's 23:30 is 00:31, after 00:30:30, so row 3 is not selected; with one hour only it would be. Rows 14 and 25 are years earlier. The libraries wrote TIMESTAMP_ADD(created_at, INTERVAL 1 HOUR + INTERVAL 1 MINUTE) on BigQuery, which takes INTERVAL n unit only (GoogleSQL timestamp functions), DATE_ADD(created_at, INTERVAL 1 HOUR + INTERVAL 1 MINUTE) on OpenSearch, which fails (3.5.0), and julianday(created_at, '+1 hours' + '+1 minutes') on SQLite, whose modifier is the number 2 and julianday() NULL. created_at + (INTERVAL 1 HOUR + INTERVAL 1 MINUTE) is a syntax error on MySQL (8.0 and 8.4).
+  cel: |-
+    created_at + (duration("1h") + duration("1m")) < timestamp("2024-01-01T00:30:30Z")
+  env: default
+  sql:
+    postgresql: |-
+      created_at + INTERVAL '1 HOUR' + INTERVAL '1 MINUTE' < CAST('2024-01-01T00:30:30Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at + INTERVAL 1 HOUR + INTERVAL 1 MINUTE < CAST('2024-01-01T00:30:30Z' AS DATETIME)
+    sqlite: |-
+      julianday(created_at, '+1 hours', '+1 minutes') < julianday('2024-01-01T00:30:30Z')
+    duckdb: |-
+      created_at + INTERVAL 1 HOUR + INTERVAL 1 MINUTE < CAST('2024-01-01T00:30:30Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      TIMESTAMP_ADD(TIMESTAMP_ADD(created_at, INTERVAL 1 HOUR), INTERVAL 1 MINUTE) < CAST('2024-01-01T00:30:30Z' AS TIMESTAMP)
+    spark: |-
+      created_at + INTERVAL 1 HOUR + INTERVAL 1 MINUTE < CAST('2024-01-01T00:30:30Z' AS TIMESTAMP)
+    opensearch: |-
+      DATE_ADD(DATE_ADD(created_at, INTERVAL 1 HOUR), INTERVAL 1 MINUTE) < CAST('2024-01-01T00:30:30Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [14, 25]
+
+- id: durations/timestamp_minus_duration_sum
+  note: |-
+    A timestamp minus a sum of durations is moved back by each, both subtracted (SPEC.md, "Durations"). Row 2's 00:30 less 61 minutes is 23:29, before 23:29:30. The libraries wrote created_at - INTERVAL 1 HOUR + INTERVAL 1 MINUTE on PostgreSQL, MySQL, DuckDB and Spark, which adds the minute: 23:31, and row 2 was not selected (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, DuckDB 1.4.5, 1.5.6 and 2.0.0, Spark 3.5.3 and 4.3.0). Rows 3, 14 and 25 are earlier either way.
+  cel: |-
+    created_at - (duration("1h") + duration("1m")) < timestamp("2023-12-31T23:29:30Z")
+  env: default
+  sql:
+    postgresql: |-
+      created_at - INTERVAL '1 HOUR' - INTERVAL '1 MINUTE' < CAST('2023-12-31T23:29:30Z' AS TIMESTAMP WITH TIME ZONE)
+    mysql: |-
+      created_at - INTERVAL 1 HOUR - INTERVAL 1 MINUTE < CAST('2023-12-31T23:29:30Z' AS DATETIME)
+    sqlite: |-
+      julianday(created_at, '-1 hours', '-1 minutes') < julianday('2023-12-31T23:29:30Z')
+    duckdb: |-
+      created_at - INTERVAL 1 HOUR - INTERVAL 1 MINUTE < CAST('2023-12-31T23:29:30Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      TIMESTAMP_SUB(TIMESTAMP_SUB(created_at, INTERVAL 1 HOUR), INTERVAL 1 MINUTE) < CAST('2023-12-31T23:29:30Z' AS TIMESTAMP)
+    spark: |-
+      created_at - INTERVAL 1 HOUR - INTERVAL 1 MINUTE < CAST('2023-12-31T23:29:30Z' AS TIMESTAMP)
+    opensearch: |-
+      DATE_SUB(DATE_SUB(created_at, INTERVAL 1 HOUR), INTERVAL 1 MINUTE) < CAST('2023-12-31T23:29:30Z' AS TIMESTAMP)
+  rows:
+    dataset: people
+    ids: [2, 3, 14, 25]
+
+- id: durations/timestamp_plus_conditional_duration
+  note: |-
+    A timestamp plus a conditional of durations. Row 3 (age 45) is moved by an hour, to 00:30; row 2 (age 17) by two, to 02:30, after 02:00, so it is not selected; with an hour it would be. Rows 14 and 25 are years earlier; row 29's age is NULL, and CEL fails on the condition. The conditional is an interval on PostgreSQL, DuckDB, BigQuery (TIMESTAMP + INTERVAL, GoogleSQL interval arithmetic operators) and Spark, a modifier on SQLite and an interval in DATE_ADD on OpenSearch, which runs it on the current engine (3.5.0) (SPEC.md, "Durations"). MySQL has no interval value: CASE ... THEN INTERVAL 1 HOUR ... END is a syntax error (8.0 and 8.4), and conversion must fail. The libraries wrote TIMESTAMP_ADD(created_at, (CASE ... END)) on BigQuery.
+  cel: |-
+    created_at + (age > 30 ? duration("1h") : duration("2h")) < timestamp("2024-01-01T02:00:00Z")
+  env: default
+  sql:
+    postgresql: |-
+      created_at + (CASE age > 30 WHEN TRUE THEN INTERVAL '1 HOUR' WHEN FALSE THEN INTERVAL '2 HOUR' END) < CAST('2024-01-01T02:00:00Z' AS TIMESTAMP WITH TIME ZONE)
+    sqlite: |-
+      julianday(created_at, (CASE age > 30 WHEN TRUE THEN '+1 hours' WHEN FALSE THEN '+2 hours' END)) < julianday('2024-01-01T02:00:00Z')
+    duckdb: |-
+      created_at + (CASE age > 30 WHEN TRUE THEN INTERVAL 1 HOUR WHEN FALSE THEN INTERVAL 2 HOUR END) < CAST('2024-01-01T02:00:00Z' AS TIMESTAMPTZ)
+    bigquery: |-
+      created_at + (CASE age > 30 WHEN TRUE THEN INTERVAL 1 HOUR WHEN FALSE THEN INTERVAL 2 HOUR END) < CAST('2024-01-01T02:00:00Z' AS TIMESTAMP)
+    spark: |-
+      created_at + (CASE age > 30 WHEN TRUE THEN INTERVAL 1 HOUR WHEN FALSE THEN INTERVAL 2 HOUR END) < CAST('2024-01-01T02:00:00Z' AS TIMESTAMP)
+    opensearch: |-
+      DATE_ADD(created_at, (CASE age > 30 WHEN TRUE THEN INTERVAL 1 HOUR WHEN FALSE THEN INTERVAL 2 HOUR END)) < CAST('2024-01-01T02:00:00Z' AS TIMESTAMP)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql]
+  rows:
+    dataset: people
+    ids: [3, 14, 25]
+
+- id: durations/duration_in_list
+  note: |-
+    A duration as a member of a list of durations, outside timestamp arithmetic. 60 minutes is an hour, so the membership is true on every row. Intervals compare by length on PostgreSQL 16 and 17, DuckDB 1.4.5, 1.5.6 and 2.0.0 and Spark 3.5.3 and 4.3.0. MySQL has no interval value (JSON_ARRAY(INTERVAL 1 HOUR) is a syntax error, 8.0 and 8.4), and on SQLite the modifiers are text: '+60 minutes' is not '+1 hours'. On those two and OpenSearch a duration outside timestamp arithmetic fails with unsupported-dialect-feature, whatever its value (SPEC.md, "Durations").
+  cel: |-
+    duration("1h") in [duration("60m"), duration("2h")]
+  env: default
+  sql:
+    postgresql: |-
+      INTERVAL '1 HOUR' = ANY(ARRAY[INTERVAL '1 HOUR', INTERVAL '2 HOUR'])
+    duckdb: INTERVAL 1 HOUR = ANY([INTERVAL 1 HOUR, INTERVAL 2 HOUR])
+    bigquery: INTERVAL 1 HOUR IN UNNEST([INTERVAL 1 HOUR, INTERVAL 2 HOUR])
+    spark: array_contains(array(INTERVAL 1 HOUR, INTERVAL 2 HOUR), INTERVAL 1 HOUR)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: durations/conditional_duration_compare
+  note: |-
+    A conditional of durations compared with a duration, outside timestamp arithmetic. The rows are those older than 30; row 29's age is NULL. On PostgreSQL, DuckDB, BigQuery and Spark the conditional is an interval. On MySQL, SQLite and OpenSearch a duration outside timestamp arithmetic fails, as in durations/duration_compare_seconds (SPEC.md, "Durations").
+  cel: |-
+    (age > 30 ? duration("1h") : duration("2h")) == duration("1h")
+  env: default
+  sql:
+    postgresql: |-
+      (CASE age > 30 WHEN TRUE THEN INTERVAL '1 HOUR' WHEN FALSE THEN INTERVAL '2 HOUR' END) = INTERVAL '1 HOUR'
+    duckdb: (CASE age > 30 WHEN TRUE THEN INTERVAL 1 HOUR WHEN FALSE THEN INTERVAL 2 HOUR END) = INTERVAL 1 HOUR
+    bigquery: (CASE age > 30 WHEN TRUE THEN INTERVAL 1 HOUR WHEN FALSE THEN INTERVAL 2 HOUR END) = INTERVAL 1 HOUR
+    spark: (CASE age > 30 WHEN TRUE THEN INTERVAL 1 HOUR WHEN FALSE THEN INTERVAL 2 HOUR END) = INTERVAL 1 HOUR
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [3, 11, 15, 16, 17, 18, 19, 20, 21, 22]

@@ -27,7 +27,7 @@ func TestTimestampFromSeconds(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`timestamp(age) < created_at`: {
 			postgres.New():   {sql: `to_timestamp(age) < created_at`},
-			mysql.New():      {sql: `FROM_UNIXTIME(age) < created_at`},
+			mysql.New():      {sql: `TIMESTAMP '1970-01-01 00:00:00' + INTERVAL age SECOND < created_at`},
 			sqlite.New():     {sql: `julianday(age, 'unixepoch') < julianday(created_at)`},
 			duckdb.New():     {sql: `to_timestamp(age) < created_at`},
 			bigquery.New():   {sql: `TIMESTAMP_SECONDS(age) < created_at`},
@@ -81,12 +81,13 @@ func TestListLengthsOfNullLists(t *testing.T) {
 }
 
 // On Spark an element compared with any expression is null-safe where the
-// comparison is not at the top, in forall() as in exists() (SPEC.md,
+// comparison is not at the top, in forall() as in exists(), and from suite
+// v0.21.0 only where the expression's failure test is TRUE (SPEC.md,
 // "Comprehensions on Spark").
 func TestSparkElementComparedWithExpression(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`tags.all(x, x == name + "!")`: {
-			spark.New():    {sql: `forall(tags, x -> x <=> concat(name, '!'))`},
+			spark.New():    {sql: `forall(tags, x -> CASE WHEN concat(name, '!') IS NOT NULL THEN x <=> concat(name, '!') END)`},
 			postgres.New(): {sql: `CASE WHEN tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(tags) AS x WHERE NOT (x = name || '!')) END`},
 		},
 		`tags.exists(x, x == name + "!")`: {
@@ -209,7 +210,7 @@ func TestComparisonOfDurationSums(t *testing.T) {
 func TestTimestampFromListSize(t *testing.T) {
 	want := map[dialect.Dialect]fixWant{
 		postgres.New(): {sql: `to_timestamp(CARDINALITY(tags)) > created_at`},
-		mysql.New():    {sql: `FROM_UNIXTIME(JSON_LENGTH(tags)) > created_at`},
+		mysql.New():    {sql: `TIMESTAMP '1970-01-01 00:00:00' + INTERVAL JSON_LENGTH(tags) SECOND > created_at`},
 		sqlite.New():   {sql: `julianday(json_array_length(tags), 'unixepoch') > julianday(created_at)`},
 		duckdb.New():   {sql: `to_timestamp(array_length(tags)) > created_at`},
 		bigquery.New(): {sql: `TIMESTAMP_SECONDS(ARRAY_LENGTH(tags)) > created_at`},

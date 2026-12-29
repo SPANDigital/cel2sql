@@ -915,6 +915,9 @@ type TimestampMove struct {
 	// Write writes the duration or interval, as WriteDuration or
 	// WriteInterval does.
 	Write func() error
+	// Conditional says the move is a conditional of durations, an
+	// interval value, which Write writes in parentheses.
+	Conditional bool
 }
 
 // TimestampComparisonWriter is an optional interface for a dialect that
@@ -1011,4 +1014,88 @@ type DurationPrecisionDialect interface {
 	// DurationPrecision returns the unit of which a duration must be a whole
 	// number, coarser than a microsecond. For SQLite: time.Millisecond.
 	DurationPrecision() time.Duration
+}
+
+// IntegerDivisionDialect is an optional interface for a dialect whose / of
+// two integers does not truncate toward zero, as CEL's / of two ints does.
+// MySQL's / gives a DECIMAL, DuckDB's and Spark's a DOUBLE and BigQuery's a
+// FLOAT64; each has another form that truncates (conformance SPEC.md,
+// "Integer division"). A dialect that does not implement it writes a / b.
+type IntegerDivisionDialect interface {
+	// IntegerDivision returns the form of CEL's / of two ints: an infix
+	// operator that binds as tightly as *, such as DIV, // or div, or, when
+	// function is true, the name of a function of the two operands, such as
+	// BigQuery's DIV.
+	IntegerDivision() (name string, function bool)
+}
+
+// ModuloOperatorDialect is an optional interface for a dialect whose MOD()
+// does not take the sign of the dividend, as CEL's % does. OpenSearch's
+// MOD(-10, 7) is 4, and its % is -3 (conformance SPEC.md, "Integer
+// division"). A dialect that does not implement it writes MOD(a, b).
+type ModuloOperatorDialect interface {
+	// ModuloOperator returns the infix operator for CEL's %, which binds as
+	// tightly as *. For OpenSearch: %.
+	ModuloOperator() string
+}
+
+// TimestampIntervalValueWriter is an optional interface for a dialect whose
+// WriteTimestampArithmetic does not take an interval value, such as a
+// conditional of durations, CASE c WHEN TRUE THEN INTERVAL 1 HOUR ... END.
+// BigQuery's TIMESTAMP_ADD takes only INTERVAL n unit, and the timestamp is
+// moved by the TIMESTAMP + INTERVAL operator; MySQL has no interval value,
+// and CASE ... THEN INTERVAL 1 HOUR is a syntax error (conformance SPEC.md,
+// "Durations", A timestamp moved by a computed duration).
+type TimestampIntervalValueWriter interface {
+	// WriteTimestampIntervalValue writes the timestamp writeTS writes moved
+	// by op, "+" or "-", by the interval value writeInterval writes, or
+	// returns an error wrapping ErrUnsupportedFeature where the dialect has
+	// no interval value.
+	WriteTimestampIntervalValue(w *strings.Builder, op string, writeTS, writeInterval func() error) error
+}
+
+// IntOperandKind names a kind of int-typed CEL expression whose SQL a dialect
+// may write with a type that / does not truncate.
+type IntOperandKind int
+
+const (
+	// IntOperandAccessor is a timestamp accessor, such as getFullYear():
+	// PostgreSQL's EXTRACT is a numeric (PostgreSQL 14 and later).
+	IntOperandAccessor IntOperandKind = iota
+	// IntOperandModulo is CEL's % of two ints: SQLite's MOD() is a REAL.
+	IntOperandModulo
+)
+
+// IntegerDivisionOperandCaster is an optional interface for a dialect that
+// writes some int-typed CEL expressions with a type that / does not truncate:
+// EXTRACT(YEAR FROM x) / 100 is 20.24 for 2024 on PostgreSQL, and
+// MOD(7, 4) / 2 is 1.5 on SQLite. In an operand of CEL's / of two ints, at any
+// depth of its arithmetic, such an expression is cast to the dialect's
+// integer type (conformance SPEC.md, "Integer division").
+type IntegerDivisionOperandCaster interface {
+	// CastsIntegerDivisionOperand reports whether an expression of kind is
+	// cast in an operand of /.
+	CastsIntegerDivisionOperand(kind IntOperandKind) bool
+}
+
+// NestedListLengthWriter is an optional interface for a dialect whose
+// ListLengthWriter counts every scalar of a list of lists: PostgreSQL's
+// CARDINALITY of ARRAY[ARRAY[1, 2], ARRAY[3, 4]] is 4. The converter uses it
+// for size() of a computed list of lists, such as a concatenation.
+type NestedListLengthWriter interface {
+	// WriteNestedListLength writes the number of elements of the outer list
+	// writeExpr writes, NULL for a NULL list and 0 for an empty one. For
+	// PostgreSQL: COALESCE(ARRAY_LENGTH(x, 1), CARDINALITY(x)).
+	WriteNestedListLength(w *strings.Builder, writeExpr func() error) error
+}
+
+// EmptyAggregateListDialect is an optional interface for a dialect whose
+// map() or filter() aggregates its elements into a list that is NULL, not
+// empty, where no element is kept: MySQL's JSON_ARRAYAGG over no rows is
+// NULL, and JSON_MERGE_PRESERVE of it with another list is NULL too. The
+// converter uses it for such a list that is an operand of a concatenation.
+type EmptyAggregateListDialect interface {
+	// WriteNonNullAggregateList writes the list writeList writes, made empty
+	// where it is NULL. For MySQL: COALESCE(x, JSON_ARRAY()).
+	WriteNonNullAggregateList(w *strings.Builder, writeList func() error) error
 }

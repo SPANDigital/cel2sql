@@ -74,3 +74,4 @@ product:
       - { name: parts, type: json, json: true, repeated: true, element_type: json }
       - { name: keywords, type: jsonb, json: true, jsonb: true, repeated: true }
       - { name: aliases, type: json, json: true, repeated: true }
+      - { name: notes, type: jsonb, json: true, jsonb: true, repeated: true, element_type: text }

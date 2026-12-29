@@ -1450,12 +1450,13 @@
 
 - id: timestamps/timestamp_of_int_compare
   note: |-
-    timestamp(n) of an int is the instant n seconds after the Unix epoch, 1704067200 being 2024-01-01T00:00:00Z. Rows 3, 14 and 25 are earlier. The libraries wrote CAST(n AS ...) as for a string: PostgreSQL ("cannot cast type integer to timestamp with time zone", 16 and 17) and DuckDB ("Unimplemented type for cast (INTEGER -> TIMESTAMP WITH TIME ZONE)", 1.4.5, 1.5.6, 2.0.0) reject it, MySQL's CAST(1704067200 AS DATETIME(6)) is NULL (8.0 and 8.4), OpenSearch's CAST fails ("cast_to_timestamp function expected {[STRING],[DATE],[TIME],[TIMESTAMP]}, but got [INTEGER]", 3.5.0), and SQLite's julianday(1704067200) reads the number as a Julian day number, which is out of range and NULL. Each dialect's function from Unix seconds is used instead; Spark's CAST(n AS TIMESTAMP) reads seconds, with and without ANSI mode (3.5.3 and 4.3.0) (SPEC.md, "Timestamps from numbers").
+    timestamp(n) of an int is the instant n seconds after the Unix epoch, 1704067200 being 2024-01-01T00:00:00Z. Rows 3, 14 and 25 are earlier. The libraries wrote CAST(n AS ...) as for a string: PostgreSQL ("cannot cast type integer to timestamp with time zone", 16 and 17) and DuckDB ("Unimplemented type for cast (INTEGER -> TIMESTAMP WITH TIME ZONE)", 1.4.5, 1.5.6, 2.0.0) reject it, MySQL's CAST(1704067200 AS DATETIME(6)) is NULL (8.0 and 8.4), OpenSearch's CAST fails ("cast_to_timestamp function expected {[STRING],[DATE],[TIME],[TIMESTAMP]}, but got [INTEGER]", 3.5.0), and SQLite's julianday(1704067200) reads the number as a Julian day number, which is out of range and NULL. Each dialect's function from Unix seconds is used instead; Spark's CAST(n AS TIMESTAMP) reads seconds, with and without ANSI mode (3.5.3 and 4.3.0) (SPEC.md, "Timestamps from numbers"). From v0.21.0 the MySQL text is TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND, which does not depend on the session's time zone and is right for a negative n; before, it was FROM_UNIXTIME(n), which gives the instant in the session's zone and NULL for a negative n (8.0 and 8.4). The rows are the same (SPEC.md, "Timestamps from numbers").
   cel: created_at > timestamp(1704067200)
   env: default
   sql:
     postgresql: created_at > to_timestamp(1704067200)
-    mysql: created_at > FROM_UNIXTIME(1704067200)
+    mysql: |-
+      created_at > TIMESTAMP '1970-01-01 00:00:00' + INTERVAL 1704067200 SECOND
     sqlite: |-
       julianday(created_at) > julianday(1704067200, 'unixepoch')
     duckdb: created_at > to_timestamp(1704067200)
@@ -1468,12 +1469,13 @@
 
 - id: timestamps/timestamp_of_int_expression
   note: |-
-    timestamp(n) of an int expression. age * 60000000 seconds after the epoch is before 2024 for an age of 28 or less, and later for 29 or more; row 29's age is NULL, and CEL fails on null * 60000000. The form is the one for a literal, with the expression as the argument (SPEC.md, "Timestamps from numbers"). On SQLite, in a comparison, it is julianday(n, 'unixepoch').
+    timestamp(n) of an int expression. age * 60000000 seconds after the epoch is before 2024 for an age of 28 or less, and later for 29 or more; row 29's age is NULL, and CEL fails on null * 60000000. The form is the one for a literal, with the expression as the argument (SPEC.md, "Timestamps from numbers"). On SQLite, in a comparison, it is julianday(n, 'unixepoch'). From v0.21.0 the MySQL text is TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND, which does not depend on the session's time zone and is right for a negative n; before, it was FROM_UNIXTIME(n), which gives the instant in the session's zone and NULL for a negative n (8.0 and 8.4). The rows are the same (SPEC.md, "Timestamps from numbers").
   cel: timestamp(age * 60000000) < created_at
   env: default
   sql:
     postgresql: to_timestamp(age * 60000000) < created_at
-    mysql: FROM_UNIXTIME(age * 60000000) < created_at
+    mysql: |-
+      TIMESTAMP '1970-01-01 00:00:00' + INTERVAL age * 60000000 SECOND < created_at
     sqlite: |-
       julianday(age * 60000000, 'unixepoch') < julianday(created_at)
     duckdb: to_timestamp(age * 60000000) < created_at
@@ -1486,12 +1488,13 @@
 
 - id: timestamps/timestamp_of_int_getFullYear
   note: |-
-    timestamp(n) of an int outside a comparison. Only row 2's age, 17, gives an instant in 2002 (1020000000 seconds is 2002-04-29). On SQLite outside a comparison the form is datetime(n, 'unixepoch'); datetime(n) reads n as a Julian day number, and is NULL for any of these (SPEC.md, "Timestamps from numbers").
+    timestamp(n) of an int outside a comparison. Only row 2's age, 17, gives an instant in 2002 (1020000000 seconds is 2002-04-29). On SQLite outside a comparison the form is datetime(n, 'unixepoch'); datetime(n) reads n as a Julian day number, and is NULL for any of these (SPEC.md, "Timestamps from numbers"). From v0.21.0 the MySQL text is TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND, which does not depend on the session's time zone and is right for a negative n; before, it was FROM_UNIXTIME(n), which gives the instant in the session's zone and NULL for a negative n (8.0 and 8.4). The rows are the same (SPEC.md, "Timestamps from numbers").
   cel: timestamp(age * 60000000).getFullYear() == 2002
   env: default
   sql:
     postgresql: EXTRACT(YEAR FROM to_timestamp(age * 60000000)) = 2002
-    mysql: EXTRACT(YEAR FROM FROM_UNIXTIME(age * 60000000)) = 2002
+    mysql: |-
+      EXTRACT(YEAR FROM TIMESTAMP '1970-01-01 00:00:00' + INTERVAL age * 60000000 SECOND) = 2002
     sqlite: |-
       CAST(strftime('%Y', datetime(age * 60000000, 'unixepoch')) AS INTEGER) = 2002
     duckdb: EXTRACT(YEAR FROM to_timestamp(age * 60000000)) = 2002
@@ -1572,3 +1575,44 @@
   rows:
     dataset: people
     ids: [23, 26]
+
+- id: timestamps/timestamp_of_int_division
+  note: |-
+    timestamp(n) of an integer quotient. 3408138001 / 2 is 1704069000 in CEL, 2024-01-01T00:30:00Z, row 2's created_at. With / on MySQL, DuckDB, BigQuery or Spark the quotient is 1704069000.5, an instant half a second later, which the forms from seconds keep: nothing was selected on MySQL 8.0 and 8.4 and DuckDB 1.4.5, 1.5.6 and 2.0.0. The quotient is written by SPEC.md, "Integer division", as the argument of the form of SPEC.md, "Timestamps from numbers".
+  cel: timestamp(3408138001 / 2) == created_at
+  env: default
+  sql:
+    postgresql: to_timestamp(3408138001 / 2) = created_at
+    mysql: |-
+      TIMESTAMP '1970-01-01 00:00:00' + INTERVAL 3408138001 DIV 2 SECOND = created_at
+    sqlite: |-
+      julianday(3408138001 / 2, 'unixepoch') = julianday(created_at)
+    duckdb: to_timestamp(3408138001 // 2) = created_at
+    bigquery: TIMESTAMP_SECONDS(DIV(3408138001, 2)) = created_at
+    spark: CAST(3408138001 div 2 AS TIMESTAMP) = created_at
+    opensearch: FROM_UNIXTIME(3408138001 / 2) = created_at
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: timestamps/timestamp_of_negative_int_getFullYear
+  note: |-
+    timestamp(n) of a negative int is an instant before 1970: age - 100 seconds is in 1969 for every age the fixtures hold, and row 29's age is NULL, on which CEL fails. MySQL's FROM_UNIXTIME, written before v0.21.0, is NULL for a negative n (8.0 and 8.4); TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND gives 1969-12-31 (8.0 and 8.4), whatever the session's time zone (SPEC.md, "Timestamps from numbers"). OpenSearch's FROM_UNIXTIME is NULL for a negative n too (3.5.0), and has no other form that runs on the current engine; its rows are excepted.
+  cel: timestamp(age - 100).getFullYear() == 1969
+  env: default
+  sql:
+    postgresql: EXTRACT(YEAR FROM to_timestamp(age - 100)) = 1969
+    mysql: |-
+      EXTRACT(YEAR FROM TIMESTAMP '1970-01-01 00:00:00' + INTERVAL age - 100 SECOND) = 1969
+    sqlite: |-
+      CAST(strftime('%Y', datetime(age - 100, 'unixepoch')) AS INTEGER) = 1969
+    duckdb: EXTRACT(YEAR FROM to_timestamp(age - 100)) = 1969
+    bigquery: EXTRACT(YEAR FROM TIMESTAMP_SECONDS(age - 100)) = 1969
+    spark: EXTRACT(YEAR FROM CAST(age - 100 AS TIMESTAMP)) = 1969
+    opensearch: EXTRACT(YEAR FROM FROM_UNIXTIME(age - 100)) = 1969
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+    except:
+      opensearch: |-
+        FROM_UNIXTIME is NULL for a negative argument on OpenSearch 3.5.0, and the case selects nothing there. CEL's timestamp(-1) is 1969-12-31T23:59:59Z (SPEC.md, "Tested engines").

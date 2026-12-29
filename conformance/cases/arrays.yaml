@@ -191,3 +191,57 @@
   rows:
     dataset: people
     ids: [3]
+
+- id: arrays/size_conditional
+  note: |-
+    size() of a conditional of two list columns is the conditional of their sizes, each written as size() of a column is, with no COALESCE (SPEC.md, "NULL list columns"). Row 28's age is 20 and its tags are NULL, so CEL fails on size() of them; row 29's age is NULL. COALESCE(ARRAY_LENGTH(CASE ... END, 1), 0) made row 28 0. On OpenSearch size() of a list fails.
+  cel: 'size(age > 30 ? string_list : tags) == 0'
+  env: default
+  sql:
+    postgresql: CASE age > 30 WHEN TRUE THEN CARDINALITY(string_list) WHEN FALSE THEN CARDINALITY(tags) END = 0
+    mysql: CASE age > 30 WHEN TRUE THEN JSON_LENGTH(string_list) WHEN FALSE THEN JSON_LENGTH(tags) END = 0
+    sqlite: CASE age > 30 WHEN TRUE THEN json_array_length(string_list) WHEN FALSE THEN json_array_length(tags) END = 0
+    duckdb: CASE age > 30 WHEN TRUE THEN array_length(string_list) WHEN FALSE THEN array_length(tags) END = 0
+    bigquery: CASE age > 30 WHEN TRUE THEN ARRAY_LENGTH(string_list) WHEN FALSE THEN ARRAY_LENGTH(tags) END = 0
+    spark: CASE age > 30 WHEN TRUE THEN array_size(string_list) WHEN FALSE THEN array_size(tags) END = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+
+- id: arrays/size_concatenation
+  note: |-
+    size() of the concatenation of two list columns is the length of the concatenation, with no COALESCE. Row 28's lists are both NULL, and CEL fails on + of them; the concatenation is NULL, and COALESCE(ARRAY_LENGTH(string_list || tags, 1), 0) made its size 0, which selected row 28 (PostgreSQL 16 and 17), as COALESCE(array_size(...), 0) did on Spark (3.5.3 and 4.3.0). The rows selected are those whose lists are both empty. SQLite has no concatenation of lists, and OpenSearch no size() of a list. A NULL list beside one that is not NULL is not covered: PostgreSQL's || gives the other list (SPEC.md, "NULL list columns").
+  cel: size(string_list + tags) == 0
+  env: default
+  sql:
+    postgresql: CARDINALITY(string_list || tags) = 0
+    mysql: JSON_LENGTH(JSON_MERGE_PRESERVE(string_list, tags)) = 0
+    duckdb: array_length(string_list || tags) = 0
+    bigquery: ARRAY_LENGTH(string_list || tags) = 0
+    spark: array_size(string_list || tags) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29]
+
+- id: arrays/size_empty_list
+  note: |-
+    size() of an empty literal list is 0, written as the number on every dialect, OpenSearch included, where a comparison of two constants runs on the current engine (SPEC.md, "NULL list columns", "Constant conditions"). PostgreSQL cannot type ARRAY[] (SPEC.md, "Empty lists").
+  cel: size([]) == 0
+  env: default
+  sql:
+    postgresql: 0 = 0
+    mysql: 0 = 0
+    sqlite: 0 = 0
+    duckdb: 0 = 0
+    bigquery: 0 = 0
+    spark: 0 = 0
+    opensearch: 0 = 0
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]

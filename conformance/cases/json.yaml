@@ -1581,7 +1581,7 @@
 
 - id: json/json_dyn_list_exists_negated_concat
   note: |-
-    ! of exists() over a list read from a JSON key, comparing the element with an expression that is not a literal, a parameter or a column. Row 7's labels are [null, "new"]: CEL's null == "Odd!" is false, so exists() is false and the row is selected; so are rows 1, 2, 4 and 5, none of whose labels is the name followed by !. Rows 3 and 6 have no labels, and CEL fails there. Spark's exists() is NULL where the predicate is NULL on an element and true on none, so with l = concat(product.name, '!') it was NULL on row 7, and NOT of it did not select the row (3.5.3, with and without ANSI mode); the element is compared null-safely, as with a literal (SPEC.md, "Comprehensions on Spark"). The other dialects pass over the NULL element in EXISTS (... WHERE ...), and keep =. On OpenSearch a missing list and an empty one both have no values, so conversion must fail, as in json/json_dyn_list_exists_negated.
+    ! of exists() over a list read from a JSON key, comparing the element with an expression that is not a literal, a parameter or a column. Row 7's labels are [null, "new"]: CEL's null == "Odd!" is false, so exists() is false and the row is selected; so are rows 1, 2, 4 and 5, none of whose labels is the name followed by !. Rows 3 and 6 have no labels, and CEL fails there. Spark's exists() is NULL where the predicate is NULL on an element and true on none, so with l = concat(product.name, '!') it was NULL on row 7, and NOT of it did not select the row (3.5.3, with and without ANSI mode); the element is compared null-safely, as with a literal (SPEC.md, "Comprehensions on Spark"). The other dialects pass over the NULL element in EXISTS (... WHERE ...), and keep =. On OpenSearch a missing list and an empty one both have no values, so conversion must fail, as in json/json_dyn_list_exists_negated. From v0.21.0 the Spark text tests the expression first, CASE WHEN concat(product.name, '!') IS NOT NULL THEN l <=> concat(product.name, '!') END: where it is NULL CEL fails on + of null, and <=> gave false, which NOT made true. No product's name is NULL, and the rows are the same.
   cel: |-
     !product.metadata.labels.exists(l, l == product.name + "!")
   env: product
@@ -1598,7 +1598,7 @@
     bigquery: |-
       NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l = product.name || '!') END)
     spark: |-
-      NOT exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> l <=> concat(product.name, '!'))
+      NOT exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> CASE WHEN concat(product.name, '!') IS NOT NULL THEN l <=> concat(product.name, '!') END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1611,7 +1611,7 @@
 
 - id: json/json_dyn_list_nested_exists_negated_concat
   note: |-
-    ! of an exists() inside the predicate of another, comparing the inner element with the outer one followed by !. Row 7's labels are [null, "new"]: for y = "new" no label is "new!", CEL's null == "new!" being false, so the inner exists() is false, its negation true, and the row is selected, whatever y = null gives (CEL fails on null + "!"). Rows 1, 2 and 4 are selected the same way; row 5's labels are empty, and rows 3 and 6 have none. On Spark the inner exists() with x = concat(y, '!') was NULL for y = 'new' on row 7, because of the NULL element, and the row was not selected (3.5.3, with and without ANSI mode); the element is compared null-safely (SPEC.md, "Comprehensions on Spark"). On OpenSearch no comprehension is translated inside another.
+    ! of an exists() inside the predicate of another, comparing the inner element with the outer one followed by !. Row 7's labels are [null, "new"]: for y = "new" no label is "new!", CEL's null == "new!" being false, so the inner exists() is false, its negation true, and the row is selected, whatever y = null gives (CEL fails on null + "!"). Rows 1, 2 and 4 are selected the same way; row 5's labels are empty, and rows 3 and 6 have none. On Spark the inner exists() with x = concat(y, '!') was NULL for y = 'new' on row 7, because of the NULL element, and the row was not selected (3.5.3, with and without ANSI mode); the element is compared null-safely (SPEC.md, "Comprehensions on Spark"). On OpenSearch no comprehension is translated inside another. From v0.21.0 the Spark text tests the expression first, CASE WHEN concat(y, '!') IS NOT NULL THEN x <=> concat(y, '!') END: for y = NULL CEL fails on null + "!", and x <=> NULL was true for the NULL element. The outer exists() is true on row 7 through y = "new" either way, and the rows are the same.
   cel: |-
     product.metadata.labels.exists(y, !product.metadata.labels.exists(x, x == y + "!"))
   env: product
@@ -1628,7 +1628,7 @@
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS y WHERE NOT (CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS x WHERE x = y || '!') END))
     spark: |-
-      exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), y -> NOT exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), x -> x <=> concat(y, '!')))
+      exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), y -> NOT exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), x -> CASE WHEN concat(y, '!') IS NOT NULL THEN x <=> concat(y, '!') END))
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2855,3 +2855,260 @@
   rows:
     dataset: product
     ids: [1, 4, 5, 7]
+
+- id: json/json_int_divided
+  note: |-
+    A value of a map<string,int> variable divided by an int. In CEL string_int_map.one is an int and 1 / 2 is 0, on rows 1 and 3, the rows with the key; CEL fails on the others. In the numeric form of SPEC.md, "JSON numbers", the quotient was 0.5 on PostgreSQL (numeric) and DuckDB (DOUBLE), which selected nothing (PostgreSQL 16 and 17, DuckDB 1.4.5, 1.5.6 and 2.0.0), Spark's div rejected the DOUBLE without ANSI mode (3.5.3 and 4.3.0), and BigQuery's DIV takes no FLOAT64. As an operand of / the value is cast to the dialect's integer type (SPEC.md, "JSON numbers", "Integer division"); OpenSearch's long needs no cast.
+  cel: string_int_map.one / 2 == 0
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CAST(string_int_map->>'one' AS BIGINT) / 2 = 0
+    mysql: |-
+      CAST(string_int_map->>'$.one' AS SIGNED) DIV 2 = 0
+    sqlite: |-
+      CAST(json_extract(string_int_map, '$.one') AS INTEGER) / 2 = 0
+    duckdb: |-
+      CAST(string_int_map->>'one' AS BIGINT) // 2 = 0
+    bigquery: |-
+      DIV(CAST(JSON_VALUE(string_int_map, '$.one') AS INT64), 2) = 0
+    spark: |-
+      CAST(get_json_object(string_int_map, '$.one') AS BIGINT) div 2 = 0
+    opensearch: ((string_int_map.one)) / 2 = 0
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: json/json_int_divided_negative
+  note: |-
+    A JSON int in arithmetic that is divided: (1 - 4) / 2 is -1 in CEL, truncated toward zero, on rows 1 and 3. The value is cast to the dialect's integer type inside the dividend, which is in parentheses (SPEC.md, "JSON numbers"). In the numeric form the quotient was -1.5 on PostgreSQL and DuckDB, and on DuckDB // of a DOUBLE is not truncated either.
+  cel: (string_int_map.one - 4) / 2 == -1
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (CAST(string_int_map->>'one' AS BIGINT) - 4) / 2 = -1
+    mysql: |-
+      (CAST(string_int_map->>'$.one' AS SIGNED) - 4) DIV 2 = -1
+    sqlite: |-
+      (CAST(json_extract(string_int_map, '$.one') AS INTEGER) - 4) / 2 = -1
+    duckdb: |-
+      (CAST(string_int_map->>'one' AS BIGINT) - 4) // 2 = -1
+    bigquery: |-
+      DIV(CAST(JSON_VALUE(string_int_map, '$.one') AS INT64) - 4, 2) = -1
+    spark: |-
+      (CAST(get_json_object(string_int_map, '$.one') AS BIGINT) - 4) div 2 = -1
+    opensearch: ((string_int_map.one) - 4) / 2 = -1
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: json/json_int_in_timestamp
+  note: |-
+    timestamp() of arithmetic on a JSON int: 1 + 1704103199 is 2024-01-01T10:00:00Z, row 1's created_at; row 3 has the key too, and another created_at. In the argument of timestamp() a JSON int is cast to the dialect's integer type, at any depth of the arithmetic, as in an operand of / (SPEC.md, "JSON numbers"). BigQuery's TIMESTAMP_SECONDS takes an INT64 and no FLOAT64 (GoogleSQL timestamp functions), the reason for the rule; the numeric form also ran on the other engines (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, DuckDB 1.4.5, 1.5.6 and 2.0.0, Spark 3.5.3 and 4.3.0 with and without ANSI mode, OpenSearch 3.5.0), where the cast keeps one rule.
+  cel: timestamp(string_int_map.one + 1704103199) == created_at
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      to_timestamp(CAST(string_int_map->>'one' AS BIGINT) + 1704103199) = created_at
+    mysql: |-
+      TIMESTAMP '1970-01-01 00:00:00' + INTERVAL CAST(string_int_map->>'$.one' AS SIGNED) + 1704103199 SECOND = created_at
+    sqlite: |-
+      julianday(CAST(json_extract(string_int_map, '$.one') AS INTEGER) + 1704103199, 'unixepoch') = julianday(created_at)
+    duckdb: |-
+      to_timestamp(CAST(string_int_map->>'one' AS BIGINT) + 1704103199) = created_at
+    bigquery: |-
+      TIMESTAMP_SECONDS(CAST(JSON_VALUE(string_int_map, '$.one') AS INT64) + 1704103199) = created_at
+    spark: |-
+      CAST(CAST(get_json_object(string_int_map, '$.one') AS BIGINT) + 1704103199 AS TIMESTAMP) = created_at
+    opensearch: FROM_UNIXTIME((string_int_map.one) + 1704103199) = created_at
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_dyn_list_nested_exists_outer_element_conditional
+  note: |-
+    An element of the outer exists() compared with a literal inside an inner exists(), in the condition of a conditional, which is not at the top. Row 7's labels are [null, "new"] and its tags [null, "toys"]: CEL's null == "zzz" is false, so both exists() are false, the conditional 0, and the row selected; so are rows 1, 2, 4 and 5, none of whose labels is zzz. Rows 3 and 6 have no labels. On Spark the comparison is null-safe in every lambda inside an exists() away from the top, whichever comprehension's element it compares: with x = 'zzz' the inner exists() was NULL for the NULL label, and row 7 was not selected (3.5.3 and 4.3.0, with and without ANSI mode) (SPEC.md, "Comprehensions on Spark"). The other dialects pass over the NULL comparison in EXISTS (... WHERE ...), which is CEL's false. On OpenSearch no comprehension is translated inside another.
+  cel: |-
+    (product.metadata.labels.exists(x, product.tags.exists(t, x == "zzz")) ? 1 : 0) == 0
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      (CASE CASE WHEN product.metadata->'labels' IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS x WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.tags) AS t WHERE x = 'zzz')) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+    mysql: |-
+      (CASE CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE (SELECT COUNT(*) FROM JSON_TABLE(product.tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE x.value = 'zzz') > 0) > 0 END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+    sqlite: |-
+      (CASE CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS x WHERE EXISTS (SELECT 1 FROM json_each(product.tags) AS t WHERE x.value = 'zzz')) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+    duckdb: |-
+      (CASE CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(x) WHERE EXISTS (SELECT 1 FROM UNNEST(CAST(product.tags AS VARCHAR[])) AS _t(t) WHERE x = 'zzz')) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+    bigquery: |-
+      (CASE CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS x WHERE EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE x = 'zzz')) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+    spark: |-
+      (CASE exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), x -> exists(from_json(product.tags, 'ARRAY<STRING>'), t -> x <=> 'zzz')) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 4, 5, 7]
+
+- id: json/json_dyn_list_exists_all_outer_element_conditional
+  note: |-
+    all() inside exists(), comparing its element with the outer one by !=, in the condition of a conditional. Row 7's labels are [null, "new"] and its tags [null, "toys"]: for x = "new" every tag differs (CEL's null != "new" is true), so all() and exists() are true, the conditional 1, and the row is selected; so are rows 1, 2 and 4. Row 5's labels are empty, and rows 3 and 6 have none. != of an element is null-safe on every dialect; with t != x on Spark forall() was NULL for x = 'new', and row 7 was not selected (3.5.3 and 4.3.0, with and without ANSI mode) (SPEC.md, "Comprehensions on Spark"). On OpenSearch no comprehension is translated inside another.
+  cel: '(product.metadata.labels.exists(x, product.tags.all(t, t != x)) ? 1 : 0) == 1'
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      (CASE CASE WHEN product.metadata->'labels' IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS x WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.tags) AS t WHERE NOT (t IS DISTINCT FROM x))) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    mysql: |-
+      (CASE CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE (SELECT COUNT(*) FROM JSON_TABLE(product.tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE NOT (NOT (t.value <=> x.value))) = 0) > 0 END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    sqlite: |-
+      (CASE CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS x WHERE NOT EXISTS (SELECT 1 FROM json_each(product.tags) AS t WHERE NOT (t.value IS NOT x.value))) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    duckdb: |-
+      (CASE CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(x) WHERE NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.tags AS VARCHAR[])) AS _t(t) WHERE NOT (t IS DISTINCT FROM x))) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    bigquery: |-
+      (CASE CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS x WHERE NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE NOT (t IS DISTINCT FROM x))) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    spark: |-
+      (CASE exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), x -> forall(from_json(product.tags, 'ARRAY<STRING>'), t -> NOT (t <=> x))) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 4, 7]
+
+- id: json/json_dyn_list_nested_exists_two_elements_conditional
+  note: |-
+    Two elements compared by == inside an inner exists(), in the condition of a conditional. Row 7's labels are [null, "new"] and its tags [null, "toys"]: CEL's null == null is true, so both exists() are true, the conditional 1, and the row selected; no other row has a label among its tags. On Spark the comparison is null-safe, t <=> x; with t = x the inner exists() was NULL, and row 7 was not selected (3.5.3 and 4.3.0, with and without ANSI mode) (SPEC.md, "Comprehensions on Spark"). The other dialects compare two elements with = at the top of the inner subquery, which passes over two NULLs, and are not asserted. On OpenSearch no comprehension is translated inside another. The case has no rows, since only its Spark text is asserted and the self-check does not run Spark: CEL selects rows 7 of product, and so does the Spark text on 3.5.3 and 4.3.0, with and without ANSI mode.
+  cel: '(product.metadata.labels.exists(x, product.tags.exists(t, t == x)) ? 1 : 0) == 1'
+  env: product
+  requires: [object-types, json]
+  sql:
+    spark: |-
+      (CASE exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), x -> exists(from_json(product.tags, 'ARRAY<STRING>'), t -> t <=> x)) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+
+- id: json/json_dyn_list_exists_not_equals_expression
+  note: |-
+    exists() at the top comparing the element by != with an expression that is not a literal. Row 7's labels are [null, "new"]: CEL's null != "new" is true, so exists() is true and the row is selected; so are rows 1, 2 and 4, each with a label other than new. Row 5's labels are empty, and rows 3 and 6 have none. On Spark != of an element is null-safe wherever it is, beside an expression too, tested for NULL: with l != concat('ne', 'w') exists() was NULL on row 7 (3.5.3 and 4.3.0, with and without ANSI mode) (SPEC.md, "Comprehensions on Spark"). The other dialects pass over the NULL element in EXISTS (... WHERE l != ...), and do not select row 7; they are not asserted. On OpenSearch an exists() whose predicate is != fails. The case has no rows, since only its Spark text is asserted and the self-check does not run Spark: CEL selects rows 1 and 2, 4 and 7 of product, and so does the Spark text on 3.5.3 and 4.3.0, with and without ANSI mode.
+  cel: |-
+    product.metadata.labels.exists(l, l != "ne" + "w")
+  env: product
+  requires: [object-types, json]
+  sql:
+    spark: |-
+      exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> CASE WHEN concat('ne', 'w') IS NOT NULL THEN NOT (l <=> concat('ne', 'w')) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+
+- id: json/json_repeated_list_filter_size_zero_null
+  note: |-
+    size() of filter() of a repeated JSON column declared in the schema. product.notes is [x, y] on row 1, [] on row 2 and [x] on row 3, and NULL on the others, which is CEL's null: CEL fails on filter() of it. Rows 2 and 3 filter to the empty list. The subquery over a NULL column gives no rows, and its length 0, so the text without a guard selected rows 4 to 7 too (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, DuckDB 1.4.5, 1.5.6 and 2.0.0). The size is guarded with the column, as for a list column (SPEC.md, "NULL list columns"); on BigQuery too, where UNNEST of a NULL JSON value gives no rows. Spark's filter() of a NULL array is NULL. On OpenSearch filter() fails.
+  cel: |-
+    size(product.notes.filter(n, n != "x")) == 0
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT n FROM jsonb_array_elements_text(product.notes) AS n WHERE n IS DISTINCT FROM 'x'), 1), 0) END = 0
+    mysql: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(n.value) FROM JSON_TABLE(product.notes, '$[*]' COLUMNS(value TEXT PATH '$')) AS n WHERE NOT (n.value <=> 'x'))), 0) END = 0
+    sqlite: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(json_array_length((SELECT json_group_array(n.value) FROM json_each(product.notes) AS n WHERE n.value IS NOT 'x')), 0) END = 0
+    duckdb: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(array_length(ARRAY(SELECT n FROM UNNEST(CAST(product.notes AS VARCHAR[])) AS _t(n) WHERE n IS DISTINCT FROM 'x')), 0) END = 0
+    bigquery: |-
+      CASE WHEN product.notes IS NOT NULL THEN ARRAY_LENGTH(ARRAY(SELECT n FROM UNNEST(JSON_VALUE_ARRAY(product.notes)) AS n WHERE n IS DISTINCT FROM 'x')) END = 0
+    spark: |-
+      array_size(filter(from_json(product.notes, 'ARRAY<STRING>'), n -> NOT (n <=> 'x'))) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3]
+
+- id: json/json_repeated_list_map_size_zero_null
+  note: |-
+    size() of map() of a repeated JSON column that is NULL on rows 4 to 7, where CEL fails; row 2's notes are empty. Guarded as filter() is (json/json_repeated_list_filter_size_zero_null; SPEC.md, "NULL list columns"); without the guard rows 4 to 7 were selected too. Spark's transform() of a NULL array is NULL. On OpenSearch map() fails.
+  cel: |-
+    size(product.notes.map(n, n + "!")) == 0
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT n || '!' FROM jsonb_array_elements_text(product.notes) AS n), 1), 0) END = 0
+    mysql: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(CONCAT(n.value, '!')) FROM JSON_TABLE(product.notes, '$[*]' COLUMNS(value TEXT PATH '$')) AS n)), 0) END = 0
+    sqlite: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(json_array_length((SELECT json_group_array(n.value || '!') FROM json_each(product.notes) AS n)), 0) END = 0
+    duckdb: |-
+      CASE WHEN product.notes IS NOT NULL THEN COALESCE(array_length(ARRAY(SELECT n || '!' FROM UNNEST(CAST(product.notes AS VARCHAR[])) AS _t(n))), 0) END = 0
+    bigquery: |-
+      CASE WHEN product.notes IS NOT NULL THEN ARRAY_LENGTH(ARRAY(SELECT n || '!' FROM UNNEST(JSON_VALUE_ARRAY(product.notes)) AS n)) END = 0
+    spark: |-
+      array_size(transform(from_json(product.notes, 'ARRAY<STRING>'), n -> concat(n, '!'))) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2]
+
+- id: json/json_dyn_list_filter_size_zero
+  note: |-
+    size() of filter() of a list read from a JSON key. Row 5's labels are empty; rows 3 and 6 have none, and CEL fails there; row 7's labels [null, "new"] keep both elements, CEL's null != "x" being true. Without a guard the subquery over the missing list gave no rows and the size 0, and rows 3 and 6 were selected (PostgreSQL 16 and 17, DuckDB 1.4.5, 1.5.6 and 2.0.0). The guard tests the list as for membership away from the top (SPEC.md, "NULL list columns", "Missing keys and JSON null"). Spark's from_json of a missing key is NULL, and so is filter() of it. On OpenSearch filter() fails.
+  cel: |-
+    size(product.metadata.labels.filter(l, l != "x")) == 0
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN product.metadata->'labels' IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT l FROM jsonb_array_elements_text(product.metadata->'labels') AS l WHERE l IS DISTINCT FROM 'x'), 1), 0) END = 0
+    mysql: |-
+      CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(l.value) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE NOT (l.value <=> 'x'))), 0) END = 0
+    sqlite: |-
+      CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN COALESCE(json_array_length((SELECT json_group_array(l.value) FROM json_each(json_extract(product.metadata, '$.labels')) AS l WHERE l.value IS NOT 'x')), 0) END = 0
+    duckdb: |-
+      CASE WHEN (product.metadata->'labels') IS NOT NULL THEN COALESCE(array_length(ARRAY(SELECT l FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(l) WHERE l IS DISTINCT FROM 'x')), 0) END = 0
+    bigquery: |-
+      CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN ARRAY_LENGTH(ARRAY(SELECT l FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS l WHERE l IS DISTINCT FROM 'x')) END = 0
+    spark: |-
+      array_size(filter(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), l -> NOT (l <=> 'x'))) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [5]
+
+- id: json/json_int_timestamp
+  note: |-
+    timestamp() of a JSON int itself. string_int_map.one is 1 on rows 1 and 3, one second after the epoch, before every created_at; CEL fails on the other rows, which lack the key. In the argument of timestamp() a JSON int is cast to the dialect's integer type (SPEC.md, "JSON numbers"): BigQuery's TIMESTAMP_SECONDS takes an INT64 and no FLOAT64 (GoogleSQL timestamp functions), and Spark's CAST(... AS TIMESTAMP) is given a BIGINT, as for an int column (3.5.3 and 4.3.0, with and without ANSI mode). OpenSearch's value is a long already.
+  cel: timestamp(string_int_map.one) < created_at
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      to_timestamp(CAST(string_int_map->>'one' AS BIGINT)) < created_at
+    mysql: |-
+      TIMESTAMP '1970-01-01 00:00:00' + INTERVAL CAST(string_int_map->>'$.one' AS SIGNED) SECOND < created_at
+    sqlite: |-
+      julianday(CAST(json_extract(string_int_map, '$.one') AS INTEGER), 'unixepoch') < julianday(created_at)
+    duckdb: |-
+      to_timestamp(CAST(string_int_map->>'one' AS BIGINT)) < created_at
+    bigquery: |-
+      TIMESTAMP_SECONDS(CAST(JSON_VALUE(string_int_map, '$.one') AS INT64)) < created_at
+    spark: |-
+      CAST(CAST(get_json_object(string_int_map, '$.one') AS BIGINT) AS TIMESTAMP) < created_at
+    opensearch: FROM_UNIXTIME((string_int_map.one)) < created_at
+  rows:
+    dataset: people
+    ids: [1, 3]

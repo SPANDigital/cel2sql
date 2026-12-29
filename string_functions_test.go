@@ -594,7 +594,7 @@ func TestStringFunctions_Split_InComprehensions(t *testing.T) {
 		{
 			name:     "split in filter comprehension",
 			expr:     "person.csv.split(',').filter(x, x.startsWith('a')).size() > 0",
-			expected: "COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(regexp_split_to_array(person.csv, '***=' || ',')) AS x WHERE x LIKE 'a%' ESCAPE E'\\\\'), 1), 0) > 0",
+			expected: "CASE WHEN regexp_split_to_array(person.csv, '***=' || ',') IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(regexp_split_to_array(person.csv, '***=' || ',')) AS x WHERE x LIKE 'a%' ESCAPE E'\\\\'), 1), 0) END > 0",
 		},
 		{
 			name:     "split in map comprehension",

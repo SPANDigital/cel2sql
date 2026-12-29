@@ -850,3 +850,8 @@ func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) er
 // ListMembershipPropagatesNull returns true: membership in a NULL list column
 // is NULL. It implements dialect.ListMembershipNullPropagator.
 func (d *Dialect) ListMembershipPropagatesNull() bool { return true }
+
+// IntegerDivision returns the form of CEL's / of two ints. Spark's / gives a DOUBLE; div truncates toward zero, with and without ANSI mode
+// (conformance SPEC.md, "Integer division"). It implements
+// dialect.IntegerDivisionDialect.
+func (d *Dialect) IntegerDivision() (string, bool) { return "div", false }

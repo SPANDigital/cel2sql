@@ -481,6 +481,14 @@ func (con *converter) isJSONNumberOperand(fun string, expr, other *exprpb.Expr) 
 // by WriteCastToNumeric. As the operand of *, / or unary minus the result is
 // parenthesized once more, since some dialects' conversion is (expr) + 0.
 func (con *converter) writeJSONNumber(fun string, expr *exprpb.Expr) error {
+	if con.jsonIntCast && con.isJSONIntAccess(expr) {
+		return con.writeJSONInt(fun, expr)
+	}
+	return con.writeJSONNumeric(fun, expr)
+}
+
+// writeJSONNumeric writes the numeric form of writeJSONNumber.
+func (con *converter) writeJSONNumeric(fun string, expr *exprpb.Expr) error {
 	outer := fun == operators.Multiply || fun == operators.Divide || fun == operators.Modulo || fun == operators.Negate
 	if outer {
 		con.str.WriteString("(")

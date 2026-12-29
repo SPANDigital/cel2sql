@@ -310,7 +310,7 @@ func (con *converter) comprehensionFormOf(expr *exprpb.Expr, info *Comprehension
 // (writeListColumnGuarded).
 func (con *converter) writeComprehensionGuarded(iterRange *exprpb.Expr, form comprehensionForm, write func() error) error {
 	if form.columnGuard {
-		return con.writeListColumnGuarded(iterRange, true, write)
+		return con.writeListColumnGuarded(iterRange, write)
 	}
 	return con.writeJSONListGuarded(iterRange, form.guard, write)
 }

@@ -115,6 +115,9 @@
       "name": {
         "type": "keyword"
       },
+      "notes": {
+        "type": "keyword"
+      },
       "parts": {
         "type": "nested",
         "properties": {

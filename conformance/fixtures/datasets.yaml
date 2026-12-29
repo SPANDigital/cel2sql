@@ -173,6 +173,10 @@ people:
 # `delta` under `metadata` is a JSON number that is a whole number, odd, and on
 # two rows negative, so that dividing it by 2 as an integer gives another
 # result than CEL: -3 / 2.0 is -1.5, -3 / 2 is -1 on SQLite.
+#
+# `notes` is a repeated JSON column of strings that is NULL on every row but
+# the first three, where it is [x, y], [] and [x]: a NULL list, which is CEL's
+# null, beside an empty one.
 product:
   columns:
     id: int
@@ -185,6 +189,7 @@ product:
     parts: json
     keywords: jsonb
     aliases: json
+    notes: jsonb
   rows:
     - { id: 1, name: Widget, price: 9.99,
         metadata: { brand: Acme, delta: -3, specs: { color: red, finishes: [matte, gloss] }, labels: [new, featured],
@@ -192,14 +197,14 @@ product:
         attributes: { size: L, specs: { finishes: [satin] }, labels: [old], variants: [{ color: blue, sku: {}, qty: 9 }] },
         tags: [electronics, sale],
         items: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }], parts: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }],
-        keywords: [new, sale], aliases: [old] }
+        keywords: [new, sale], aliases: [old], notes: [x, y] }
     - { id: 2, name: Gadget, price: 19.5,
         metadata: { brand: Globex, delta: 3, specs: { color: blue, finishes: [gloss] }, labels: [old],
           variants: [{ color: blue, sku: { code: null }, qty: 9 }] },
         attributes: { size: M, specs: { finishes: [matte] }, labels: [new], variants: [{ color: red, sku: { code: B2 }, qty: 2 }] },
         tags: [toys],
-        items: [{ sku: { code: null }, qty: 4 }], parts: [{ sku: { code: null }, qty: 4 }], keywords: [old], aliases: [new] }
-    - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: {}, tags: [], items: [], parts: [], keywords: [], aliases: [] }
+        items: [{ sku: { code: null }, qty: 4 }], parts: [{ sku: { code: null }, qty: 4 }], keywords: [old], aliases: [new], notes: [] }
+    - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: {}, tags: [], items: [], parts: [], keywords: [], aliases: [], notes: [x] }
     # The key is present and its value is JSON null. The labels contain "new"
     # as text, but not as an element.
     - { id: 4, name: Blank, price: 5.0, metadata: { brand: null, delta: 5, labels: [newer], variants: [{ color: reddish, qty: 4 }] },
