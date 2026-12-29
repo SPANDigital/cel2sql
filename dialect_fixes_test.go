@@ -336,7 +336,7 @@ func TestMySQLListConcatenationUsesJSONMergePreserve(t *testing.T) {
 				sql:    "JSON_OVERLAPS(JSON_ARRAY('z'), JSON_MERGE_PRESERVE(tags, JSON_ARRAY('z')))",
 				params: "JSON_OVERLAPS(JSON_ARRAY(?), JSON_MERGE_PRESERVE(tags, JSON_ARRAY(?)))",
 			},
-			pg: {sql: "'z' = ANY(tags || ARRAY['z'])"},
+			pg: {sql: "'z' = ANY(CASE WHEN tags IS NOT NULL THEN tags || ARRAY['z'] END)"},
 		},
 		`size(tags + ["a"] + ["b"]) == 4`: {my: {
 			sql: "JSON_LENGTH(JSON_MERGE_PRESERVE(JSON_MERGE_PRESERVE(tags, JSON_ARRAY('a')), JSON_ARRAY('b'))) = 4",
@@ -614,13 +614,13 @@ func TestSplitWithLimitIndexed(t *testing.T) {
 			bigquery.New(): {
 				sql: "(CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END)[OFFSET(age)] = 'x'",
 			},
-			spark.New(): {sql: "split(name, ' ', 2)[age] = 'x'", params: "split(name, ?, 2)[age] = ?"},
+			spark.New(): {sql: "get(split(name, ' ', 2), age) = 'x'", params: "get(split(name, ?, 2), age) = ?"},
 		},
 		`name.split(" ", 1)[0] == "x"`: {
 			postgres.New(): {sql: "(CASE WHEN name IS NOT NULL THEN ARRAY[name] END)[1] = 'x'"},
 			duckdb.New():   {sql: "(CASE WHEN name IS NOT NULL THEN [name] END)[1] = 'x'"},
 			bigquery.New(): {sql: "(CASE WHEN name IS NOT NULL THEN [name] END)[OFFSET(0)] = 'x'"},
-			spark.New():    {sql: "(CASE WHEN name IS NOT NULL THEN array(name) END)[0] = 'x'"},
+			spark.New():    {sql: "get((CASE WHEN name IS NOT NULL THEN array(name) END), 0) = 'x'"},
 		},
 	})
 }

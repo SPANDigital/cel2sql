@@ -432,6 +432,45 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 	return nil
 }
 
+// WriteJSONUintType writes UNSIGNED: a JSON uint is CAST(x->>'$.k' AS UNSIGNED); / is a DIV b (conformance SPEC.md, "JSON uints"). It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(w *strings.Builder) error {
+	w.WriteString("UNSIGNED")
+	return nil
+}
+
+// UintDivision returns the form of CEL's / of two JSON uints. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) { return "DIV", false, nil }
+
+// GuardsBuiltListConcatOperand returns true: map() or filter() of a NULL
+// list that is an operand of a concatenation is guarded in place, since its
+// subquery gives no rows. It implements dialect.BuiltListConcatOperandGuarder.
+func (d *Dialect) GuardsBuiltListConcatOperand() bool { return true }
+
+// WriteJSONListIndex writes base->>'$.a[n]', one path read as text
+// (conformance SPEC.md, "JSON lists"). It implements
+// dialect.JSONListIndexWriter.
+func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString("->>'")
+	writeJSONIndexPath(w, path, index)
+	w.WriteString("'")
+	return nil
+}
+
+// writeJSONIndexPath writes the JSON path $.a.b[n].
+func writeJSONIndexPath(w *strings.Builder, path []string, index int64) {
+	w.WriteString("$")
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
+	fmt.Fprintf(w, "[%d]", index)
+}
+
 // WriteJSONExistence writes a MySQL JSON key existence check.
 func (d *Dialect) WriteJSONExistence(w *strings.Builder, _ bool, fieldName string, writeBase func() error) error {
 	w.WriteString("JSON_CONTAINS_PATH(")

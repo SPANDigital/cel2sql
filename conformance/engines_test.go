@@ -53,7 +53,7 @@ func openPostgreSQL(ctx context.Context, t *testing.T) *engine {
 	t.Helper()
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        "postgres:17-alpine",
+			Image:        "postgres:" + engineVersion("postgresql", "17") + "-alpine",
 			ExposedPorts: []string{"5432/tcp"},
 			Env:          map[string]string{"POSTGRES_PASSWORD": "password", "POSTGRES_DB": "conformance"},
 			WaitingFor:   wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
@@ -64,6 +64,7 @@ func openPostgreSQL(ctx context.Context, t *testing.T) *engine {
 	if err != nil {
 		t.Fatalf("start PostgreSQL container: %v", err)
 	}
+	t.Logf("started PostgreSQL container %s", container.GetContainerID())
 	host, port := endpoint(ctx, t, container, "5432")
 	return connect(ctx, t, "postgresql", "postgres",
 		"host="+host+" port="+port+" user=postgres password=password dbname=conformance sslmode=disable")
@@ -71,7 +72,7 @@ func openPostgreSQL(ctx context.Context, t *testing.T) *engine {
 
 func openMySQL(ctx context.Context, t *testing.T) *engine {
 	t.Helper()
-	container, err := tcmysql.Run(ctx, "mysql:8.4",
+	container, err := tcmysql.Run(ctx, "mysql:"+engineVersion("mysql", "8.4"),
 		tcmysql.WithDatabase("conformance"),
 		tcmysql.WithUsername("conformance"),
 		tcmysql.WithPassword("conformance"),
@@ -80,10 +81,22 @@ func openMySQL(ctx context.Context, t *testing.T) *engine {
 	if err != nil {
 		t.Fatalf("start MySQL container: %v", err)
 	}
+	t.Logf("started MySQL container %s", container.GetContainerID())
 	host, port := endpoint(ctx, t, container, "3306")
 	return connect(ctx, t, "mysql", "mysql",
 		// The fixtures hold text outside ASCII, so the connection is utf8mb4.
 		fmt.Sprintf("conformance:conformance@tcp(%s:%s)/conformance?charset=utf8mb4", host, port))
+}
+
+// engineVersion is the image tag of an engine the runner starts: the value of
+// CEL2SQL_CONFORMANCE_<ENGINE>_VERSION when it is set, as SPEC.md ("Tested
+// engines") asks, and def otherwise. SQLite and DuckDB are linked into the test
+// binary, so their versions are those of the drivers in go.mod.
+func engineVersion(engineName, def string) string {
+	if v := strings.TrimSpace(os.Getenv("CEL2SQL_CONFORMANCE_" + strings.ToUpper(engineName) + "_VERSION")); v != "" {
+		return v
+	}
+	return def
 }
 
 func terminateOnCleanup(t *testing.T, container testcontainers.Container) {

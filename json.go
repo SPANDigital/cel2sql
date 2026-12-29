@@ -470,7 +470,7 @@ func (con *converter) isJSONNumberOperand(fun string, expr, other *exprpb.Expr) 
 	if !isNumericComparison(fun) && !isArithmeticOperator(fun) {
 		return false
 	}
-	if _, ok := con.jsonTextAccessPath(expr); !ok {
+	if _, ok := con.jsonTextAccessPath(expr); !ok && !con.isJSONListIndex(expr) {
 		return false
 	}
 	return isNumericType(con.getType(expr)) || (other != nil && isNumericType(con.getType(other)))
@@ -481,6 +481,11 @@ func (con *converter) isJSONNumberOperand(fun string, expr, other *exprpb.Expr) 
 // by WriteCastToNumeric. As the operand of *, / or unary minus the result is
 // parenthesized once more, since some dialects' conversion is (expr) + 0.
 func (con *converter) writeJSONNumber(fun string, expr *exprpb.Expr) error {
+	// A JSON uint is cast to an exact type wherever it is (conformance
+	// SPEC.md, "JSON uints").
+	if uw, ok := con.dialect.(dialect.JSONUintDialect); ok && con.isJSONUintAccess(expr) {
+		return con.writeJSONUint(uw, expr)
+	}
 	if con.jsonIntCast && con.isJSONIntAccess(expr) {
 		return con.writeJSONInt(fun, expr)
 	}
@@ -521,7 +526,23 @@ func (con *converter) jsonAccessRightOperandNeedsParens(operator string, expr *e
 		return false
 	}
 	_, isAccess := con.jsonTextAccessPath(expr)
-	return isAccess && p.ParenthesizeJSONAccessRightOperand(operator)
+	return (isAccess || con.isJSONListIndex(expr)) && p.ParenthesizeJSONAccessRightOperand(operator)
+}
+
+// isJSONListIndex reports whether expr is a constant index into a list held
+// in JSON that the dialect writes as a step of the JSON path, read as text
+// (dialect.JSONListIndexWriter): doc->'labels'->>0. It is read as a field
+// is, so a number is converted and the access is parenthesized as a field's
+// is (conformance SPEC.md, "JSON lists").
+func (con *converter) isJSONListIndex(expr *exprpb.Expr) bool {
+	if _, ok := con.dialect.(dialect.JSONListIndexWriter); !ok {
+		return false
+	}
+	c := expr.GetCallExpr()
+	if c == nil || c.GetFunction() != operators.Index || len(c.GetArgs()) != 2 || c.GetArgs()[1].GetConstExpr() == nil {
+		return false
+	}
+	return !isMapType(con.getType(c.GetArgs()[0])) && con.isJSONListAccess(c.GetArgs()[0])
 }
 
 // isJSONListAccess reports whether expr is a list held in a JSON value, such

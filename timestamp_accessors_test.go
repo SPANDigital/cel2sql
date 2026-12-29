@@ -78,7 +78,7 @@ var accessorSQL = map[string]wantByDialect{
 // for the zone. SQLite and OpenSearch cannot convert to a zone.
 var zoneSource = wantByDialect{
 	postgres: "created_at AT TIME ZONE %s", mysql: "CONVERT_TZ(created_at, '+00:00', %s)",
-	duckdb: "created_at AT TIME ZONE %s", bigquery: "created_at AT TIME ZONE %s", spark: "created_at AT TIME ZONE %s",
+	duckdb: "created_at AT TIME ZONE %s", bigquery: "created_at AT TIME ZONE %s", spark: "from_utc_timestamp(created_at, %s)",
 }
 
 // zonePlaceholder is the first parameter placeholder of each dialect.

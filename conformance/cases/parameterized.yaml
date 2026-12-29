@@ -216,3 +216,22 @@
   rows:
     dataset: people
     ids: [17]
+
+- id: parameterized/spark_failure_test_binds_twice
+  note: |-
+    The failure test of a Spark comparison writes its operand twice, and in the parameterized conversion binds its parameters twice: CASE WHEN concat(name, ?) IS NOT NULL THEN x <=> concat(name, ?) END, with the values ["!", "!"]. A Spark lambda has no way to name a value once, and the suite accepts the second binding, as it does for exists_one() over a list of objects (SPEC.md, "Comprehensions on Spark"). The other dialects pass over the NULL predicate in EXISTS (... WHERE ...), and are not asserted. The case has no rows, since only its Spark text is asserted: CEL selects every row of people but 28, and so do both Spark texts (3.5.3 and 4.3.0, with and without ANSI mode).
+  cel: |-
+    !string_list.exists(x, x == name + "!")
+  env: default
+  sql:
+    spark: |-
+      NOT exists(string_list, x -> CASE WHEN concat(name, '!') IS NOT NULL THEN x <=> concat(name, '!') END)
+  params:
+    sql:
+      spark: NOT exists(string_list, x -> CASE WHEN concat(name, ?) IS NOT NULL THEN x <=> concat(name, ?) END)
+    values:
+      - string: '!'
+      - string: '!'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]

@@ -71,7 +71,7 @@ func TestJSONIntInIntegerDivision(t *testing.T) {
 	runFixes(t, numbersEnv(t), numbersOpts, map[string]map[dialect.Dialect]fixWant{
 		`counts.one % counts.two == 1`: {
 			postgres.New():   {sql: `MOD(CAST(counts->>'one' AS BIGINT), NULLIF(CAST(counts->>'two' AS BIGINT), 0)) = 1`},
-			sqlite.New():     {sql: `MOD(CAST(json_extract(counts, '$.one') AS INTEGER), NULLIF(CAST(json_extract(counts, '$.two') AS INTEGER), 0)) = 1`},
+			sqlite.New():     {sql: `CAST(json_extract(counts, '$.one') AS INTEGER) % NULLIF(CAST(json_extract(counts, '$.two') AS INTEGER), 0) = 1`},
 			opensearch.New(): {sql: `((counts.one)) % NULLIF(((counts.two)), 0) = 1`},
 		},
 		`(counts.one * 3) / 2 == counts.two`: {
@@ -103,7 +103,7 @@ func TestSizeOfListsThatMayBeNull(t *testing.T) {
 			bigquery.New(): {sql: `ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(tags) AS x WHERE x IS DISTINCT FROM 'a')) = 0`},
 		},
 		`size(tags + tags) == 0`: {
-			postgres.New(): {sql: `CARDINALITY(tags || tags) = 0`},
+			postgres.New(): {sql: `CARDINALITY(CASE WHEN tags IS NOT NULL AND tags IS NOT NULL THEN tags || tags END) = 0`},
 			duckdb.New():   {sql: `array_length(tags || tags) = 0`},
 			bigquery.New(): {sql: `ARRAY_LENGTH(tags || tags) = 0`},
 			spark.New():    {sql: `array_size(tags || tags) = 0`},
@@ -173,7 +173,7 @@ func TestSparkElementFailureTest(t *testing.T) {
 			spark.New(): {sql: `forall(tags, x -> exists(tags, y -> NOT (y <=> x)))`},
 		},
 		`size(tags.filter(x, x != name + "!")) == 0`: {
-			spark.New(): {sql: `array_size(filter(tags, x -> CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END)) = 0`},
+			spark.New(): {sql: `array_size(CASE WHEN forall(tags, x -> (CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) IS NOT NULL) THEN filter(tags, x -> CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) END) = 0`},
 		},
 		`![["a"]].exists(l, l == tags + ["b"])`: {
 			spark.New(): {sql: `NOT exists(array(array('a')), l -> CASE WHEN tags || array('b') IS NOT NULL THEN l <=> tags || array('b') END)`},
@@ -193,7 +193,7 @@ func TestIntegerDivisionReviewFollowUps(t *testing.T) {
 		`ucounts.big / 2u == 4611686018427387904u`: {
 			mysql.New():    {sql: `CAST(ucounts->>'$.big' AS UNSIGNED) DIV 2 = 4611686018427387904`},
 			duckdb.New():   {sql: `CAST(ucounts->>'big' AS UBIGINT) // 2 = 4611686018427387904`},
-			postgres.New(): {sql: `CAST(ucounts->>'big' AS BIGINT) / 2 = 4611686018427387904`},
+			postgres.New(): {sql: `DIV(CAST(ucounts->>'big' AS NUMERIC), 2) = 4611686018427387904`},
 		},
 	})
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
@@ -247,11 +247,11 @@ func TestRustPortReviewFollowUps(t *testing.T) {
 			mysql.New(): {sql: `JSON_LENGTH(JSON_MERGE_PRESERVE(CASE WHEN tags IS NOT NULL THEN COALESCE((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> 'a')), JSON_ARRAY()) END, tags)) = 0`},
 		},
 		`(7 % 4) / 2 == 1`: {
-			sqlite.New():   {sql: `CAST(MOD(7, 4) AS INTEGER) / 2 = 1`},
+			sqlite.New():   {sql: `7 % 4 / 2 = 1`},
 			postgres.New(): {sql: `MOD(7, 4) / 2 = 1`},
 		},
 		`(age % 4) * 2 == 2`: {
-			sqlite.New(): {sql: `MOD(age, 4) * 2 = 2`},
+			sqlite.New(): {sql: `age % 4 * 2 = 2`},
 		},
 		`(active ? created_at.getFullYear() : age) / 100 == 20`: {
 			postgres.New(): {sql: `(CASE active WHEN TRUE THEN CAST(EXTRACT(YEAR FROM created_at) AS BIGINT) WHEN FALSE THEN age END) / 100 = 20`},
@@ -282,9 +282,11 @@ func TestRustPortReviewFollowUps(t *testing.T) {
 	}
 }
 
-// On Spark a field of an element that is a row of a native list is a column,
-// and takes no failure test (SPEC.md, "Comprehensions on Spark").
-func TestSparkRowElementFieldHasNoFailureTest(t *testing.T) {
+// On Spark a field of an element that is a row of a native list fails on a
+// null row: its failure test is the row's, e IS NOT NULL, since a NULL field
+// of a row that is present is CEL's null (SPEC.md, "Comprehensions on Spark";
+// suite v0.22.0).
+func TestSparkRowElementFieldTestsTheRow(t *testing.T) {
 	provider := pg.NewTypeProvider(map[string]pg.Schema{"Employee": pg.NewSchema([]pg.FieldSchema{
 		{Name: "name", Type: "text"},
 		{Name: "tags", Type: "text", Repeated: true},
@@ -296,25 +298,25 @@ func TestSparkRowElementFieldHasNoFailureTest(t *testing.T) {
 	require.NoError(t, err)
 	runFixes(t, env, nil, map[string]map[dialect.Dialect]fixWant{
 		`employees.exists(e, !e.tags.exists(t, t == e.name))`: {
-			spark.New(): {sql: `exists(employees, e -> NOT exists(e.tags, t -> t <=> e.name))`},
+			spark.New(): {sql: `exists(employees, e -> NOT exists(e.tags, t -> CASE WHEN e IS NOT NULL THEN t <=> e.name END))`},
 		},
 	})
 }
 
 // A % inside an operand of / keeps the integer casts of the /: on PostgreSQL
-// the accessor in the MOD is cast, and on SQLite the MOD itself (review of
-// PR #276).
+// the accessor in the MOD is cast. SQLite writes %, an INTEGER, which needs
+// no cast (review of PR #276; suite v0.22.0).
 func TestModuloInsideIntegerDivisionKeepsCasts(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`created_at.getFullYear() % 100 / 10 == 2`: {
 			postgres.New(): {sql: `MOD(CAST(EXTRACT(YEAR FROM created_at) AS BIGINT), 100) / 10 = 2`},
-			sqlite.New():   {sql: `CAST(MOD(CAST(strftime('%Y', created_at) AS INTEGER), 100) AS INTEGER) / 10 = 2`},
+			sqlite.New():   {sql: `CAST(strftime('%Y', created_at) AS INTEGER) % 100 / 10 = 2`},
 			duckdb.New():   {sql: `MOD(EXTRACT(YEAR FROM created_at), 100) // 10 = 2`},
 		},
 		// Outside a division % casts nothing.
 		`created_at.getFullYear() % 100 == 24`: {
 			postgres.New(): {sql: `MOD(EXTRACT(YEAR FROM created_at), 100) = 24`},
-			sqlite.New():   {sql: `MOD(CAST(strftime('%Y', created_at) AS INTEGER), 100) = 24`},
+			sqlite.New():   {sql: `CAST(strftime('%Y', created_at) AS INTEGER) % 100 = 24`},
 		},
 	})
 }

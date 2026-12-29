@@ -337,6 +337,48 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// CastsIntegerDivisionOperand reports true for an accessor of a duration:
+// its total, TRUNC(EXTRACT(EPOCH FROM d) / n), is a DOUBLE, which // does not
+// truncate, so in an operand of CEL's / or % of two ints it is cast to
+// BIGINT. It implements dialect.IntegerDivisionOperandCaster.
+func (d *Dialect) CastsIntegerDivisionOperand(kind dialect.IntOperandKind) bool {
+	return kind == dialect.IntOperandDurationAccessor
+}
+
+// GuardsBuiltListConcatOperand returns true: map() or filter() of a NULL
+// list that is an operand of a concatenation is guarded in place, since its
+// subquery gives no rows. It implements dialect.BuiltListConcatOperandGuarder.
+func (d *Dialect) GuardsBuiltListConcatOperand() bool { return true }
+
+// WriteJSONListAsNativeList writes CAST(x AS VARCHAR[]), a list held in JSON made a native
+// list of text before it is concatenated. It implements
+// dialect.JSONListAsNativeListWriter.
+func (d *Dialect) WriteJSONListAsNativeList(w *strings.Builder, _ bool, writeJSON func() error) error {
+	w.WriteString("CAST(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(" AS VARCHAR[])")
+	return nil
+}
+
+// WriteJSONListIndex writes (base->'a'->>n), in parentheses as every chain
+// is (conformance SPEC.md, "JSON lists" and "JSON access on DuckDB"). It
+// implements dialect.JSONListIndexWriter.
+func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
+	w.WriteString("(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	for _, field := range path {
+		w.WriteString("->'")
+		w.WriteString(escapeJSONFieldName(field))
+		w.WriteString("'")
+	}
+	fmt.Fprintf(w, "->>%d)", index)
+	return nil
+}
+
 // WriteJSONPathAccess writes a JSON field access below writeBase. It
 // implements dialect.JSONPathAccessWriter. One field is base->>'f' (or
 // base->'f'). An access of more than one field is written in parentheses,
@@ -540,6 +582,40 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	}
 	return nil
 }
+
+// WriteDurationAccessor writes TRUNC(EXTRACT(EPOCH FROM d) / n), the
+// length of d in seconds divided by the unit and truncated toward zero:
+// TRUNC(EXTRACT(EPOCH FROM d)) for seconds and TRUNC(EXTRACT(EPOCH FROM d) *
+// 1000) for milliseconds (conformance SPEC.md, "Duration accessors"). It
+// implements dialect.DurationAccessorWriter.
+func (d *Dialect) WriteDurationAccessor(w *strings.Builder, unit string, writeDuration func(operand bool) error) error {
+	w.WriteString("TRUNC(EXTRACT(EPOCH FROM ")
+	if err := writeDuration(false); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	switch unit {
+	case "HOUR":
+		w.WriteString(" / 3600")
+	case "MINUTE":
+		w.WriteString(" / 60")
+	case "MILLISECOND":
+		w.WriteString(" * 1000")
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteJSONUintType writes UBIGINT: a JSON uint is CAST(x->>'k' AS UBIGINT); / is a // b (conformance SPEC.md, "JSON uints"). It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(w *strings.Builder) error {
+	w.WriteString("UBIGINT")
+	return nil
+}
+
+// UintDivision returns the form of CEL's / of two JSON uints. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) { return "//", false, nil }
 
 // WriteTimestampArithmetic writes DuckDB timestamp arithmetic.
 func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeTS, writeDur func() error) error {

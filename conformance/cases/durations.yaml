@@ -485,3 +485,77 @@
   rows:
     dataset: people
     ids: [3, 11, 15, 16, 17, 18, 19, 20, 21, 22]
+
+- id: durations/duration_getMinutes_total
+  note: |-
+    getMinutes() of a duration is the whole number of minutes in it, 90 for 90 minutes (cel-spec, doc/langdef.md). EXTRACT(MINUTE FROM INTERVAL '90 MINUTE') is the minutes field, 30, on PostgreSQL (16, 17) and DuckDB (1.4.5, 1.5.6, 2.0.0), and so on Spark (3.5.3, 4.3.0); the libraries wrote it, and the case selected nothing. The accessor is the total length truncated toward zero: TRUNC(EXTRACT(EPOCH FROM d) / 60) on PostgreSQL and DuckDB; on Spark unix_micros(timestamp_micros(0) + d) div 60000000, which is the length of d in microseconds whatever the session's time zone; on BigQuery the same with DIV, from its documentation. A duration is a value here, which MySQL, SQLite and OpenSearch do not have, and it fails there (SPEC.md, "Duration accessors"). The condition is true on every row.
+  cel: |-
+    duration("90m").getMinutes() == 90
+  env: default
+  sql:
+    postgresql: |-
+      TRUNC(EXTRACT(EPOCH FROM INTERVAL '90 MINUTE') / 60) = 90
+    duckdb: TRUNC(EXTRACT(EPOCH FROM INTERVAL 90 MINUTE) / 60) = 90
+    bigquery: DIV(UNIX_MICROS(TIMESTAMP_MICROS(0) + INTERVAL 90 MINUTE), 60000000) = 90
+    spark: unix_micros(timestamp_micros(0) + INTERVAL 90 MINUTE) div 60000000 = 90
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: durations/duration_getSeconds_total
+  note: |-
+    getSeconds() of a duration is the whole number of seconds in it: 7200 for two hours. EXTRACT(SECOND ...) is the seconds field, 0 (SPEC.md, "Duration accessors"). The condition is true on every row.
+  cel: |-
+    duration("2h").getSeconds() == 7200
+  env: default
+  sql:
+    postgresql: |-
+      TRUNC(EXTRACT(EPOCH FROM INTERVAL '2 HOUR')) = 7200
+    duckdb: TRUNC(EXTRACT(EPOCH FROM INTERVAL 2 HOUR)) = 7200
+    bigquery: DIV(UNIX_MICROS(TIMESTAMP_MICROS(0) + INTERVAL 2 HOUR), 1000000) = 7200
+    spark: unix_micros(timestamp_micros(0) + INTERVAL 2 HOUR) div 1000000 = 7200
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: durations/duration_getMilliseconds_total
+  note: |-
+    getMilliseconds() of a duration is the whole number of milliseconds in it, 1500 for 1500ms, not the milliseconds within the second as for a timestamp. The libraries wrote FLOOR(EXTRACT(MILLISECONDS FROM ...)) % 1000 on PostgreSQL, 500 (SPEC.md, "Duration accessors"). The condition is true on every row.
+  cel: |-
+    duration("1500ms").getMilliseconds() == 1500
+  env: default
+  sql:
+    postgresql: |-
+      TRUNC(EXTRACT(EPOCH FROM INTERVAL '1500 MILLISECOND') * 1000) = 1500
+    duckdb: TRUNC(EXTRACT(EPOCH FROM INTERVAL 1500 MILLISECOND) * 1000) = 1500
+    bigquery: DIV(UNIX_MICROS(TIMESTAMP_MICROS(0) + INTERVAL 1500 MILLISECOND), 1000) = 1500
+    spark: unix_micros(timestamp_micros(0) + INTERVAL 1500 MILLISECOND) div 1000 = 1500
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+- id: durations/timestamp_difference_getHours
+  note: |-
+    getHours() of the difference of two timestamps is the whole number of hours in it, truncated toward zero. On row 4 updated_at is 31 days, 3 hours and some seconds before created_at: -747.99 hours, whose getHours() is -747. EXTRACT(HOUR FROM updated_at - created_at) is the hours field, -3, on PostgreSQL and DuckDB, and FLOOR of the total would be -748 (SPEC.md, "Duration accessors"). The difference of two timestamps fails on MySQL, SQLite and OpenSearch, as in durations/timestamp_difference_compare.
+  cel: (updated_at - created_at).getHours() == -747
+  env: default
+  sql:
+    postgresql: TRUNC(EXTRACT(EPOCH FROM updated_at - created_at) / 3600) = -747
+    duckdb: TRUNC(EXTRACT(EPOCH FROM updated_at - created_at) / 3600) = -747
+    bigquery: DIV(UNIX_MICROS(TIMESTAMP_MICROS(0) + (updated_at - created_at)), 3600000000) = -747
+    spark: unix_micros(timestamp_micros(0) + (updated_at - created_at)) div 3600000000 = -747
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [4]

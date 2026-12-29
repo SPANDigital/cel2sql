@@ -12,7 +12,8 @@ import (
 // literal is then written as any boolean literal is, FALSE or TRUE, and on a
 // search-query dialect as a constant condition (conformance SPEC.md, "Empty
 // lists"). A map() or filter() of an empty list literal is the empty list,
-// and is replaced by [] first, so that what is done with it is folded too.
+// and is replaced by [] first, so that what is done with it is folded too;
+// so is the concatenation of a list and [], by the list.
 //
 // The forms used for a list that is not empty fail or mislead on an empty one:
 // PostgreSQL cannot type an empty array (name = ANY(ARRAY[]) and
@@ -40,6 +41,18 @@ func (con *converter) foldEmptyLists(expr *exprpb.Expr) *exprpb.Expr {
 		k.CallExpr.Target = con.foldEmptyLists(k.CallExpr.GetTarget())
 		for i, arg := range k.CallExpr.GetArgs() {
 			k.CallExpr.Args[i] = con.foldEmptyLists(arg)
+		}
+		// An empty list literal that is an operand of + is left out: l + []
+		// and [] + l are l, and [] + [] is [] (conformance SPEC.md, "NULL
+		// lists in a concatenation"). PostgreSQL cannot type ARRAY[], and
+		// SQLite then needs no concatenation.
+		if args := k.CallExpr.GetArgs(); k.CallExpr.GetFunction() == operators.Add && len(args) == 2 {
+			switch {
+			case isEmptyListLiteral(args[1]):
+				return con.foldEmptyLists(args[0])
+			case isEmptyListLiteral(args[0]):
+				return args[1]
+			}
 		}
 	case *exprpb.Expr_ListExpr:
 		for i, elem := range k.ListExpr.GetElements() {

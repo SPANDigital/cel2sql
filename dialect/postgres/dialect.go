@@ -317,6 +317,43 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// GuardsListConcatenation returns true: PostgreSQL's || takes a NULL array
+// as an empty one (16 and 17), so a concatenation is guarded by the NULL
+// tests of its operands. It implements dialect.ListConcatNullGuarder.
+func (d *Dialect) GuardsListConcatenation() bool { return true }
+
+// WriteJSONListAsNativeList writes ARRAY(SELECT jsonb_array_elements_text(x)), json_array_elements_text for a json value, a list held in JSON made a native
+// list of text before it is concatenated. It implements
+// dialect.JSONListAsNativeListWriter.
+func (d *Dialect) WriteJSONListAsNativeList(w *strings.Builder, isJSONB bool, writeJSON func() error) error {
+	if isJSONB {
+		w.WriteString("ARRAY(SELECT jsonb_array_elements_text(")
+	} else {
+		w.WriteString("ARRAY(SELECT json_array_elements_text(")
+	}
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString("))")
+	return nil
+}
+
+// WriteJSONListIndex writes base->'a'->>n: the index is a step of the path,
+// read as text (conformance SPEC.md, "JSON lists"). It implements
+// dialect.JSONListIndexWriter.
+func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
+	if err := writeBase(); err != nil {
+		return err
+	}
+	for _, field := range path {
+		w.WriteString("->'")
+		w.WriteString(escapeJSONFieldName(field))
+		w.WriteString("'")
+	}
+	fmt.Fprintf(w, "->>%d", index)
+	return nil
+}
+
 // WriteJSONExistence writes a PostgreSQL JSON key existence check (? or IS NOT NULL).
 func (d *Dialect) WriteJSONExistence(w *strings.Builder, isJSONB bool, fieldName string, writeBase func() error) error {
 	if err := writeBase(); err != nil {
@@ -543,6 +580,40 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	}
 	return nil
 }
+
+// WriteDurationAccessor writes TRUNC(EXTRACT(EPOCH FROM d) / n), the
+// length of d in seconds divided by the unit and truncated toward zero:
+// TRUNC(EXTRACT(EPOCH FROM d)) for seconds and TRUNC(EXTRACT(EPOCH FROM d) *
+// 1000) for milliseconds (conformance SPEC.md, "Duration accessors"). It
+// implements dialect.DurationAccessorWriter.
+func (d *Dialect) WriteDurationAccessor(w *strings.Builder, unit string, writeDuration func(operand bool) error) error {
+	w.WriteString("TRUNC(EXTRACT(EPOCH FROM ")
+	if err := writeDuration(false); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	switch unit {
+	case "HOUR":
+		w.WriteString(" / 3600")
+	case "MINUTE":
+		w.WriteString(" / 60")
+	case "MILLISECOND":
+		w.WriteString(" * 1000")
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteJSONUintType writes NUMERIC: a JSON uint is CAST(x->>'k' AS NUMERIC); / is DIV(a, b), whose DIV of two NUMERICs truncates toward zero (16 and 17) (conformance SPEC.md, "JSON uints"). It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(w *strings.Builder) error {
+	w.WriteString("NUMERIC")
+	return nil
+}
+
+// UintDivision returns the form of CEL's / of two JSON uints. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) { return "DIV", true, nil }
 
 // WriteTimestampArithmetic writes PostgreSQL timestamp arithmetic (timestamp +/- interval).
 func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeTS, writeDur func() error) error {
@@ -839,7 +910,7 @@ func (d *Dialect) ListMembershipPropagatesNull() bool { return true }
 // in an operand of CEL's / of two ints is cast to BIGINT. It implements
 // dialect.IntegerDivisionOperandCaster.
 func (d *Dialect) CastsIntegerDivisionOperand(kind dialect.IntOperandKind) bool {
-	return kind == dialect.IntOperandAccessor
+	return kind == dialect.IntOperandAccessor || kind == dialect.IntOperandDurationAccessor
 }
 
 // WriteNestedListLength writes COALESCE(ARRAY_LENGTH(x, 1), CARDINALITY(x)),

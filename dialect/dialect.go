@@ -424,6 +424,19 @@ type JSONPathAccessWriter interface {
 	WriteJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, isFinal bool) error
 }
 
+// JSONListIndexWriter is an optional interface for a dialect that can read
+// an element of a list held in JSON by a constant index, as a step of the JSON
+// path read as text, as a field is: doc.labels[0] is doc->'labels'->>0 on
+// PostgreSQL and doc->>'$.labels[0]' on MySQL (conformance SPEC.md, "JSON
+// lists", An index). A dialect that does not implement it indexes the list
+// with WriteListIndexConst.
+type JSONListIndexWriter interface {
+	// WriteJSONListIndex writes, as text, the element at index of the list
+	// read by the fields of path, zero or more in order, below the JSON value
+	// that writeBase writes.
+	WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error
+}
+
 // JSONAccessOperandParenthesizer is an optional interface for a dialect on
 // which a JSON field access must be written in parentheses when it is an
 // operand of an operator and something may stand to its left in the same
@@ -838,6 +851,63 @@ type NonNullListColumnsDialect interface {
 	ListColumnsAreNeverNull() bool
 }
 
+// JSONUintDialect is an optional interface for a dialect that writes a JSON
+// uint, a value of a map<string,uint> variable, with its own forms. A JSON
+// uint may be as large as 2^64 - 1, which no signed 64-bit integer holds and
+// a DOUBLE rounds, so it is cast to an exact type wherever it is, compared or
+// an operand of arithmetic (conformance SPEC.md, "JSON uints"). A dialect
+// that does not implement it casts a JSON uint to its "uint" type name as an
+// operand of / or %, and converts it as any JSON number elsewhere.
+type JSONUintDialect interface {
+	// WriteJSONUintType writes the exact type a JSON uint is cast to, such
+	// as NUMERIC or DECIMAL(20, 0), or returns an error wrapping
+	// ErrUnsupportedFeature where the dialect cannot read one exactly.
+	WriteJSONUintType(w *strings.Builder) error
+	// UintDivision returns the form of CEL's / of two uints, as
+	// IntegerDivisionDialect.IntegerDivision does for ints, or an error
+	// wrapping ErrUnsupportedFeature where the dialect has no exact one.
+	UintDivision() (name string, function bool, err error)
+}
+
+// UintLiteralWriter is an optional interface for a dialect that writes some
+// uint literals other than as their digits: BigQuery's INT64 literal stops at
+// 2^63 - 1, and a larger one is NUMERIC '...' (conformance SPEC.md, "JSON
+// uints").
+type UintLiteralWriter interface {
+	// WriteUintLiteral writes the inline uint literal v.
+	WriteUintLiteral(w *strings.Builder, v uint64)
+}
+
+// DurationAccessorWriter is an optional interface for a dialect that writes
+// the accessors of a CEL duration, getHours(), getMinutes(), getSeconds() and
+// getMilliseconds(), as the whole number of units in the duration, truncated
+// toward zero: 90 minutes is 1 hour, 90 minutes and 5400 seconds. They are not
+// the fields of an interval, which EXTRACT gives (conformance SPEC.md,
+// "Duration accessors"). A dialect that does not implement it writes the
+// accessor with WriteExtract.
+type DurationAccessorWriter interface {
+	// WriteDurationAccessor writes the number of units, HOUR, MINUTE, SECOND
+	// or MILLISECOND, in the duration writeDuration writes. writeDuration
+	// takes whether the duration is an operand of an operator, where it is
+	// put in parentheses if it is one itself.
+	WriteDurationAccessor(w *strings.Builder, unit string, writeDuration func(operand bool) error) error
+}
+
+// DurationAccessorMicros returns the number of microseconds in unit, HOUR,
+// MINUTE, SECOND or MILLISECOND, for a DurationAccessorWriter that divides a
+// length in microseconds.
+func DurationAccessorMicros(unit string) int64 {
+	switch unit {
+	case "HOUR":
+		return 3600000000
+	case "MINUTE":
+		return 60000000
+	case "SECOND":
+		return 1000000
+	}
+	return 1000
+}
+
 // DurationValuesDialect is an optional interface for a dialect that has no
 // value for a duration outside timestamp arithmetic. MySQL has no interval
 // value (INTERVAL 10 SECOND > INTERVAL 9 SECOND is a syntax error, and
@@ -1030,9 +1100,10 @@ type IntegerDivisionDialect interface {
 }
 
 // ModuloOperatorDialect is an optional interface for a dialect whose MOD()
-// does not take the sign of the dividend, as CEL's % does. OpenSearch's
-// MOD(-10, 7) is 4, and its % is -3 (conformance SPEC.md, "Integer
-// division"). A dialect that does not implement it writes MOD(a, b).
+// is not CEL's %: OpenSearch's MOD(-10, 7) is 4, where its % is -3, and
+// SQLite's MOD() is a REAL, wrong above 2^53, where its % takes two INTEGERs
+// (conformance SPEC.md, "Integer division"). A dialect that does not
+// implement it writes MOD(a, b).
 type ModuloOperatorDialect interface {
 	// ModuloOperator returns the infix operator for CEL's %, which binds as
 	// tightly as *. For OpenSearch: %.
@@ -1062,14 +1133,20 @@ const (
 	// IntOperandAccessor is a timestamp accessor, such as getFullYear():
 	// PostgreSQL's EXTRACT is a numeric (PostgreSQL 14 and later).
 	IntOperandAccessor IntOperandKind = iota
-	// IntOperandModulo is CEL's % of two ints: SQLite's MOD() is a REAL.
+	// IntOperandModulo is CEL's % of two ints written with a MOD() whose
+	// result is not an integer type. No built-in dialect has one: SQLite,
+	// whose MOD() is a REAL, writes % (dialect.ModuloOperatorDialect).
 	IntOperandModulo
+	// IntOperandDurationAccessor is an accessor of a duration, such as
+	// getSeconds(), whose total is TRUNC(EXTRACT(EPOCH FROM d)): a numeric
+	// on PostgreSQL and a DOUBLE on DuckDB, which / and // do not truncate.
+	// It is cast in an operand of % too.
+	IntOperandDurationAccessor
 )
 
 // IntegerDivisionOperandCaster is an optional interface for a dialect that
 // writes some int-typed CEL expressions with a type that / does not truncate:
-// EXTRACT(YEAR FROM x) / 100 is 20.24 for 2024 on PostgreSQL, and
-// MOD(7, 4) / 2 is 1.5 on SQLite. In an operand of CEL's / of two ints, at any
+// EXTRACT(YEAR FROM x) / 100 is 20.24 for 2024 on PostgreSQL. In an operand of CEL's / of two ints, at any
 // depth of its arithmetic, such an expression is cast to the dialect's
 // integer type (conformance SPEC.md, "Integer division").
 type IntegerDivisionOperandCaster interface {
@@ -1087,6 +1164,53 @@ type NestedListLengthWriter interface {
 	// writeExpr writes, NULL for a NULL list and 0 for an empty one. For
 	// PostgreSQL: COALESCE(ARRAY_LENGTH(x, 1), CARDINALITY(x)).
 	WriteNestedListLength(w *strings.Builder, writeExpr func() error) error
+}
+
+// JSONListAsNativeListWriter is an optional interface for a dialect that
+// joins native lists, on which a list held in JSON that is an operand of a
+// concatenation is first made a native list of its elements as text:
+// PostgreSQL has no jsonb || text[]. A dialect that does not implement it
+// writes the JSON list as it is (MySQL, which joins JSON arrays).
+type JSONListAsNativeListWriter interface {
+	// WriteJSONListAsNativeList writes the JSON array writeJSON writes as a
+	// native list of text; isJSONB says whether it is jsonb, where the
+	// dialect has two JSON types.
+	WriteJSONListAsNativeList(w *strings.Builder, isJSONB bool, writeJSON func() error) error
+}
+
+// ListConcatNullGuarder is an optional interface for a dialect whose
+// concatenation of lists is not NULL where an operand is: PostgreSQL's ||
+// takes a NULL array as an empty one, ARRAY['a'] || NULL::text[] being {a},
+// where CEL fails on a null list. A concatenation is then written
+// CASE WHEN T(a) AND T(b) THEN a || b END, T the NULL test of a list
+// (conformance SPEC.md, "NULL lists in a concatenation").
+type ListConcatNullGuarder interface {
+	// GuardsListConcatenation reports whether a concatenation of lists is
+	// guarded by the NULL tests of its operands.
+	GuardsListConcatenation() bool
+}
+
+// BuiltListConcatOperandGuarder is an optional interface for a dialect whose
+// map() or filter() of a NULL list is not NULL and whose concatenation is
+// not guarded as a whole: the subquery gives no rows, and an empty list (or
+// on MySQL a NULL aggregate, made empty by EmptyAggregateListDialect). Such
+// an operand of a concatenation, or a branch of a conditional that is one, is
+// guarded in place, CASE WHEN T(r) THEN ... END, r the list it ranges over
+// (conformance SPEC.md, "NULL lists in a concatenation").
+type BuiltListConcatOperandGuarder interface {
+	// GuardsBuiltListConcatOperand reports whether such an operand is
+	// guarded in place.
+	GuardsBuiltListConcatOperand() bool
+}
+
+// NestedListsDialect is an optional interface for a dialect that may have no
+// list whose elements are lists: BigQuery has no array of arrays (GoogleSQL
+// data types). Where SupportsNestedLists returns false, an expression whose
+// value is a list of lists fails with ErrUnsupportedFeature (conformance
+// SPEC.md, "Lists of lists").
+type NestedListsDialect interface {
+	// SupportsNestedLists reports whether the dialect has lists of lists.
+	SupportsNestedLists() bool
 }
 
 // EmptyAggregateListDialect is an optional interface for a dialect whose

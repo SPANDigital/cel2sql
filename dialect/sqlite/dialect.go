@@ -426,6 +426,23 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// WriteJSONListIndex writes json_extract(base, '$.a[n]'): the index is a step of the
+// path, read as text (conformance SPEC.md, "JSON lists"). It implements
+// dialect.JSONListIndexWriter.
+func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
+	w.WriteString("json_extract(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString(", '$")
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
+	fmt.Fprintf(w, "[%d]')", index)
+	return nil
+}
+
 // WriteJSONExistence writes a SQLite JSON key existence check.
 func (d *Dialect) WriteJSONExistence(w *strings.Builder, _ bool, fieldName string, writeBase func() error) error {
 	w.WriteString("json_type(")
@@ -978,6 +995,18 @@ func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) er
 	return nil
 }
 
+// WriteJSONUintType fails: json_extract gives a REAL above 2^63 - 1 (conformance SPEC.md, "JSON uints"). It
+// implements dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(_ *strings.Builder) error {
+	return fmt.Errorf("%w: a JSON uint, as json_extract gives a REAL above 2^63 - 1", dialect.ErrUnsupportedFeature)
+}
+
+// UintDivision fails, as a JSON uint does. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) {
+	return "", false, fmt.Errorf("%w: a JSON uint, as json_extract gives a REAL above 2^63 - 1", dialect.ErrUnsupportedFeature)
+}
+
 // DurationsAreValues returns false: a comparison of two durations and the
 // difference of two timestamps are not converted. SQLite would compare the modifiers as text, and '+10 seconds' >
 // '+9 seconds' is false. (conformance SPEC.md,
@@ -985,9 +1014,9 @@ func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) er
 // dialect.DurationValuesDialect.
 func (d *Dialect) DurationsAreValues() bool { return false }
 
-// CastsIntegerDivisionOperand reports true for CEL's %: SQLite's MOD() is a
-// REAL, MOD(7, 4) / 2 being 1.5, so a % in an operand of CEL's / of two ints
-// is cast to INTEGER. It implements dialect.IntegerDivisionOperandCaster.
-func (d *Dialect) CastsIntegerDivisionOperand(kind dialect.IntOperandKind) bool {
-	return kind == dialect.IntOperandModulo
-}
+// ModuloOperator returns %: SQLite's MOD() is a REAL, which reads its
+// operands as doubles, so the remainder of an int above 2^53 is wrong
+// (MOD(9007199254741025, 4) is 0.0); % takes two INTEGERs and has the sign
+// of the dividend, as CEL's % does (conformance SPEC.md, "Integer
+// division"). It implements dialect.ModuloOperatorDialect.
+func (d *Dialect) ModuloOperator() string { return "%" }

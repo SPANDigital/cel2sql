@@ -42,7 +42,13 @@
       "id": {
         "type": "long"
       },
+      "logged_at": {
+        "type": "date"
+      },
       "mark": {
+        "type": "keyword"
+      },
+      "matrix": {
         "type": "keyword"
       },
       "name": {
@@ -85,6 +91,14 @@
       },
       "string_list": {
         "type": "keyword"
+      },
+      "string_uint_map": {
+        "type": "object",
+        "properties": {
+          "big": {
+            "type": "unsigned_long"
+          }
+        }
       },
       "tags": {
         "type": "keyword"

@@ -712,22 +712,22 @@
 
 - id: json/json_array_all
   note: |-
-    all() over a JSON array column. Rows 3 and 5 have no tags, and all() of an empty list is true. On DuckDB, NOT (t != 'toys') with t the row of json_each fails as in json/json_array_exists. Row 6, from v0.16.0, has no tags either. From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    all() over a JSON array column. Rows 3 and 5 have no tags, and all() of an empty list is true. On DuckDB, NOT (t != 'toys') with t the row of json_each fails as in json/json_array_exists. Row 6, from v0.16.0, has no tags either. From v0.16.0 an element of a list of scalars is compared as a column is: != is null-safe wherever it is, so that a NULL element, CEL's null, is unequal to the value (SPEC.md, "NULL columns"). No element in the fixtures is NULL here. Before v0.16.0 it was !=. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.tags IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL tags, and the rows are the same.
   cel: |-
     product.tags.all(t, t != "toys")
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.tags) AS t WHERE NOT (t IS DISTINCT FROM 'toys'))
+      CASE WHEN product.tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.tags) AS t WHERE NOT (t IS DISTINCT FROM 'toys')) END
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(product.tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE NOT (NOT (t.value <=> 'toys'))) = 0
+      CASE WHEN product.tags IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE NOT (NOT (t.value <=> 'toys'))) = 0 END
     sqlite: |-
-      NOT EXISTS (SELECT 1 FROM json_each(product.tags) AS t WHERE NOT (t.value IS NOT 'toys'))
+      CASE WHEN product.tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(product.tags) AS t WHERE NOT (t.value IS NOT 'toys')) END
     duckdb: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.tags AS VARCHAR[])) AS _t(t) WHERE NOT (t IS DISTINCT FROM 'toys'))
+      CASE WHEN product.tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.tags AS VARCHAR[])) AS _t(t) WHERE NOT (t IS DISTINCT FROM 'toys')) END
     bigquery: |-
-      NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE NOT (t IS DISTINCT FROM 'toys'))
+      CASE WHEN product.tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE NOT (t IS DISTINCT FROM 'toys')) END
     spark: |-
       forall(from_json(product.tags, 'ARRAY<STRING>'), t -> NOT (t <=> 'toys'))
   error:
@@ -1473,22 +1473,22 @@
 
 - id: json/json_array_objects_exists_negated
   note: |-
-    ! of exists() over a list of objects must fail on OpenSearch: NOT nested(product.items.qty, product.items) > 5 is a must_not query, which selects row 4, whose only item has no qty and on which CEL fails (SPEC.md, "OpenSearch", "Comprehensions"). CEL's false && error is false, so the first operand keeps row 4 out whatever the second gives. Rows 2 and 3 have no item with more than 5. Up to v0.12.1 the case expected NOT EXISTS (... WHERE qty > 5) on every dialect, which is true on row 4 and needed the first operand to keep it out; below a NOT, exists() over a list of objects is TRUE IN (SELECT <predicate> FROM ...), which is NULL there (json/json_array_objects_exists_negated_missing_field; SPEC.md, "Missing keys and JSON null"). BigQuery and Spark take the same form, by analogy from their documentation (not executed). From v0.16.0 product.name != "Blank" is null-safe, as != of a column is wherever it is (SPEC.md, "NULL columns"); no product's name is NULL. Row 7, from v0.16.0, has no items, and is selected. Before v0.16.0 it was product.name != 'Blank'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    ! of exists() over a list of objects must fail on OpenSearch: NOT nested(product.items.qty, product.items) > 5 is a must_not query, which selects row 4, whose only item has no qty and on which CEL fails (SPEC.md, "OpenSearch", "Comprehensions"). CEL's false && error is false, so the first operand keeps row 4 out whatever the second gives. Rows 2 and 3 have no item with more than 5. Up to v0.12.1 the case expected NOT EXISTS (... WHERE qty > 5) on every dialect, which is true on row 4 and needed the first operand to keep it out; below a NOT, exists() over a list of objects is TRUE IN (SELECT <predicate> FROM ...), which is NULL there (json/json_array_objects_exists_negated_missing_field; SPEC.md, "Missing keys and JSON null"). BigQuery and Spark take the same form, by analogy from their documentation (not executed). From v0.16.0 product.name != "Blank" is null-safe, as != of a column is wherever it is (SPEC.md, "NULL columns"); no product's name is NULL. Row 7, from v0.16.0, has no items, and is selected. Before v0.16.0 it was product.name != 'Blank'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: |-
     product.name != "Blank" && !product.items.exists(i, i.qty > 5)
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      product.name IS DISTINCT FROM 'Blank' AND NOT (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))
+      product.name IS DISTINCT FROM 'Blank' AND NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) END)
     mysql: |-
-      NOT (product.name <=> 'Blank') AND NOT (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i))
+      NOT (product.name <=> 'Blank') AND NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END)
     sqlite: |-
-      product.name IS NOT 'Blank' AND NOT (TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i))
+      product.name IS NOT 'Blank' AND NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i) END)
     duckdb: |-
-      product.name IS DISTINCT FROM 'Blank' AND NOT (TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      product.name IS DISTINCT FROM 'Blank' AND NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END)
     bigquery: |-
-      product.name IS DISTINCT FROM 'Blank' AND NOT (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      product.name IS DISTINCT FROM 'Blank' AND NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END)
     spark: |-
       NOT (product.name <=> 'Blank') AND NOT exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)
   error:
@@ -1719,21 +1719,21 @@
 
 - id: json/json_array_objects_exists_negated_missing_field
   note: |-
-    ! of exists() over a list of objects, one of whose elements lacks the field compared. Row 4's only item has no qty, so CEL's exists() fails there: no element is true and one fails. NOT EXISTS (... WHERE qty > 5) is true there, the predicate being NULL, and selected row 4. TRUE IN (SELECT <predicate> FROM ...) is SQL's own any-of: true if one element is, NULL if none is and one is NULL, false otherwise, false over no elements too, which is CEL's exists() (SPEC.md, "Missing keys and JSON null"). Rows 1 and 5 have an item over 5. items is a column, so there is no list guard. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    ! of exists() over a list of objects, one of whose elements lacks the field compared. Row 4's only item has no qty, so CEL's exists() fails there: no element is true and one fails. NOT EXISTS (... WHERE qty > 5) is true there, the predicate being NULL, and selected row 4. TRUE IN (SELECT <predicate> FROM ...) is SQL's own any-of: true if one element is, NULL if none is and one is NULL, false otherwise, false over no elements too, which is CEL's exists() (SPEC.md, "Missing keys and JSON null"). Rows 1 and 5 have an item over 5. Before v0.22.1, items being a column, there was no list guard. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: '!product.items.exists(i, i.qty > 5)'
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) END)
     mysql: |-
-      NOT (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END)
     sqlite: |-
-      NOT (TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i) END)
     duckdb: |-
-      NOT (TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END)
     bigquery: |-
-      NOT (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END)
     spark: |-
       NOT exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)
   error:
@@ -1745,21 +1745,21 @@
 
 - id: json/json_array_objects_all_missing_field
   note: |-
-    all() over a list of objects, one of whose elements lacks the field compared. Row 4's only item has no qty, so CEL's all() fails there. NOT EXISTS (... WHERE NOT (qty < 10)) is true there, NOT NULL being NULL, and selected row 4 wherever the all() stood. FALSE NOT IN (SELECT <predicate> FROM ...) is false if an element is false, NULL if none is and one is NULL, true otherwise, true over no elements too, which is CEL's all() (SPEC.md, "Missing keys and JSON null"). Row 1 has an item with qty 10; row 3 has no items. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    all() over a list of objects, one of whose elements lacks the field compared. Row 4's only item has no qty, so CEL's all() fails there. NOT EXISTS (... WHERE NOT (qty < 10)) is true there, NOT NULL being NULL, and selected row 4 wherever the all() stood. FALSE NOT IN (SELECT <predicate> FROM ...) is false if an element is false, NULL if none is and one is NULL, true otherwise, true over no elements too, which is CEL's all() (SPEC.md, "Missing keys and JSON null"). Row 1 has an item with qty 10; row 3 has no items. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: product.items.all(i, i.qty < 10)
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i)
+      CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i) END
     mysql: |-
-      FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)
+      CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END
     sqlite: |-
-      FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i)
+      CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i) END
     duckdb: |-
-      FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))
+      CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END
     bigquery: |-
-      FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
+      CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END
     spark: |-
       forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10)
   error:
@@ -2190,21 +2190,21 @@
 
 - id: json/json_array_objects_all_negated
   note: |-
-    ! of all() over a list of objects. all() is FALSE NOT IN (SELECT <predicate> FROM ...) wherever it is (json/json_array_objects_all_missing_field). Under NOT that is FALSE IN (...), and MySQL 8.0 and 8.4 make a semijoin of it over a correlated JSON_TABLE that selects no row; compared with TRUE it runs as written, so on MySQL the form is (<form>) = TRUE everywhere but in the two places of SPEC.md, "Missing keys and JSON null", MySQL. Row 1 has an item with qty 10; rows 2, 3 and 5 have none, and row 4's item has no qty, so CEL fails there. OpenSearch has no all() (SPEC.md, "OpenSearch", "Comprehensions"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    ! of all() over a list of objects. all() is FALSE NOT IN (SELECT <predicate> FROM ...) wherever it is (json/json_array_objects_all_missing_field). Under NOT that is FALSE IN (...), and MySQL 8.0 and 8.4 make a semijoin of it over a correlated JSON_TABLE that selects no row; compared with TRUE it runs as written, so on MySQL the form is (<form>) = TRUE everywhere but in the two places of SPEC.md, "Missing keys and JSON null", MySQL. Row 1 has an item with qty 10; rows 2, 3 and 5 have none, and row 4's item has no qty, so CEL fails there. OpenSearch has no all() (SPEC.md, "OpenSearch", "Comprehensions"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: '!product.items.all(i, i.qty < 10)'
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i) END)
     mysql: |-
-      NOT ((FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE)
+      NOT (CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END)
     sqlite: |-
-      NOT (FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i) END)
     duckdb: |-
-      NOT (FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      NOT (CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END)
     bigquery: |-
-      NOT (FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END)
     spark: |-
       NOT forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10)
   error:
@@ -2216,22 +2216,22 @@
 
 - id: json/json_array_objects_all_negated_disjunction
   note: |-
-    all() over a list of objects inside a disjunction under NOT. NOT (a OR b) is NOT a AND NOT b to MySQL's optimizer, so the bare FALSE NOT IN becomes a semijoin and selects nothing on 8.0 and 8.4; the form is not at the top, and on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Only row 1 is neither Thing nor has every qty under 10; row 4's item has no qty, so CEL fails there. From v0.16.0 product.name == "Thing", below the NOT, is null-safe, as == of a column is away from the top (SPEC.md, "NULL columns"); no product's name is NULL. Before v0.16.0 it was product.name = 'Thing'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    all() over a list of objects inside a disjunction under NOT. NOT (a OR b) is NOT a AND NOT b to MySQL's optimizer, so the bare FALSE NOT IN becomes a semijoin and selects nothing on 8.0 and 8.4; the form is not at the top, and on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Only row 1 is neither Thing nor has every qty under 10; row 4's item has no qty, so CEL fails there. From v0.16.0 product.name == "Thing", below the NOT, is null-safe, as == of a column is away from the top (SPEC.md, "NULL columns"); no product's name is NULL. Before v0.16.0 it was product.name = 'Thing'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: |-
     !(product.name == "Thing" || product.items.all(i, i.qty < 10))
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i) END)
     mysql: |-
-      NOT (product.name <=> 'Thing' OR (FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE)
+      NOT (product.name <=> 'Thing' OR CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END)
     sqlite: |-
-      NOT (product.name IS 'Thing' OR FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i))
+      NOT (product.name IS 'Thing' OR CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i) END)
     duckdb: |-
-      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END)
     bigquery: |-
-      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END)
     spark: |-
       NOT (product.name <=> 'Thing' OR forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10))
   error:
@@ -2243,21 +2243,21 @@
 
 - id: json/json_array_objects_all_negated_conjunction
   note: |-
-    all() over a list of objects inside a conjunction under NOT. The form is not at the top, and on MySQL it is (<form>) = TRUE, as everywhere but the two places of SPEC.md, "Missing keys and JSON null", MySQL; the bare form happens to select the right rows here. Row 1 has an item with qty 10; row 3 costs 1.0; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    all() over a list of objects inside a conjunction under NOT. The form is not at the top, and on MySQL it is (<form>) = TRUE, as everywhere but the two places of SPEC.md, "Missing keys and JSON null", MySQL; the bare form happens to select the right rows here. Row 1 has an item with qty 10; row 3 costs 1.0; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: '!(product.price > 1.0 && product.items.all(i, i.qty < 10))'
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (product.price > 1.0 AND FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i))
+      NOT (product.price > 1.0 AND CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i) END)
     mysql: |-
-      NOT (product.price > 1.0 AND (FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE)
+      NOT (product.price > 1.0 AND CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END)
     sqlite: |-
-      NOT (product.price > 1.0 AND FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i))
+      NOT (product.price > 1.0 AND CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i) END)
     duckdb: |-
-      NOT (product.price > 1.0 AND FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      NOT (product.price > 1.0 AND CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END)
     bigquery: |-
-      NOT (product.price > 1.0 AND FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      NOT (product.price > 1.0 AND CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END)
     spark: |-
       NOT (product.price > 1.0 AND forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10))
   error:
@@ -2269,22 +2269,22 @@
 
 - id: json/json_array_objects_exists_negated_disjunction
   note: |-
-    exists() over a list of objects inside a disjunction under NOT, written TRUE IN (...) below the top (SPEC.md, "Missing keys and JSON null"). Its NOT is not directly above it, so on MySQL it is (<form>) = TRUE. Row 2 is not Thing and has no item over 5; row 4's item has no qty, so CEL fails there. OpenSearch cannot negate an exists() over a list of objects (json/json_array_objects_exists_negated). From v0.16.0 product.name == "Thing", below the NOT, is null-safe, as == of a column is away from the top (SPEC.md, "NULL columns"); no product's name is NULL. Before v0.16.0 it was product.name = 'Thing'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over a list of objects inside a disjunction under NOT, written TRUE IN (...) below the top (SPEC.md, "Missing keys and JSON null"). Its NOT is not directly above it, so on MySQL it is (<form>) = TRUE. Row 2 is not Thing and has no item over 5; row 4's item has no qty, so CEL fails there. OpenSearch cannot negate an exists() over a list of objects (json/json_array_objects_exists_negated). From v0.16.0 product.name == "Thing", below the NOT, is null-safe, as == of a column is away from the top (SPEC.md, "NULL columns"); no product's name is NULL. Before v0.16.0 it was product.name = 'Thing'. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: |-
     !(product.name == "Thing" || product.items.exists(i, i.qty > 5))
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) END)
     mysql: |-
-      NOT (product.name <=> 'Thing' OR (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE)
+      NOT (product.name <=> 'Thing' OR CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END)
     sqlite: |-
-      NOT (product.name IS 'Thing' OR TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i))
+      NOT (product.name IS 'Thing' OR CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i) END)
     duckdb: |-
-      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END)
     bigquery: |-
-      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      NOT (product.name IS NOT DISTINCT FROM 'Thing' OR CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END)
     spark: |-
       NOT (product.name <=> 'Thing' OR exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5))
   error:
@@ -2296,21 +2296,21 @@
 
 - id: json/json_array_objects_exists_negated_conjunction
   note: |-
-    exists() over a list of objects inside a conjunction under NOT. On MySQL it is (<form>) = TRUE, as in json/json_array_objects_exists_negated_disjunction. Row 2 has no item over 5 and row 3 costs 1.0; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over a list of objects inside a conjunction under NOT. On MySQL it is (<form>) = TRUE, as in json/json_array_objects_exists_negated_disjunction. Row 2 has no item over 5 and row 3 costs 1.0; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: '!(product.price > 1.0 && product.items.exists(i, i.qty > 5))'
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (product.price > 1.0 AND TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))
+      NOT (product.price > 1.0 AND CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) END)
     mysql: |-
-      NOT (product.price > 1.0 AND (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE)
+      NOT (product.price > 1.0 AND CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END)
     sqlite: |-
-      NOT (product.price > 1.0 AND TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i))
+      NOT (product.price > 1.0 AND CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i) END)
     duckdb: |-
-      NOT (product.price > 1.0 AND TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      NOT (product.price > 1.0 AND CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END)
     bigquery: |-
-      NOT (product.price > 1.0 AND TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      NOT (product.price > 1.0 AND CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END)
     spark: |-
       NOT (product.price > 1.0 AND exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5))
   error:
@@ -2322,22 +2322,22 @@
 
 - id: json/json_array_objects_all_disjunction
   note: |-
-    all() over a list of objects as an operand of OR at the top of the condition. It keeps the bare FALSE NOT IN form on MySQL: a subquery under OR is never made a semijoin (SPEC.md, "Missing keys and JSON null", MySQL). Row 1 is Widget; rows 2, 3 and 5 have every qty under 10, and row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    all() over a list of objects as an operand of OR at the top of the condition. It keeps the bare FALSE NOT IN form on MySQL: a subquery under OR is never made a semijoin (SPEC.md, "Missing keys and JSON null", MySQL). Row 1 is Widget; rows 2, 3 and 5 have every qty under 10, and row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: |-
     product.name == "Widget" || product.items.all(i, i.qty < 10)
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      product.name = 'Widget' OR FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i)
+      product.name = 'Widget' OR CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i) END
     mysql: |-
-      product.name = 'Widget' OR FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)
+      product.name = 'Widget' OR CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END
     sqlite: |-
-      product.name = 'Widget' OR FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i)
+      product.name = 'Widget' OR CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i) END
     duckdb: |-
-      product.name = 'Widget' OR FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))
+      product.name = 'Widget' OR CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END
     bigquery: |-
-      product.name = 'Widget' OR FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
+      product.name = 'Widget' OR CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END
     spark: |-
       product.name = 'Widget' OR forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10)
   error:
@@ -2349,22 +2349,22 @@
 
 - id: json/json_array_objects_exists_negated_in_disjunction
   note: |-
-    ! of exists() over a list of objects as an operand of OR at the top of the condition. The NOT is at the top, so on MySQL it keeps the bare NOT (TRUE IN (...)) form, as in json/json_array_objects_exists_negated (SPEC.md, "Missing keys and JSON null", MySQL). Row 2 has no item over 5 and row 3 is Thing; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    ! of exists() over a list of objects as an operand of OR at the top of the condition. The NOT is at the top, so on MySQL it keeps the bare NOT (TRUE IN (...)) form, as in json/json_array_objects_exists_negated (SPEC.md, "Missing keys and JSON null", MySQL). Row 2 has no item over 5 and row 3 is Thing; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: |-
     product.name == "Thing" || !product.items.exists(i, i.qty > 5)
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      product.name = 'Thing' OR NOT (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))
+      product.name = 'Thing' OR NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) END)
     mysql: |-
-      product.name = 'Thing' OR NOT (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i))
+      product.name = 'Thing' OR NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END)
     sqlite: |-
-      product.name = 'Thing' OR NOT (TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i))
+      product.name = 'Thing' OR NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i) END)
     duckdb: |-
-      product.name = 'Thing' OR NOT (TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      product.name = 'Thing' OR NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END)
     bigquery: |-
-      product.name = 'Thing' OR NOT (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      product.name = 'Thing' OR NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END)
     spark: |-
       product.name = 'Thing' OR NOT exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)
   error:
@@ -2376,21 +2376,21 @@
 
 - id: json/json_array_objects_all_equals_false
   note: |-
-    all() over a list of objects compared with false, which is IS FALSE. MySQL reads IS FALSE of FALSE NOT IN (...) as FALSE IN (...) and makes a semijoin of it that selects nothing on 8.0 and 8.4; the form is not at the top, and is (<form>) = TRUE there (SPEC.md, "Missing keys and JSON null", MySQL). Row 1 has an item with qty 10; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    all() over a list of objects compared with false, which is IS FALSE. MySQL reads IS FALSE of FALSE NOT IN (...) as FALSE IN (...) and makes a semijoin of it that selects nothing on 8.0 and 8.4; the form is not at the top, and is (<form>) = TRUE there (SPEC.md, "Missing keys and JSON null", MySQL). Row 1 has an item with qty 10; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: product.items.all(i, i.qty < 10) == false
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i) IS FALSE
+      CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i) END IS FALSE
     mysql: |-
-      (FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE IS FALSE
+      CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END IS FALSE
     sqlite: |-
-      FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i) IS FALSE
+      CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i) END IS FALSE
     duckdb: |-
-      FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) IS FALSE
+      CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END IS FALSE
     bigquery: |-
-      FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) IS FALSE
+      CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END IS FALSE
     spark: |-
       forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10) IS FALSE
   error:
@@ -2402,21 +2402,21 @@
 
 - id: json/json_array_objects_exists_equals_true
   note: |-
-    exists() over a list of objects compared with true, which is IS TRUE. The exists() is not at the top, so it is TRUE IN (...), and MySQL 8.0 and 8.4 make a semijoin of TRUE IN (...) IS TRUE that selects nothing; on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Rows 1 and 5 have an item over 5; row 4's item has no qty, so CEL fails there. On OpenSearch an exists() over a list of objects is a nested query and has no value to compare: (nested(product.items.qty, product.items)) > 5 = true fails ("Failed to serialize expression"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over a list of objects compared with true, which is IS TRUE. The exists() is not at the top, so it is TRUE IN (...), and MySQL 8.0 and 8.4 make a semijoin of TRUE IN (...) IS TRUE that selects nothing; on MySQL it is (<form>) = TRUE (SPEC.md, "Missing keys and JSON null", MySQL). Rows 1 and 5 have an item over 5; row 4's item has no qty, so CEL fails there. On OpenSearch an exists() over a list of objects is a nested query and has no value to compare: (nested(product.items.qty, product.items)) > 5 = true fails ("Failed to serialize expression"). Row 6, from v0.16.0, has an item over 5 and one with no qty; exists() is true there, as one element is. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: product.items.exists(i, i.qty > 5) == true
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) IS TRUE
+      CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) END IS TRUE
     mysql: |-
-      (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE IS TRUE
+      CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END IS TRUE
     sqlite: |-
-      TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i) IS TRUE
+      CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i) END IS TRUE
     duckdb: |-
-      TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) IS TRUE
+      CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END IS TRUE
     bigquery: |-
-      TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) IS TRUE
+      CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END IS TRUE
     spark: |-
       exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5) IS TRUE
   error:
@@ -2428,21 +2428,21 @@
 
 - id: json/json_array_objects_all_conditional
   note: |-
-    all() over a list of objects as the condition of a conditional. The condition is not at the top: it is FALSE NOT IN (...), (<form>) = TRUE on MySQL, and the conditional is CASE c WHEN TRUE THEN a WHEN FALSE THEN b END, NULL where the condition is (SPEC.md, "Conditionals"). Rows 2, 3 and 5 have every qty under 10; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    all() over a list of objects as the condition of a conditional. The condition is not at the top: it is FALSE NOT IN (...), (<form>) = TRUE on MySQL, and the conditional is CASE c WHEN TRUE THEN a WHEN FALSE THEN b END, NULL where the condition is (SPEC.md, "Conditionals"). Rows 2, 3 and 5 have every qty under 10; row 4's item has no qty, so CEL fails there. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: '(product.items.all(i, i.qty < 10) ? 1 : 0) == 1'
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      (CASE FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     mysql: |-
-      (CASE (FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     sqlite: |-
-      (CASE FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     duckdb: |-
-      (CASE FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     bigquery: |-
-      (CASE FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     spark: |-
       (CASE forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
   error:
@@ -2454,21 +2454,21 @@
 
 - id: json/json_array_objects_exists_conditional
   note: |-
-    exists() over a list of objects as the condition of a conditional: TRUE IN (...), NULL on row 4, whose item has no qty and on which CEL fails. CASE WHEN c THEN 1 ELSE 0 END took the ELSE there and selected row 4; CASE c WHEN TRUE THEN 1 WHEN FALSE THEN 0 END is NULL (SPEC.md, "Conditionals"). On MySQL the condition is (<form>) = TRUE. Rows 2 and 3 have no item over 5. On OpenSearch an exists() over a list of objects is a nested query, and has no value inside a CASE ("Failed to serialize expression"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over a list of objects as the condition of a conditional: TRUE IN (...), NULL on row 4, whose item has no qty and on which CEL fails. CASE WHEN c THEN 1 ELSE 0 END took the ELSE there and selected row 4; CASE c WHEN TRUE THEN 1 WHEN FALSE THEN 0 END is NULL (SPEC.md, "Conditionals"). On MySQL the condition is (<form>) = TRUE. Rows 2 and 3 have no item over 5. On OpenSearch an exists() over a list of objects is a nested query, and has no value inside a CASE ("Failed to serialize expression"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: '(product.items.exists(i, i.qty > 5) ? 1 : 0) == 0'
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      (CASE TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+      (CASE CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
     mysql: |-
-      (CASE (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+      (CASE CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
     sqlite: |-
-      (CASE TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+      (CASE CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
     duckdb: |-
-      (CASE TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+      (CASE CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
     bigquery: |-
-      (CASE TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
+      (CASE CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
     spark: |-
       (CASE exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 0
   error:
@@ -2559,21 +2559,21 @@
 
 - id: json/json_array_objects_exists_equals_false_negated
   note: |-
-    exists() over a list of objects compared with false, under !. Rows 1 and 5 have an item over 5, and so does row 6, whose other item has no qty: exists() is true there, as one element is; rows 2 and 3 have none, and row 4's item has no qty, so CEL fails there. NOT (TRUE IN (...) IS FALSE) selected row 4: IS FALSE gives FALSE for the NULL that TRUE IN (...) is there. Away from the top it is (<form>) = FALSE, and on MySQL the form is first compared with TRUE (SPEC.md, "Comparisons with true and false"; "Missing keys and JSON null", MySQL). OpenSearch has no value for such an exists(). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over a list of objects compared with false, under !. Rows 1 and 5 have an item over 5, and so does row 6, whose other item has no qty: exists() is true there, as one element is; rows 2 and 3 have none, and row 4's item has no qty, so CEL fails there. NOT (TRUE IN (...) IS FALSE) selected row 4: IS FALSE gives FALSE for the NULL that TRUE IN (...) is there. Away from the top it is (<form>) = FALSE, and on MySQL the form is first compared with TRUE (SPEC.md, "Comparisons with true and false"; "Missing keys and JSON null", MySQL). OpenSearch has no value for such an exists(). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: '!(product.items.exists(i, i.qty > 5) == false)'
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT ((TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i)) = FALSE)
+      NOT ((CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) END) = FALSE)
     mysql: |-
-      NOT (((TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE) = FALSE)
+      NOT ((CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END) = FALSE)
     sqlite: |-
-      NOT ((TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i)) = FALSE)
+      NOT ((CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i) END) = FALSE)
     duckdb: |-
-      NOT ((TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))) = FALSE)
+      NOT ((CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END) = FALSE)
     bigquery: |-
-      NOT ((TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) = FALSE)
+      NOT ((CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END) = FALSE)
     spark: |-
       NOT ((exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)) = FALSE)
   error:
@@ -2585,21 +2585,21 @@
 
 - id: json/json_array_objects_exists_not_equals_true
   note: |-
-    exists() over a list of objects compared with true by !=. Rows 2 and 3 have no item over 5; row 4's item has no qty, so CEL fails there, and TRUE IN (...) IS NOT TRUE selected it. It is (<form>) != TRUE, wherever it is (SPEC.md, "Comparisons with true and false"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over a list of objects compared with true by !=. Rows 2 and 3 have no item over 5; row 4's item has no qty, so CEL fails there, and TRUE IN (...) IS NOT TRUE selected it. It is (<form>) != TRUE, wherever it is (SPEC.md, "Comparisons with true and false"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: product.items.exists(i, i.qty > 5) != true
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i)) != TRUE
+      (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) END) != TRUE
     mysql: |-
-      ((TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE) != TRUE
+      (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END) != TRUE
     sqlite: |-
-      (TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i)) != TRUE
+      (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (json_extract(i.value, '$.qty')) + 0 > 5 FROM json_each(product.items) AS i) END) != TRUE
     duckdb: |-
-      (TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))) != TRUE
+      (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT (i->>'qty')::DOUBLE > 5 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END) != TRUE
     bigquery: |-
-      (TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) != TRUE
+      (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END) != TRUE
     spark: |-
       (exists(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)) != TRUE
   error:
@@ -2611,21 +2611,21 @@
 
 - id: json/json_array_objects_all_not_equals_false
   note: |-
-    all() over a list of objects compared with false by !=. Row 1 has an item with qty 10; rows 2, 3 and 5 have none of 10 or more, row 3 no items at all; row 4's item has no qty, so CEL fails there, and FALSE NOT IN (...) IS NOT FALSE selected it. It is (<form>) != FALSE (SPEC.md, "Comparisons with true and false"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    all() over a list of objects compared with false by !=. Row 1 has an item with qty 10; rows 2, 3 and 5 have none of 10 or more, row 3 no items at all; row 4's item has no qty, so CEL fails there, and FALSE NOT IN (...) IS NOT FALSE selected it. It is (<form>) != FALSE (SPEC.md, "Comparisons with true and false"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: product.items.all(i, i.qty < 10) != false
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      (FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i)) != FALSE
+      (CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i) END) != FALSE
     mysql: |-
-      ((FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)) = TRUE) != FALSE
+      (CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END) != FALSE
     sqlite: |-
-      (FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i)) != FALSE
+      (CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (json_extract(i.value, '$.qty')) + 0 < 10 FROM json_each(product.items) AS i) END) != FALSE
     duckdb: |-
-      (FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))) != FALSE
+      (CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT (i->>'qty')::DOUBLE < 10 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END) != FALSE
     bigquery: |-
-      (FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)) != FALSE
+      (CASE WHEN product.items IS NOT NULL THEN FALSE NOT IN (SELECT CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) < 10 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END) != FALSE
     spark: |-
       (forall(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 < 10)) != FALSE
   error:
@@ -2663,21 +2663,21 @@
 
 - id: json/json_array_objects_exists_one_negated
   note: |-
-    ! of json/json_array_objects_exists_one. Rows 2 and 3 have no item over 5. NOT ((SELECT COUNT(*) ... WHERE p) = 1) selected row 4, whose only item has no qty, and row 6 (SPEC.md, "Missing keys and JSON null"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
+    ! of json/json_array_objects_exists_one. Rows 2 and 3 have no item over 5. NOT ((SELECT COUNT(*) ... WHERE p) = 1) selected row 4, whose only item has no qty, and row 6 (SPEC.md, "Missing keys and JSON null"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: '!product.items.exists_one(i, i.qty > 5)'
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (SELECT CASE WHEN COUNT(*) = COUNT((i->>'qty')::numeric > 5) THEN COUNT(CASE WHEN (i->>'qty')::numeric > 5 THEN 1 END) = 1 END FROM jsonb_array_elements(product.items) AS i)
+      NOT (CASE WHEN product.items IS NOT NULL THEN (SELECT CASE WHEN COUNT(*) = COUNT((i->>'qty')::numeric > 5) THEN COUNT(CASE WHEN (i->>'qty')::numeric > 5 THEN 1 END) = 1 END FROM jsonb_array_elements(product.items) AS i) END)
     mysql: |-
-      NOT (SELECT CASE WHEN COUNT(*) = COUNT((i.value->>'$.qty') + 0 > 5) THEN COUNT(CASE WHEN (i.value->>'$.qty') + 0 > 5 THEN 1 END) = 1 END FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i)
+      NOT (CASE WHEN product.items IS NOT NULL THEN (SELECT CASE WHEN COUNT(*) = COUNT((i.value->>'$.qty') + 0 > 5) THEN COUNT(CASE WHEN (i.value->>'$.qty') + 0 > 5 THEN 1 END) = 1 END FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END)
     sqlite: |-
-      NOT (SELECT CASE WHEN COUNT(*) = COUNT((json_extract(i.value, '$.qty')) + 0 > 5) THEN COUNT(CASE WHEN (json_extract(i.value, '$.qty')) + 0 > 5 THEN 1 END) = 1 END FROM json_each(product.items) AS i)
+      NOT (CASE WHEN product.items IS NOT NULL THEN (SELECT CASE WHEN COUNT(*) = COUNT((json_extract(i.value, '$.qty')) + 0 > 5) THEN COUNT(CASE WHEN (json_extract(i.value, '$.qty')) + 0 > 5 THEN 1 END) = 1 END FROM json_each(product.items) AS i) END)
     duckdb: |-
-      NOT (SELECT CASE WHEN COUNT(*) = COUNT((i->>'qty')::DOUBLE > 5) THEN COUNT(CASE WHEN (i->>'qty')::DOUBLE > 5 THEN 1 END) = 1 END FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN (SELECT CASE WHEN COUNT(*) = COUNT((i->>'qty')::DOUBLE > 5) THEN COUNT(CASE WHEN (i->>'qty')::DOUBLE > 5 THEN 1 END) = 1 END FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END)
     bigquery: |-
-      NOT (SELECT CASE WHEN COUNT(*) = COUNT(CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5) THEN COUNT(CASE WHEN CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 THEN 1 END) = 1 END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i)
+      NOT (CASE WHEN product.items IS NOT NULL THEN (SELECT CASE WHEN COUNT(*) = COUNT(CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5) THEN COUNT(CASE WHEN CAST(JSON_VALUE(i, '$.qty') AS FLOAT64) > 5 THEN 1 END) = 1 END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END)
     spark: |-
       NOT (CASE WHEN forall(from_json(product.items, 'ARRAY<STRING>'), i -> ((get_json_object(i, '$.qty')) + 0 > 5) IS NOT NULL) THEN array_size(filter(from_json(product.items, 'ARRAY<STRING>'), i -> (get_json_object(i, '$.qty')) + 0 > 5)) = 1 END)
   error:
@@ -2716,21 +2716,21 @@
 
 - id: json/json_array_objects_field_in_empty_list_negated
   note: |-
-    Membership of a field of the iteration variable in an empty list, below a NOT. x in [] is false whatever x is, but CEL fails on i.qty where the item has no qty: on row 4's only item, and on row 6's second, whose first is not in [] either, so exists() fails on both rows. Rows 1, 2 and 5 have qty on every item and row 3 no items. The predicate is not at the top, and is written as for a JSON value outside a comprehension (json/json_value_not_in_empty_list, json/json_field_not_in_list_null): the JSON null test, then CASE WHEN <value> IS NOT NULL THEN FALSE END. FALSE, the form at the top, made exists() false on rows 4 and 6, and selected them; the constant must not be written before the iteration variable is known (SPEC.md, "Empty lists"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    Membership of a field of the iteration variable in an empty list, below a NOT. x in [] is false whatever x is, but CEL fails on i.qty where the item has no qty: on row 4's only item, and on row 6's second, whose first is not in [] either, so exists() fails on both rows. Rows 1, 2 and 5 have qty on every item and row 3 no items. The predicate is not at the top, and is written as for a JSON value outside a comprehension (json/json_value_not_in_empty_list, json/json_field_not_in_list_null): the JSON null test, then CASE WHEN <value> IS NOT NULL THEN FALSE END. FALSE, the form at the top, made exists() false on rows 4 and 6, and selected them; the constant must not be written before the iteration variable is known (SPEC.md, "Empty lists"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.items IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL items, and the rows are the same.
   cel: '!product.items.exists(i, i.qty in [])'
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      NOT (TRUE IN (SELECT CASE WHEN jsonb_typeof(i->'qty') = 'null' THEN FALSE ELSE CASE WHEN i->>'qty' IS NOT NULL THEN FALSE END END FROM jsonb_array_elements(product.items) AS i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CASE WHEN jsonb_typeof(i->'qty') = 'null' THEN FALSE ELSE CASE WHEN i->>'qty' IS NOT NULL THEN FALSE END END FROM jsonb_array_elements(product.items) AS i) END)
     mysql: |-
-      NOT (TRUE IN (SELECT CASE WHEN JSON_TYPE(i.value->'$.qty') = 'NULL' THEN FALSE ELSE CASE WHEN i.value->>'$.qty' IS NOT NULL THEN FALSE END END FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(i.value->'$.qty') = 'NULL' THEN FALSE ELSE CASE WHEN i.value->>'$.qty' IS NOT NULL THEN FALSE END END FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i) END)
     sqlite: |-
-      NOT (TRUE IN (SELECT CASE WHEN json_type(i.value, '$.qty') = 'null' THEN FALSE ELSE CASE WHEN json_extract(i.value, '$.qty') IS NOT NULL THEN FALSE END END FROM json_each(product.items) AS i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(i.value, '$.qty') = 'null' THEN FALSE ELSE CASE WHEN json_extract(i.value, '$.qty') IS NOT NULL THEN FALSE END END FROM json_each(product.items) AS i) END)
     duckdb: |-
-      NOT (TRUE IN (SELECT CASE WHEN json_type(i->'qty') = 'NULL' THEN FALSE ELSE CASE WHEN (i->>'qty') IS NOT NULL THEN FALSE END END FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)))
+      NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(i->'qty') = 'NULL' THEN FALSE ELSE CASE WHEN (i->>'qty') IS NOT NULL THEN FALSE END END FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i)) END)
     bigquery: |-
-      NOT (TRUE IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(i, '$.qty')) = 'null' THEN FALSE ELSE CASE WHEN JSON_VALUE(i, '$.qty') IS NOT NULL THEN FALSE END END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i))
+      NOT (CASE WHEN product.items IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(i, '$.qty')) = 'null' THEN FALSE ELSE CASE WHEN JSON_VALUE(i, '$.qty') IS NOT NULL THEN FALSE END END FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i) END)
     spark: |-
       NOT exists(from_json(product.items, 'ARRAY<STRING>'), i -> CASE WHEN is_variant_null(variant_get(parse_json(i), '$.qty')) THEN FALSE ELSE CASE WHEN get_json_object(i, '$.qty') IS NOT NULL THEN FALSE END END)
   error:
@@ -2957,21 +2957,21 @@
 
 - id: json/json_dyn_list_exists_all_outer_element_conditional
   note: |-
-    all() inside exists(), comparing its element with the outer one by !=, in the condition of a conditional. Row 7's labels are [null, "new"] and its tags [null, "toys"]: for x = "new" every tag differs (CEL's null != "new" is true), so all() and exists() are true, the conditional 1, and the row is selected; so are rows 1, 2 and 4. Row 5's labels are empty, and rows 3 and 6 have none. != of an element is null-safe on every dialect; with t != x on Spark forall() was NULL for x = 'new', and row 7 was not selected (3.5.3 and 4.3.0, with and without ANSI mode) (SPEC.md, "Comprehensions on Spark"). On OpenSearch no comprehension is translated inside another.
+    all() inside exists(), comparing its element with the outer one by !=, in the condition of a conditional. Row 7's labels are [null, "new"] and its tags [null, "toys"]: for x = "new" every tag differs (CEL's null != "new" is true), so all() and exists() are true, the conditional 1, and the row is selected; so are rows 1, 2 and 4. Row 5's labels are empty, and rows 3 and 6 have none. != of an element is null-safe on every dialect; with t != x on Spark forall() was NULL for x = 'new', and row 7 was not selected (3.5.3 and 4.3.0, with and without ANSI mode) (SPEC.md, "Comprehensions on Spark"). On OpenSearch no comprehension is translated inside another. From v0.22.1 the comprehension over the repeated JSON field is guarded by the field's NULL test, CASE WHEN product.tags IS NOT NULL THEN ... END, on PostgreSQL, MySQL, SQLite, DuckDB and BigQuery, as every list that may be NULL is (SPEC.md, "NULL list columns"); on MySQL the subquery inside the guard is bare. No row of the fixtures has a NULL tags, and the rows are the same.
   cel: '(product.metadata.labels.exists(x, product.tags.all(t, t != x)) ? 1 : 0) == 1'
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      (CASE CASE WHEN product.metadata->'labels' IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS x WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.tags) AS t WHERE NOT (t IS DISTINCT FROM x))) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN product.metadata->'labels' IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS x WHERE CASE WHEN product.tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.tags) AS t WHERE NOT (t IS DISTINCT FROM x)) END) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     mysql: |-
-      (CASE CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE (SELECT COUNT(*) FROM JSON_TABLE(product.tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE NOT (NOT (t.value <=> x.value))) = 0) > 0 END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE CASE WHEN product.tags IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE NOT (NOT (t.value <=> x.value))) = 0 END) > 0 END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     sqlite: |-
-      (CASE CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS x WHERE NOT EXISTS (SELECT 1 FROM json_each(product.tags) AS t WHERE NOT (t.value IS NOT x.value))) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS x WHERE CASE WHEN product.tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(product.tags) AS t WHERE NOT (t.value IS NOT x.value)) END) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     duckdb: |-
-      (CASE CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(x) WHERE NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.tags AS VARCHAR[])) AS _t(t) WHERE NOT (t IS DISTINCT FROM x))) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(x) WHERE CASE WHEN product.tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.tags AS VARCHAR[])) AS _t(t) WHERE NOT (t IS DISTINCT FROM x)) END) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     bigquery: |-
-      (CASE CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS x WHERE NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE NOT (t IS DISTINCT FROM x))) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+      (CASE CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS x WHERE CASE WHEN product.tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE NOT (t IS DISTINCT FROM x)) END) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     spark: |-
       (CASE exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), x -> forall(from_json(product.tags, 'ARRAY<STRING>'), t -> NOT (t <=> x))) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
   error:
@@ -3112,3 +3112,177 @@
   rows:
     dataset: people
     ids: [1, 3]
+
+- id: json/json_repeated_list_all_null
+  note: |-
+    all() over a repeated JSON field of a row-typed variable, product.notes, which is NULL on rows 4 to 7. It is guarded wherever it is, as over a list column: NOT EXISTS over jsonb_array_elements_text(NULL) is true, and selected rows 4 to 7. A JSON value may be NULL on BigQuery, and is guarded there too (SPEC.md, "NULL list columns"). Before v0.22.0 only size() of map() or filter() of a repeated JSON field was guarded.
+  cel: |-
+    product.notes.all(n, n != "z")
+  env: product
+  sql:
+    postgresql: |-
+      CASE WHEN product.notes IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.notes) AS n WHERE NOT (n IS DISTINCT FROM 'z')) END
+    mysql: |-
+      CASE WHEN product.notes IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.notes, '$[*]' COLUMNS(value TEXT PATH '$')) AS n WHERE NOT (NOT (n.value <=> 'z'))) = 0 END
+    sqlite: |-
+      CASE WHEN product.notes IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(product.notes) AS n WHERE NOT (n.value IS NOT 'z')) END
+    duckdb: |-
+      CASE WHEN product.notes IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(CAST(product.notes AS VARCHAR[])) AS _t(n) WHERE NOT (n IS DISTINCT FROM 'z')) END
+    bigquery: |-
+      CASE WHEN product.notes IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.notes)) AS n WHERE NOT (n IS DISTINCT FROM 'z')) END
+    spark: |-
+      forall(from_json(product.notes, 'ARRAY<STRING>'), n -> NOT (n <=> 'z'))
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 3]
+
+- id: json/json_repeated_list_exists_negated_null
+  note: |-
+    ! of exists() over a repeated JSON field of a row-typed variable. Away from the top it is guarded: NOT EXISTS (...) selected rows 4 to 7, whose notes are NULL. Row 2's notes are empty (SPEC.md, "NULL list columns").
+  cel: |-
+    !product.notes.exists(n, n == "x")
+  env: product
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.notes) AS n WHERE n = 'x') END)
+    mysql: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.notes, '$[*]' COLUMNS(value TEXT PATH '$')) AS n WHERE n.value = 'x') > 0 END)
+    sqlite: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(product.notes) AS n WHERE n.value = 'x') END)
+    duckdb: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.notes AS VARCHAR[])) AS _t(n) WHERE n = 'x') END)
+    bigquery: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.notes)) AS n WHERE n = 'x') END)
+    spark: |-
+      NOT exists(from_json(product.notes, 'ARRAY<STRING>'), n -> n <=> 'x')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2]
+
+- id: json/json_repeated_list_membership_negated_null
+  note: |-
+    Negated membership in a repeated JSON field of a row-typed variable. On PostgreSQL ARRAY(SELECT jsonb_array_elements_text(NULL)) is an empty array, and = ANY of it is false; SQLite's and DuckDB's EXISTS over json_each(NULL) and BigQuery's IN UNNEST(JSON_VALUE_ARRAY(NULL)) are false too. Their NOT selected rows 4 to 7, whose notes are NULL, so the membership is guarded there. MySQL's JSON_OVERLAPS and Spark's array_contains are NULL for a NULL list (SPEC.md, "NULL list columns").
+  cel: |-
+    !("x" in product.notes)
+  env: product
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN 'x' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.notes))) END)
+    mysql: |-
+      NOT (JSON_OVERLAPS(JSON_ARRAY('x'), product.notes))
+    sqlite: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(product.notes) WHERE value = 'x') END)
+    duckdb: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(product.notes) WHERE json_extract_string(value, '$') = 'x') END)
+    bigquery: |-
+      NOT (CASE WHEN product.notes IS NOT NULL THEN 'x' IN UNNEST(JSON_VALUE_ARRAY(product.notes)) END)
+    spark: |-
+      NOT (array_contains(from_json(product.notes, 'ARRAY<STRING>'), 'x'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2]
+
+- id: json/json_uint_divided
+  note: |-
+    A JSON uint above 2^63 divided by a uint. Row 1's big is 2^64 - 1, and its quotient by 2 truncates to 2^63 - 1; no signed 64-bit integer holds the dividend, so the cast to BIGINT of a JSON int fails, and a DOUBLE rounds it to 2^64. A JSON uint is cast to an exact type: NUMERIC on PostgreSQL and BigQuery, UNSIGNED on MySQL, UBIGINT on DuckDB, and divided with each dialect's truncating division, DIV(a, b) on PostgreSQL, whose DIV of two NUMERICs truncates toward zero (16 and 17). Spark's div of a DECIMAL(20, 0) is a BIGINT, and wraps around above 2^63 - 1 with and without ANSI mode (div 1 of 2^64 - 1 is -1, 3.5.3), so a uint division fails there with unsupported-dialect-feature. SQLite's json_extract gives a REAL above 2^63 - 1 and OpenSearch's SQL plugin does not read an unsigned_long field, so a JSON uint fails on both (SPEC.md, "JSON uints").
+  cel: string_uint_map.big / 2u == 9223372036854775807u
+  env: unsigned
+  requires: [json]
+  sql:
+    postgresql: |-
+      DIV(CAST(string_uint_map->>'big' AS NUMERIC), 2) = 9223372036854775807
+    mysql: |-
+      CAST(string_uint_map->>'$.big' AS UNSIGNED) DIV 2 = 9223372036854775807
+    duckdb: |-
+      CAST(string_uint_map->>'big' AS UBIGINT) // 2 = 9223372036854775807
+    bigquery: |-
+      DIV(CAST(JSON_VALUE(string_uint_map, '$.big') AS NUMERIC), 2) = 9223372036854775807
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_uint_equals_large
+  note: |-
+    A JSON uint compared with a uint literal above 2^63. Row 2's big is 2^63 + 1 and row 4's 2^63; as a DOUBLE both are 2^63, and the numeric form of a JSON number ((x->>'$.k') + 0 on MySQL) selected both (8.0 and 8.4). A JSON uint is cast to an exact type wherever it is: DECIMAL(20, 0) on Spark, which compares exactly (3.5.3 and 4.3.0, with and without ANSI mode). A uint literal is written as its digits; on BigQuery, whose INT64 literal stops at 2^63 - 1, one above it is a NUMERIC literal (SPEC.md, "JSON uints").
+  cel: string_uint_map.big == 9223372036854775809u
+  env: unsigned
+  requires: [json]
+  sql:
+    postgresql: |-
+      CAST(string_uint_map->>'big' AS NUMERIC) = 9223372036854775809
+    mysql: |-
+      CAST(string_uint_map->>'$.big' AS UNSIGNED) = 9223372036854775809
+    duckdb: |-
+      CAST(string_uint_map->>'big' AS UBIGINT) = 9223372036854775809
+    bigquery: |-
+      CAST(JSON_VALUE(string_uint_map, '$.big') AS NUMERIC) = NUMERIC '9223372036854775809'
+    spark: |-
+      CAST(get_json_object(string_uint_map, '$.big') AS DECIMAL(20, 0)) = 9223372036854775809
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: json/json_uint_modulo
+  note: |-
+    The remainder of a JSON uint above 2^63. 2^64 - 1 modulo 10 is 5; as a DOUBLE the value is 2^64, whose remainder is 6. MOD() of the exact cast is exact on every dialect that has one, Spark's DECIMAL(20, 0) included (3.5.3 and 4.3.0, with and without ANSI mode) (SPEC.md, "JSON uints").
+  cel: string_uint_map.big % 10u == 5u
+  env: unsigned
+  requires: [json]
+  sql:
+    postgresql: |-
+      MOD(CAST(string_uint_map->>'big' AS NUMERIC), 10) = 5
+    mysql: |-
+      MOD(CAST(string_uint_map->>'$.big' AS UNSIGNED), 10) = 5
+    duckdb: |-
+      MOD(CAST(string_uint_map->>'big' AS UBIGINT), 10) = 5
+    bigquery: |-
+      MOD(CAST(JSON_VALUE(string_uint_map, '$.big') AS NUMERIC), 10) = 5
+    spark: |-
+      MOD(CAST(get_json_object(string_uint_map, '$.big') AS DECIMAL(20, 0)), 10) = 5
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_list_index
+  note: |-
+    An index into a list held in JSON. doc.labels[0] is read with the index in the path: doc->'labels'->>0 on PostgreSQL, doc->>'$.labels[0]' on MySQL, json_extract(doc, '$.labels[0]') on SQLite, (doc->'labels'->>0) on DuckDB, a chain in parentheses, JSON_VALUE(doc, '$.labels[0]') on BigQuery and get_json_object(doc, '$.labels[0]') on Spark. The Go library wrote doc->>'labels'[1] on PostgreSQL and DuckDB, which subscripts the text 'labels' (SPEC.md, "JSON lists"). Row 1's first label is x; row 2's labels are empty and row 4 has none, and CEL fails on both. OpenSearch has no list index.
+  cel: |-
+    doc.labels[0] == "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      doc->'labels'->>0 = 'x'
+    mysql: |-
+      doc->>'$.labels[0]' = 'x'
+    sqlite: |-
+      json_extract(doc, '$.labels[0]') = 'x'
+    duckdb: |-
+      (doc->'labels'->>0) = 'x'
+    bigquery: |-
+      JSON_VALUE(doc, '$.labels[0]') = 'x'
+    spark: |-
+      get_json_object(doc, '$.labels[0]') = 'x'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]

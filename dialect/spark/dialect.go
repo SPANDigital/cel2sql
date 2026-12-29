@@ -271,25 +271,30 @@ func (d *Dialect) WriteSplitLength(w *strings.Builder, writeSplit func() error) 
 	return nil
 }
 
-// WriteListIndex writes Spark 0-indexed array access.
+// WriteListIndex writes a Spark list index, get(L, i): it counts from 0 and
+// is NULL past the end with and without ANSI mode, where L[i] fails the whole
+// query under ANSI mode (conformance SPEC.md "Computed list indexes"; Spark
+// 3.4 or later).
 func (d *Dialect) WriteListIndex(w *strings.Builder, writeArray, writeIndex func() error) error {
+	w.WriteString("get(")
 	if err := writeArray(); err != nil {
 		return err
 	}
-	w.WriteString("[")
+	w.WriteString(", ")
 	if err := writeIndex(); err != nil {
 		return err
 	}
-	w.WriteString("]")
+	w.WriteString(")")
 	return nil
 }
 
-// WriteListIndexConst writes a Spark constant array index (0-indexed).
+// WriteListIndexConst writes a constant Spark list index, get(L, n).
 func (d *Dialect) WriteListIndexConst(w *strings.Builder, writeArray func() error, index int64) error {
+	w.WriteString("get(")
 	if err := writeArray(); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "[%d]", index)
+	fmt.Fprintf(w, ", %d)", index)
 	return nil
 }
 
@@ -313,6 +318,35 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	w.WriteString(", '$.")
 	w.WriteString(escapeJSONFieldName(fieldName))
 	w.WriteString("')")
+	return nil
+}
+
+// WriteJSONListAsNativeList writes from_json(x, 'ARRAY<STRING>'), a list held in JSON made a native
+// list of text before it is concatenated. It implements
+// dialect.JSONListAsNativeListWriter.
+func (d *Dialect) WriteJSONListAsNativeList(w *strings.Builder, _ bool, writeJSON func() error) error {
+	w.WriteString("from_json(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(", 'ARRAY<STRING>')")
+	return nil
+}
+
+// WriteJSONListIndex writes get_json_object(base, '$.a[n]'): the index is a step of the
+// path, read as text (conformance SPEC.md, "JSON lists"). It implements
+// dialect.JSONListIndexWriter.
+func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
+	w.WriteString("get_json_object(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString(", '$")
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
+	fmt.Fprintf(w, "[%d]')", index)
 	return nil
 }
 
@@ -476,14 +510,8 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	isDOW := part == "DOW"
 	if isDOW {
 		w.WriteString("(dayofweek(")
-		if err := writeExpr(); err != nil {
+		if err := writeLocalTime(w, writeExpr, writeTZ); err != nil {
 			return err
-		}
-		if writeTZ != nil {
-			w.WriteString(" AT TIME ZONE ")
-			if err := writeTZ(); err != nil {
-				return err
-			}
 		}
 		w.WriteString(") - 1)")
 		return nil
@@ -498,17 +526,59 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 		w.WriteString(part)
 		w.WriteString(" FROM ")
 	}
-	if err := writeExpr(); err != nil {
+	if err := writeLocalTime(w, writeExpr, writeTZ); err != nil {
 		return err
-	}
-	if writeTZ != nil {
-		w.WriteString(" AT TIME ZONE ")
-		if err := writeTZ(); err != nil {
-			return err
-		}
 	}
 	w.WriteString(")")
 	return nil
+}
+
+// writeLocalTime writes the timestamp an accessor reads: the value itself, or
+// with a zone its local time there, from_utc_timestamp(x, zone). Spark has no
+// AT TIME ZONE; from_utc_timestamp reads x in the session time zone, which
+// the conformance suite requires to be UTC (SPEC.md "Timestamp accessors").
+func writeLocalTime(w *strings.Builder, writeExpr, writeTZ func() error) error {
+	if writeTZ == nil {
+		return writeExpr()
+	}
+	w.WriteString("from_utc_timestamp(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	if err := writeTZ(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteDurationAccessor writes unix_micros(timestamp_micros(0) + d) div n:
+// Spark has no length of a day-time interval, and the epoch moved by d is
+// its length in microseconds in any session time zone (conformance SPEC.md,
+// "Duration accessors"). It implements dialect.DurationAccessorWriter.
+func (d *Dialect) WriteDurationAccessor(w *strings.Builder, unit string, writeDuration func(operand bool) error) error {
+	w.WriteString("unix_micros(timestamp_micros(0) + ")
+	if err := writeDuration(true); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, ") div %d", dialect.DurationAccessorMicros(unit))
+	return nil
+}
+
+// WriteJSONUintType writes DECIMAL(20, 0), which holds every uint and
+// compares and takes MOD() exactly (conformance SPEC.md, "JSON uints"). It
+// implements dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(w *strings.Builder) error {
+	w.WriteString("DECIMAL(20, 0)")
+	return nil
+}
+
+// UintDivision fails: Spark's div of a DECIMAL is a BIGINT, which wraps
+// around above 2^63 - 1 with and without ANSI mode. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) {
+	return "", false, fmt.Errorf("%w: division of a JSON uint, as Spark's div of a DECIMAL wraps around above 2^63 - 1", dialect.ErrUnsupportedFeature)
 }
 
 // WriteTimestampArithmetic writes Spark timestamp arithmetic.

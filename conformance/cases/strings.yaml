@@ -388,7 +388,7 @@
 
 - id: strings/split_limit_rest
   note: |-
-    The last piece holds the rest of the string: "run test now".split(" ", 2) is ["run", "test now"]. Taking the first two pieces of the whole split, (regexp_split_to_array(name, '***=' || ' '))[1:2], gives "test" and selects nothing. The delimiter is bound once for each time it is written; the limit, which decides the form, is never a parameter, so Spark, which writes the delimiter once, binds other values and is not asserted under params (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string").
+    The last piece holds the rest of the string: "run test now".split(" ", 2) is ["run", "test now"]. Taking the first two pieces of the whole split, (regexp_split_to_array(name, '***=' || ' '))[1:2], gives "test" and selects nothing. The delimiter is bound once for each time it is written; the limit, which decides the form, is never a parameter, so Spark, which writes the delimiter once, binds other values and is not asserted under params (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string"). From v0.22.0 the Spark text is get(L, i), which is NULL for an index past the end with and without ANSI mode; L[i] fails the whole query there with ANSI mode (INVALID_ARRAY_INDEX, 3.5.3 and 4.3.0). The rows are the same (SPEC.md, "Computed list indexes").
   cel: |-
     name.split(" ", 2)[1] == "test now"
   env: default
@@ -401,7 +401,7 @@
     bigquery: |-
       (CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END)[OFFSET(1)] = 'test now'
     spark: |-
-      split(name, ' ', 2)[1] = 'test now'
+      get(split(name, ' ', 2), 1) = 'test now'
   params:
     sql:
       postgresql: |-

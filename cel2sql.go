@@ -554,9 +554,30 @@ type converter struct {
 	// written on a dialect whose timestamp accessors are numeric: an
 	// accessor in it is cast to the dialect's integer type (division.go).
 	intDivisionOperand bool
+	// intModuloOperand is set, with intDivisionOperand, while an operand of
+	// % that is not inside an operand of / is written: only a duration
+	// accessor is cast there (division.go).
+	intModuloOperand bool
 	// inListColumnGuard is set while writeCallBinary writes a membership in
 	// a list column inside the guard it has written for it.
 	inListColumnGuard bool
+	// coveredConcats holds, by id, the concatenations of lists whose NULL
+	// test a guard around them already makes, which take no guard of their
+	// own (dialect.ListConcatNullGuarder; null_lists.go).
+	coveredConcats map[int64]bool
+	// builtConcatOperands holds, by id, the map() and filter() calls that
+	// are operands of a concatenation of lists, or branches of a conditional
+	// that is one, on a dialect that guards them in place or makes their
+	// empty aggregate an empty list (null_lists.go).
+	builtConcatOperands map[int64]bool
+	// jsonConcatOperands holds, by id, the lists held in JSON that are
+	// operands of the concatenation being written (null_lists.go).
+	jsonConcatOperands map[int64]bool
+	// listNullTests caches hasListNullTest by expression id.
+	listNullTests map[int64]bool
+	// failureTests counts the failure tests written (null_safe_elements.go),
+	// so that a Spark filter() can tell whether its predicate has one.
+	failureTests int
 	// foldIterVars counts, by name, the iteration variables of the
 	// comprehensions foldEmptyLists is inside.
 	foldIterVars map[string]int
@@ -606,7 +627,27 @@ func (con *converter) visit(expr *exprpb.Expr) error {
 	if con.timestampComparisonOperands[expr.GetId()] {
 		return con.writeTimestampComparisonOperand(expr)
 	}
+	if err := con.checkNestedList(expr); err != nil {
+		return err
+	}
+	if con.jsonConcatOperands[expr.GetId()] {
+		return con.writeJSONConcatOperand(expr)
+	}
 	return con.visitKind(expr)
+}
+
+// checkNestedList fails, on a dialect without lists of lists
+// (dialect.NestedListsDialect: BigQuery), for an expression whose value is a
+// list of lists (conformance SPEC.md, "Lists of lists").
+func (con *converter) checkNestedList(expr *exprpb.Expr) error {
+	d, ok := con.dialect.(dialect.NestedListsDialect)
+	if !ok || d.SupportsNestedLists() {
+		return nil
+	}
+	if typ := con.getType(expr); isListType(typ) && isListType(typ.GetListType().GetElemType()) {
+		return fmt.Errorf("%w: a list of lists on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
+	}
+	return nil
 }
 
 // checkLimits applies the guards of visit at the current depth: the depth
@@ -962,6 +1003,14 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		lhsParen = lhsParen || con.existsOneIsBareComparison(lhs)
 		rhsParen = rhsParen || con.existsOneIsBareComparison(rhs)
 	}
+	// A negation that is an operand of a comparison is in parentheses:
+	// active = NOT adult is a syntax error on MySQL and Spark, and on
+	// OpenSearch active = adult = false compares the wrong things
+	// (conformance SPEC.md, "Negation as an operand").
+	if isNumericComparison(fun) {
+		lhsParen = lhsParen || isLogicalNot(lhs)
+		rhsParen = rhsParen || isLogicalNot(rhs)
+	}
 
 	// A JSON value used as a number, compared or in arithmetic, is extracted
 	// as text and converted to a number (SPEC "JSON numbers"); the conversion
@@ -1004,13 +1053,36 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		)
 	}
 
-	// List concatenation, on a dialect that does not join lists with ||.
-	// The operands are function arguments, so they need no parentheses.
 	if fun == operators.Add && isListType(lhsType) && isListType(rhsType) {
+		// A concatenation is NULL where a list is, as CEL fails there: on
+		// PostgreSQL, whose || takes a NULL array as an empty one, it is
+		// CASE WHEN T(a) AND T(b) THEN a || b END (conformance SPEC.md,
+		// "NULL lists in a concatenation").
+		if con.guardsListConcatenation() {
+			covered := con.coveredConcats[expr.GetId()]
+			if !covered && con.hasListNullTest(expr) {
+				// The marks last while this guard is written: the same
+				// node may be written again elsewhere, as
+				// WriteNestedListLength writes its operand twice, and
+				// needs its guard there.
+				defer con.markCoveredConcat(expr)()
+				return con.writeListNullGuarded(expr, func() error {
+					return con.writeCallBinary(expr, whole, top)
+				})
+			}
+		}
+		con.markBuiltConcatOperands(lhs)
+		con.markBuiltConcatOperands(rhs)
+		// A list held in JSON is made a native list before it is joined
+		// with another (dialect.JSONListAsNativeListWriter).
+		defer con.markJSONConcatOperands(lhs, rhs)()
+		// List concatenation, on a dialect that does not join lists with
+		// ||. The operands are function arguments, so they need no
+		// parentheses.
 		if lw, ok := con.dialect.(dialect.ListConcatWriter); ok {
 			return lw.WriteListConcat(&con.str,
-				func() error { return con.writeListConcatOperand(lhs) },
-				func() error { return con.writeListConcatOperand(rhs) },
+				func() error { return con.visit(lhs) },
+				func() error { return con.visit(rhs) },
 			)
 		}
 	}
@@ -1028,6 +1100,16 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 	// list (SPEC.md, "NULL list columns").
 	if fun == operators.In && !top && !searchQuery && !con.inListColumnGuard && con.guardsListColumn(rhs, true) {
 		return con.writeListColumnGuarded(rhs, func() error {
+			con.inListColumnGuard = true
+			defer func() { con.inListColumnGuard = false }()
+			return con.writeCallBinary(expr, whole, top)
+		})
+	}
+	// So is membership in a concatenation, by its NULL test: DuckDB's
+	// x = ANY(NULL) is false where CEL fails (conformance SPEC.md, "NULL
+	// lists in a concatenation").
+	if fun == operators.In && !top && !searchQuery && !con.inListColumnGuard && con.guardsConcatMembership(rhs) {
+		return con.writeListNullGuarded(rhs, func() error {
 			con.inListColumnGuard = true
 			defer func() { con.inListColumnGuard = false }()
 			return con.writeCallBinary(expr, whole, top)
@@ -2675,6 +2757,15 @@ func (con *converter) visitCallListIndex(expr *exprpb.Expr) error {
 		if idx < 0 {
 			return fmt.Errorf("%w: negative array index %d is not supported", ErrInvalidArguments, idx)
 		}
+		// An index into a list held in JSON is a step of the JSON path, read
+		// as text (conformance SPEC.md, "JSON lists").
+		if iw, ok := con.dialect.(dialect.JSONListIndexWriter); ok && con.isJSONListAccess(l) {
+			writeBase, path, err := con.jsonArrayPathSteps(l)
+			if err != nil {
+				return err
+			}
+			return iw.WriteJSONListIndex(&con.str, writeBase, path, idx)
+		}
 		return con.dialect.WriteListIndexConst(&con.str, func() error {
 			return con.writeListIndexOperand(l)
 		}, idx)
@@ -2797,6 +2888,11 @@ func (con *converter) visitComprehension(expr *exprpb.Expr) error {
 
 	if con.searchQuery() {
 		return con.visitSearchComprehension(expr, top)
+	}
+
+	if con.builtConcatOperands[expr.GetId()] {
+		delete(con.builtConcatOperands, expr.GetId())
+		return con.writeBuiltConcatOperand(expr)
 	}
 
 	info, err := con.identifyComprehension(expr)
@@ -3209,6 +3305,10 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 			con.writeParamPlaceholder()
 			con.parameters = append(con.parameters, c.GetUint64Value())
 		} else {
+			if lw, ok := con.dialect.(dialect.UintLiteralWriter); ok {
+				lw.WriteUintLiteral(&con.str, c.GetUint64Value())
+				return nil
+			}
 			ui := strconv.FormatUint(c.GetUint64Value(), 10)
 			con.str.WriteString(ui)
 		}
@@ -3938,6 +4038,11 @@ func isComplexOperatorWithRespectTo(op string, expr *exprpb.Expr) bool {
 	return isLowerPrecedence(op, expr)
 }
 
+// isLogicalNot reports whether expr is CEL's !.
+func isLogicalNot(expr *exprpb.Expr) bool {
+	return expr.GetCallExpr().GetFunction() == operators.LogicalNot
+}
+
 // Indicate whether this is a binary or ternary operator.
 func isBinaryOrTernaryOperator(expr *exprpb.Expr) bool {
 	if expr.GetCallExpr() == nil || len(expr.GetCallExpr().GetArgs()) < 2 {
@@ -4016,7 +4121,16 @@ func (con *converter) writeListSize(argExpr *exprpb.Expr) error {
 	// "Comprehensions on Spark").
 	_, higherOrder := con.higherOrderWriter()
 	higherOrder = higherOrder && argExpr.GetComprehensionExpr() != nil
-	if lw, ok := con.dialect.(dialect.ListLengthWriter); ok && (higherOrder || dimension == 1 && con.isListColumn(argExpr)) {
+	// A list of lists counts its outer elements: PostgreSQL's CARDINALITY
+	// counts every scalar of a two-dimensional array (conformance SPEC.md,
+	// "Lists of lists"). size() of map() keeps its form, which counts the
+	// first dimension already.
+	if nw, ok := con.dialect.(dialect.NestedListLengthWriter); ok && argExpr.GetComprehensionExpr() == nil &&
+		(con.isListColumn(argExpr) || con.isNativeListField(argExpr)) &&
+		isListType(con.getType(argExpr).GetListType().GetElemType()) {
+		return nw.WriteNestedListLength(&con.str, func() error { return con.visit(argExpr) })
+	}
+	if lw, ok := con.dialect.(dialect.ListLengthWriter); ok && (higherOrder || dimension == 1 && (con.isListColumn(argExpr) || con.isNativeListField(argExpr))) {
 		return lw.WriteListLength(&con.str, func() error {
 			return con.visit(argExpr)
 		})
@@ -4052,40 +4166,16 @@ func (con *converter) writeListSize(argExpr *exprpb.Expr) error {
 	return con.writeBuiltListGuarded(argExpr, writeLength)
 }
 
-// writeListConcatOperand writes an operand of a list concatenation written
-// by dialect.ListConcatWriter. A map() or filter() whose aggregate is NULL
-// where it keeps no element (dialect.EmptyAggregateListDialect) is made
-// empty there, and stays NULL where the list it ranges over is NULL.
-func (con *converter) writeListConcatOperand(operand *exprpb.Expr) error {
-	ew, ok := con.dialect.(dialect.EmptyAggregateListDialect)
-	if !ok || operand.GetComprehensionExpr() == nil {
-		return con.visit(operand)
-	}
-	return con.writeBuiltListGuarded(operand, func() error {
-		return ew.WriteNonNullAggregateList(&con.str, func() error { return con.visit(operand) })
-	})
-}
-
-// writeBuiltListGuarded writes what write writes, guarded by the list that
-// list, a map() or filter() nested in others or not, ranges over at the
-// bottom where that list may be NULL: the subquery over a NULL list gives an
-// empty list where CEL fails (conformance SPEC.md, "NULL list columns"). For
-// a list that is not a comprehension it writes what write writes.
+// writeBuiltListGuarded writes what write writes, guarded by the NULL test
+// of list, a map() or filter() nested in others or not, which is the NULL
+// test of the list it ranges over at the bottom: the subquery over a NULL
+// list gives an empty list where CEL fails (conformance SPEC.md, "NULL list
+// columns" and "NULL lists in a concatenation"). That list may be a column,
+// a field, a list read from JSON, a split, a conditional or a concatenation.
+// For a list that is not a comprehension it writes what write writes.
 func (con *converter) writeBuiltListGuarded(list *exprpb.Expr, write func() error) error {
-	writeLength := write
 	if list.GetComprehensionExpr() == nil {
-		return writeLength()
+		return write()
 	}
-	column := builtListColumn(list)
-	switch {
-	case con.guardsListColumn(column, false):
-		return con.writeListColumnGuarded(column, writeLength)
-	case con.isJSONArrayField(column) || isSplitCall(column):
-		// A repeated JSON column, and a split of a NULL string, are NULL on
-		// every dialect, BigQuery included.
-		return con.writeListColumnGuarded(column, writeLength)
-	case con.isJSONListAccess(column):
-		return con.writeJSONListGuarded(column, true, writeLength)
-	}
-	return writeLength()
+	return con.writeListNullGuarded(list, write)
 }

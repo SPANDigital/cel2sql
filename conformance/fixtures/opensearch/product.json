@@ -140,6 +140,9 @@
       "price": {
         "type": "double"
       },
+      "sizes": {
+        "type": "keyword"
+      },
       "tags": {
         "type": "keyword"
       }
