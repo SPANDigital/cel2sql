@@ -170,6 +170,24 @@ func (con *converter) writeJSONNullTest(value *exprpb.Expr, valueTest bool) erro
 	return tw.WriteJSONNullTest(&con.str, !con.jsonRootIsPlainJSON(value), writeBase, path)
 }
 
+// writesTwoNullableForm reports whether the dialect writes the form for two
+// values that can be null: its null tests are NULL for a missing key
+// (dialect.JSONValueNullTestWriter, or dialect.JSONNullTestNullForMissing
+// returning true). A search-query dialect, which cannot test a JSON null,
+// reports true, and writeTwoNullableComparison refuses the comparison. Any
+// other dialect keeps the form from before: a JSON-null test that is FALSE
+// for a missing key would make a null beside a missing key compare.
+func (con *converter) writesTwoNullableForm() bool {
+	if con.searchQuery() {
+		return true
+	}
+	if _, ok := con.dialect.(dialect.JSONValueNullTestWriter); ok {
+		return true
+	}
+	m, ok := con.dialect.(dialect.JSONNullTestNullForMissing)
+	return ok && m.JSONNullTestIsNullForMissing()
+}
+
 // canBeNull reports whether expr is a value that can be null: a dyn JSON
 // value (isDynJSONValue), which may also be missing, or a nullable column
 // (isNullableColumn), whose NULL is CEL's null and which is never missing

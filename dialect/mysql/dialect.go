@@ -41,6 +41,7 @@ var (
 	_ dialect.ListSubquerySourceWriter         = (*Dialect)(nil)
 	_ dialect.JSONValueMembershipWriter        = (*Dialect)(nil)
 	_ dialect.JSONNullTestWriter               = (*Dialect)(nil)
+	_ dialect.JSONNullTestNullForMissing       = (*Dialect)(nil)
 	_ dialect.JSONListMembershipNullPropagator = (*Dialect)(nil)
 	_ dialect.AnyOfComparisonWriter            = (*Dialect)(nil)
 )
@@ -893,6 +894,11 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 	w.WriteString("') = 'NULL'")
 	return nil
 }
+
+// JSONNullTestIsNullForMissing reports true: the JSON type of a missing key
+// is NULL, so the JSON-null test is NULL there. It implements
+// dialect.JSONNullTestNullForMissing.
+func (d *Dialect) JSONNullTestIsNullForMissing() bool { return true }
 
 // WriteJSONNullTest writes JSON_TYPE(base->'$.a.b') = 'NULL'. It implements
 // dialect.JSONNullTestWriter. ->> gives the text null for a JSON null, which

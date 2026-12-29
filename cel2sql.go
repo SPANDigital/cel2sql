@@ -1048,9 +1048,13 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 				other = args[1]
 			}
 			if con.canBeNull(other) {
-				return con.writeTwoNullableComparison(expr, top)
-			}
-			if !con.mayFail(other) {
+				if con.writesTwoNullableForm() {
+					return con.writeTwoNullableComparison(expr, top)
+				}
+				// A dialect whose JSON-null test may be FALSE for a
+				// missing key keeps the form from before.
+				other = nil
+			} else if !con.mayFail(other) {
 				other = nil
 			}
 		}
@@ -4004,10 +4008,11 @@ func (con *converter) isEnvironmentName(name string) bool {
 				con.foldedEnvNames[asciiLower(n)] = true
 			}
 		}
-		// A column alias of a variable the expression names is the SQL
-		// name that variable is written with.
+		// A column alias of a variable the expression names, or of one
+		// named to WithVariables, is the SQL name that variable is written
+		// with, a column of the table.
 		for n, target := range con.columnAlias {
-			if con.freeNames[n] {
+			if con.freeNames[n] || con.envVars[n] {
 				con.foldedEnvNames[asciiLower(target)] = true
 			}
 		}

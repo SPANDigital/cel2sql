@@ -38,6 +38,12 @@ func TestV025Forms(t *testing.T) {
 		`!tags.exists(x, x == doc.brand)`: {
 			spark.New(): {sql: `NOT exists(tags, x -> CASE WHEN x IS NULL OR schema_of_variant(variant_get(parse_json(doc), '$.brand')) = 'VOID' THEN x IS NULL AND schema_of_variant(variant_get(parse_json(doc), '$.brand')) = 'VOID' ELSE x = get_json_object(doc, '$.brand') END)`},
 		},
+		// A dyn JSON list index beside a nullable column: on Spark the null
+		// test is schema_of_variant on $[0].
+		`labels[0] == name`: {
+			spark.New():    {sql: `CASE WHEN schema_of_variant(variant_get(parse_json(labels), '$[0]')) = 'VOID' OR name IS NULL THEN schema_of_variant(variant_get(parse_json(labels), '$[0]')) = 'VOID' AND name IS NULL ELSE get_json_object(labels, '$[0]') = name END`},
+			postgres.New(): {sql: `CASE WHEN jsonb_typeof(labels->0) = 'null' OR name IS NULL THEN jsonb_typeof(labels->0) = 'null' AND name IS NULL ELSE labels->>0 = name END`},
+		},
 		// Beside an operand that may fail, the JSON-null branch requires it
 		// present; == at the top keeps its form.
 		`doc.brand != page.title`: {
@@ -113,6 +119,9 @@ func TestV025VariablesFallback(t *testing.T) {
 		// that of one it does not use.
 		{`doc.labels.exists(FULL_NAME, FULL_NAME == "x") && name == "a"`, aliased, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS FULL_NAME(FULL_NAME) WHERE FULL_NAME = 'x') AND full_name = 'a'`},
 		{`doc.labels.exists(years, years == "x")`, aliased, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS years WHERE years = 'x')`},
+		// With WithVariables, the SQL name of a declared variable is taken
+		// whether or not the expression uses it.
+		{`doc.labels.exists(full_name, full_name == "x")`, append(append([]cel2sql.ConvertOption{}, aliased...), cel2sql.WithVariables("name")), `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS full_name(full_name) WHERE full_name = 'x')`},
 		// An enclosing iteration variable is, in any case.
 		{`["a"].exists(Y, doc.labels.exists(y, y == Y))`, opts, `EXISTS (SELECT 1 FROM UNNEST(ARRAY['a']) AS Y WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS y(y) WHERE y = Y))`},
 		// Once its comprehension ends, it is not.
@@ -123,5 +132,33 @@ func TestV025VariablesFallback(t *testing.T) {
 		got, err := cel2sql.Convert(ast, tc.opts...)
 		require.NoError(t, err, tc.expr)
 		require.Equal(t, tc.want, got, tc.expr)
+	}
+}
+
+// legacyNullTest is PostgreSQL seen as a third-party dialect: it has a
+// JSON-null test, but neither dialect.JSONNullTestNullForMissing nor
+// dialect.JSONValueNullTestWriter, so its test may be FALSE for a missing key.
+type legacyNullTest struct{ *postgres.Dialect }
+
+func (legacyNullTest) JSONNullTestIsNullForMissing() {}
+
+// A dialect whose JSON-null test is not known to be NULL for a missing key
+// keeps the form from before for two values that can be null.
+func TestV025LegacyJSONNullTestWriter(t *testing.T) {
+	env, opts := v024Env(t)
+	var _ dialect.JSONNullTestWriter = legacyNullTest{postgres.New()}
+	_, missingAware := any(legacyNullTest{postgres.New()}).(dialect.JSONNullTestNullForMissing)
+	require.False(t, missingAware)
+	for expr, want := range map[string]string{
+		`doc.brand != name`:       `CASE WHEN jsonb_typeof(doc->'brand') = 'null' THEN TRUE ELSE doc->>'brand' != name END`,
+		`doc.brand == name`:       `doc->>'brand' = name`,
+		`!(doc.brand == name)`:    `NOT (CASE WHEN jsonb_typeof(doc->'brand') = 'null' THEN FALSE ELSE doc->>'brand' = name END)`,
+		`doc.brand != page.title`: `CASE WHEN jsonb_typeof(doc->'brand') = 'null' AND page->>'title' IS NOT NULL THEN TRUE ELSE doc->>'brand' != page->>'title' END`,
+	} {
+		ast, issues := env.Compile(expr)
+		require.NoError(t, issues.Err(), expr)
+		got, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(legacyNullTest{postgres.New()})}, opts...)...)
+		require.NoError(t, err, expr)
+		require.Equal(t, want, got, expr)
 	}
 }
