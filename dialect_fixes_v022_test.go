@@ -265,3 +265,33 @@ func TestJSONListConcatenatedWithNativeList(t *testing.T) {
 		},
 	})
 }
+
+// Membership in a concatenation away from the top is guarded by its NULL
+// test where membership in a NULL list is false (DuckDB, BigQuery); at the
+// top it is not (Python and Java review of suite v0.22.0).
+func TestConcatenationMembershipBelowTheTop(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`!("y" in tags + ["z"])`: {
+			duckdb.New():   {sql: `NOT (CASE WHEN tags IS NOT NULL THEN 'y' = ANY(tags || ['z']) END)`},
+			bigquery.New(): {sql: `NOT ('y' IN UNNEST(tags || ['z']))`},
+			postgres.New(): {sql: `NOT ('y' = ANY(CASE WHEN tags IS NOT NULL THEN tags || ARRAY['z'] END))`},
+		},
+		`!("y" in lists.labels + ["z"])`: {
+			duckdb.New():   {sql: `NOT (CASE WHEN (lists->'labels') IS NOT NULL THEN 'y' = ANY((CAST(lists->'labels' AS VARCHAR[])) || ['z']) END)`},
+			bigquery.New(): {sql: `NOT (CASE WHEN JSON_QUERY(lists, '$.labels') IS NOT NULL THEN 'y' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(lists, '$.labels')) || ['z']) END)`},
+		},
+		`"y" in tags + ["z"]`: {
+			duckdb.New(): {sql: `'y' = ANY(tags || ['z'])`},
+		},
+	})
+	schemas := map[string]pg.Schema{"product": pg.NewSchema([]pg.FieldSchema{
+		{Name: "sizes", Type: "text", Repeated: true, ElementType: "text"},
+	})}
+	env, err := cel.NewEnv(cel.CustomTypeProvider(pg.NewTypeProvider(schemas)), cel.Variable("product", cel.ObjectType("product")))
+	require.NoError(t, err)
+	runFixes(t, env, []cel2sql.ConvertOption{cel2sql.WithSchemas(schemas)}, map[string]map[dialect.Dialect]fixWant{
+		`!("y" in product.sizes + ["z"])`: {
+			duckdb.New(): {sql: `NOT (CASE WHEN product.sizes IS NOT NULL THEN 'y' = ANY(product.sizes || ['z']) END)`},
+		},
+	})
+}

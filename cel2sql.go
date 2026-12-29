@@ -1105,6 +1105,16 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 			return con.writeCallBinary(expr, whole, top)
 		})
 	}
+	// So is membership in a concatenation, by its NULL test: DuckDB's
+	// x = ANY(NULL) is false where CEL fails (conformance SPEC.md, "NULL
+	// lists in a concatenation").
+	if fun == operators.In && !top && !searchQuery && !con.inListColumnGuard && con.guardsConcatMembership(rhs) {
+		return con.writeListNullGuarded(rhs, func() error {
+			con.inListColumnGuard = true
+			defer func() { con.inListColumnGuard = false }()
+			return con.writeCallBinary(expr, whole, top)
+		})
+	}
 	con.inListColumnGuard = false
 	if fun == operators.In && (isListType(rhsType) || isFieldAccessExpression(rhs)) {
 		// JSON array membership: the dialect emits both the element and array.

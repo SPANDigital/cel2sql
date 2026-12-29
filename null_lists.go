@@ -307,6 +307,22 @@ func (con *converter) writeJSONConcatOperand(expr *exprpb.Expr) error {
 	return writeJSON()
 }
 
+// guardsConcatMembership reports whether membership in list, below the top
+// of the condition, is guarded by the list's NULL test: list is a
+// concatenation that has one, on a dialect whose membership is not NULL for
+// a NULL list (dialect.ListMembershipNullPropagator), such as DuckDB, whose
+// x = ANY(NULL) is false, and BigQuery, whose IN UNNEST(NULL) is false.
+func (con *converter) guardsConcatMembership(list *exprpb.Expr) bool {
+	c := list.GetCallExpr()
+	if c == nil || c.GetFunction() != operators.Add || !isListType(con.getType(list)) {
+		return false
+	}
+	if p, ok := con.dialect.(dialect.ListMembershipNullPropagator); ok && p.ListMembershipPropagatesNull() {
+		return false
+	}
+	return con.hasListNullTest(list)
+}
+
 // guardsListConcatenation reports whether a concatenation of lists is
 // guarded by the NULL tests of its operands (dialect.ListConcatNullGuarder:
 // PostgreSQL, whose || takes a NULL array as an empty one).
