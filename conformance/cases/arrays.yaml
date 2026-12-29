@@ -16,13 +16,17 @@
 
 - id: arrays/list_var_index
   note: |-
-    A row whose list is empty has no element 0. CEL fails there and SQL gives NULL; either way the row is not selected. From v0.22.0 the Spark text is get(L, i), which is NULL for an index past the end with and without ANSI mode; L[i] fails the whole query there with ANSI mode (INVALID_ARRAY_INDEX, 3.5.3 and 4.3.0). The rows are the same (SPEC.md, "Computed list indexes").
+    A row whose list is empty has no element 0. CEL fails there and SQL gives NULL; either way the row is not selected. From v0.22.0 the Spark text is get(L, i), which is NULL for an index past the end with and without ANSI mode; L[i] fails the whole query there with ANSI mode (INVALID_ARRAY_INDEX, 3.5.3 and 4.3.0). The rows are the same (SPEC.md, "Computed list indexes"). Before v0.23.0 MySQL and SQLite were not asserted. On MySQL an element of a list of strings is read as text, string_list->>'$[0]', as a JSON key is: JSON_EXTRACT(string_list, '$[0]') = 'a' selects the same rows, but its value is the JSON string with its quotes, which a concatenation keeps (arrays/list_index_concat_column; SPEC.md, "Indexes into lists of strings on MySQL").
   cel: |-
     string_list[0] == "a"
   env: default
   sql:
     postgresql: |-
       string_list[1] = 'a'
+    mysql: |-
+      string_list->>'$[0]' = 'a'
+    sqlite: |-
+      json_extract(string_list, '$[0]') = 'a'
     duckdb: |-
       string_list[1] = 'a'
     bigquery: |-
@@ -447,3 +451,151 @@
   rows:
     dataset: product
     ids: [2, 3]
+
+- id: arrays/list_index_concat_column
+  note: |-
+    An element of a list of strings plus a string column is a concatenation. On MySQL a list is JSON, and an element of a list of strings is read as text: JSON_EXTRACT gives the JSON string with its quotes, so CONCAT(JSON_EXTRACT(string_list, '$[0]'), name) was "a"Alice and the case selected nothing (8.0, 8.4). An element of a list column at a literal index is string_list->>'$[0]', as a JSON key is read, and any other element JSON_UNQUOTE(JSON_EXTRACT(...)) (SPEC.md, "Indexes into lists of strings on MySQL"). Only row 1's first element is a. OpenSearch has no list index.
+  cel: |-
+    string_list[0] + name == "aAlice"
+  env: default
+  sql:
+    postgresql: |-
+      string_list[1] || name = 'aAlice'
+    mysql: |-
+      CONCAT(string_list->>'$[0]', name) = 'aAlice'
+    sqlite: |-
+      json_extract(string_list, '$[0]') || name = 'aAlice'
+    duckdb: |-
+      string_list[1] || name = 'aAlice'
+    bigquery: |-
+      string_list[OFFSET(0)] || name = 'aAlice'
+    spark: |-
+      concat(get(string_list, 0), name) = 'aAlice'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: arrays/list_index_computed_concat_column
+  note: |-
+    An element of a literal list of strings at a computed index, plus a string column. On MySQL the element is JSON_UNQUOTE(JSON_EXTRACT(..., CONCAT('$[', i, ']'))), text without its quotes. Row 2 has one tag, and is Bob; rows with two tags index past the end, and row 28's tags are NULL, where CEL fails. OpenSearch has no list index.
+  cel: |-
+    ["a", "b"][size(tags)] + name == "bBob"
+  env: default
+  sql:
+    postgresql: |-
+      (ARRAY['a', 'b'])[CARDINALITY(tags) + 1] || name = 'bBob'
+    mysql: |-
+      CONCAT(JSON_UNQUOTE(JSON_EXTRACT(JSON_ARRAY('a', 'b'), CONCAT('$[', JSON_LENGTH(tags), ']'))), name) = 'bBob'
+    sqlite: |-
+      json_extract(json_array('a', 'b'), '$[' || (json_array_length(tags)) || ']') || name = 'bBob'
+    duckdb: |-
+      ['a', 'b'][array_length(tags) + 1] || name = 'bBob'
+    bigquery: |-
+      ['a', 'b'][OFFSET(ARRAY_LENGTH(tags))] || name = 'bBob'
+    spark: |-
+      concat(get(array('a', 'b'), array_size(tags)), name) = 'bBob'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: arrays/list_of_lists_index_concat_column
+  note: |-
+    An element of an element of a literal list of lists, plus a string column: a string, so the + is a concatenation. On PostgreSQL the list is a two-dimensional array, and both subscripts follow the one pair of parentheses; (ARRAY[ARRAY['a']])[1] is NULL, a slice of a two-dimensional array being needed for one row (16, 17). On MySQL the inner element is JSON, a list, and only the last index is read as text. BigQuery has no array of arrays, and OpenSearch no list index. Only row 1 is Alice.
+  cel: |-
+    [["a"]][0][0] + name == "aAlice"
+  env: default
+  sql:
+    postgresql: |-
+      (ARRAY[ARRAY['a']])[1][1] || name = 'aAlice'
+    mysql: |-
+      CONCAT(JSON_UNQUOTE(JSON_EXTRACT(JSON_EXTRACT(JSON_ARRAY(JSON_ARRAY('a')), '$[0]'), '$[0]')), name) = 'aAlice'
+    sqlite: |-
+      json_extract(json_extract(json_array(json_array('a')), '$[0]'), '$[0]') || name = 'aAlice'
+    duckdb: |-
+      [['a']][1][1] || name = 'aAlice'
+    spark: |-
+      concat(get(get(array(array('a')), 0), 0), name) = 'aAlice'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [bigquery, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: arrays/size_concatenation_nested_conditional
+  note: |-
+    size() of a conditional whose branch is itself a conditional, concatenated with a literal list. The NULL test of a conditional is written per branch, and so recursively: CASE adult WHEN TRUE THEN T(inner) WHEN FALSE THEN T(string_list) END, with T(inner) the NULL test of the inner conditional (SPEC.md, "NULL lists in a concatenation"). A branch that is a conditional is written as it stands, CASE inside CASE. The rows selected are those whose chosen list is empty. CEL fails on row 24, whose adult is NULL, and on row 28, whose tags are NULL. SQLite has no concatenation of lists; OpenSearch no size() of one.
+  cel: |-
+    size((adult ? (age > 30 ? string_list : tags) : string_list) + ["x"]) == 1
+  env: default
+  sql:
+    postgresql: |-
+      CARDINALITY(CASE WHEN CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list IS NOT NULL WHEN FALSE THEN tags IS NOT NULL END WHEN FALSE THEN string_list IS NOT NULL END THEN (CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN string_list END) || ARRAY['x'] END) = 1
+    mysql: |-
+      JSON_LENGTH(JSON_MERGE_PRESERVE(CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN string_list END, JSON_ARRAY('x'))) = 1
+    duckdb: |-
+      array_length((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN string_list END) || ['x']) = 1
+    bigquery: |-
+      ARRAY_LENGTH((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN string_list END) || ['x']) = 1
+    spark: |-
+      array_size((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN string_list END) || array('x')) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27]
+
+- id: arrays/size_concatenation_nested_conditional_empty_branch
+  note: |-
+    As arrays/size_concatenation_nested_conditional, with an empty literal list as a branch of the inner conditional. The empty list has no NULL test, written TRUE in the test of the conditional. A branch cannot be left out as an empty operand of + is, and PostgreSQL cannot type ARRAY[] ("cannot determine type of empty array", 16 and 17; SPEC.md, "Empty lists"); the libraries wrote it. There the empty branch is '{}', an untyped literal that takes the type of the other branches of the CASE. JSON_ARRAY(), [] and array() are typed by the other branches on MySQL, DuckDB, BigQuery and Spark. The rows selected are those whose chosen list is empty, every adult aged 30 or under among them. SQLite has no concatenation of lists; OpenSearch no size() of one.
+  cel: |-
+    size((adult ? (age > 30 ? string_list : []) : tags) + ["x"]) == 1
+  env: default
+  sql:
+    postgresql: |-
+      CARDINALITY(CASE WHEN CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list IS NOT NULL WHEN FALSE THEN TRUE END WHEN FALSE THEN tags IS NOT NULL END THEN (CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN '{}' END WHEN FALSE THEN tags END) || ARRAY['x'] END) = 1
+    mysql: |-
+      JSON_LENGTH(JSON_MERGE_PRESERVE(CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN JSON_ARRAY() END WHEN FALSE THEN tags END, JSON_ARRAY('x'))) = 1
+    duckdb: |-
+      array_length((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN [] END WHEN FALSE THEN tags END) || ['x']) = 1
+    bigquery: |-
+      ARRAY_LENGTH((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN [] END WHEN FALSE THEN tags END) || ['x']) = 1
+    spark: |-
+      array_size((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN array() END WHEN FALSE THEN tags END) || array('x')) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28]
+
+- id: arrays/concatenation_nested_conditional_membership_negated
+  note: |-
+    Negated membership in a nested conditional of lists concatenated with a literal list, which must be NULL where CEL fails: on row 24, whose adult is NULL, and on row 28, whose tags are NULL. On PostgreSQL the concatenation is guarded by the recursive NULL test of the conditional. DuckDB's = ANY and BigQuery's IN UNNEST of the NULL concatenation are false, so below the NOT the membership is guarded by the same test (SPEC.md, "NULL lists in a concatenation"). Rows 1, 2 and 13 choose a list that holds dev. SQLite has no concatenation of lists; OpenSearch no membership in one.
+  cel: |-
+    !("dev" in (adult ? (age > 30 ? string_list : tags) : tags) + ["x"])
+  env: default
+  sql:
+    postgresql: |-
+      NOT ('dev' = ANY(CASE WHEN CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list IS NOT NULL WHEN FALSE THEN tags IS NOT NULL END WHEN FALSE THEN tags IS NOT NULL END THEN (CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN tags END) || ARRAY['x'] END))
+    mysql: |-
+      NOT (JSON_OVERLAPS(JSON_ARRAY('dev'), JSON_MERGE_PRESERVE(CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN tags END, JSON_ARRAY('x'))))
+    duckdb: |-
+      NOT (CASE WHEN CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list IS NOT NULL WHEN FALSE THEN tags IS NOT NULL END WHEN FALSE THEN tags IS NOT NULL END THEN 'dev' = ANY((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN tags END) || ['x']) END)
+    bigquery: |-
+      NOT (CASE WHEN CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list IS NOT NULL WHEN FALSE THEN tags IS NOT NULL END WHEN FALSE THEN tags IS NOT NULL END THEN 'dev' IN UNNEST((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN tags END) || ['x']) END)
+    spark: |-
+      NOT (array_contains((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN tags END) || array('x'), 'dev'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27]

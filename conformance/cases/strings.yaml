@@ -1140,3 +1140,146 @@
   rows:
     dataset: people
     ids: [11, 12]
+
+- id: strings/size_plus_column
+  note: |-
+    size() of a string plus an int column is addition, never concatenation. Alice is five characters and aged 30. OpenSearch's LENGTH counts bytes, and size() of a string fails there.
+  cel: size(name) + age == 35
+  env: default
+  sql:
+    postgresql: LENGTH(name) + age = 35
+    mysql: CHAR_LENGTH(name) + age = 35
+    sqlite: LENGTH(name) + age = 35
+    duckdb: LENGTH(name) + age = 35
+    bigquery: LENGTH(name) + age = 35
+    spark: LENGTH(name) + age = 35
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 15]
+
+- id: strings/index_of_plus_column
+  note: indexOf() plus an int column is addition, never concatenation. Alice has l at index 1 and is aged 30; fizz, aged 32, has no l, and -1 + 32 is 31.
+  cel: |-
+    name.indexOf("l") + age == 31
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CASE WHEN POSITION('l' IN name) > 0 THEN POSITION('l' IN name) - 1 ELSE -1 END + age = 31
+    mysql: |-
+      CASE WHEN POSITION('l' IN name) > 0 THEN POSITION('l' IN name) - 1 ELSE -1 END + age = 31
+    sqlite: |-
+      CASE WHEN INSTR(name, 'l') > 0 THEN INSTR(name, 'l') - 1 ELSE -1 END + age = 31
+    duckdb: |-
+      CASE WHEN POSITION('l' IN name) > 0 THEN POSITION('l' IN name) - 1 ELSE -1 END + age = 31
+    bigquery: |-
+      CASE WHEN STRPOS(name, 'l') > 0 THEN STRPOS(name, 'l') - 1 ELSE -1 END + age = 31
+    spark: |-
+      CASE WHEN POSITION('l' IN name) > 0 THEN POSITION('l' IN name) - 1 ELSE -1 END + age = 31
+    opensearch: |-
+      CASE WHEN POSITION('l' IN name) > 0 THEN POSITION('l' IN name) - 1 ELSE -1 END + age = 31
+  rows:
+    dataset: people
+    ids: [1, 16]
+
+- id: strings/string_of_int_concat_column
+  note: string() of an int is a string, so its + with a string column is a concatenation, with no literal on either side to say so. Only row 1 is Alice, aged 30.
+  cel: |-
+    string(age) + name == "30Alice"
+  env: default
+  sql:
+    postgresql: |-
+      CAST(age AS TEXT) || name = '30Alice'
+    mysql: |-
+      CONCAT(CAST(age AS CHAR), name) = '30Alice'
+    sqlite: |-
+      CAST(age AS TEXT) || name = '30Alice'
+    duckdb: |-
+      CAST(age AS VARCHAR) || name = '30Alice'
+    bigquery: |-
+      CAST(age AS STRING) || name = '30Alice'
+    spark: |-
+      concat(CAST(age AS STRING), name) = '30Alice'
+    opensearch: |-
+      CONCAT(CAST(age AS STRING), name) = '30Alice'
+  rows:
+    dataset: people
+    ids: [1]
+    except:
+      mysql: |-
+        CAST(age AS CHAR) has the connection's default collation, and the fixtures declare name utf8mb4_0900_as_cs (SPEC.md, "Tested engines"), so CONCAT of the two has no collation and comparing it fails on 8.0 and 8.4 ("Illegal mix of collations"). With the default collation on both sides the expected text selects row 1.
+
+- id: strings/lower_ascii_concat_column
+  note: lowerAscii() is a string, so its + with a string column is a concatenation. Only row 1 is Alice.
+  cel: |-
+    name.lowerAscii() + name == "aliceAlice"
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      LOWER(name) || name = 'aliceAlice'
+    mysql: |-
+      CONCAT(LOWER(name), name) = 'aliceAlice'
+    sqlite: |-
+      LOWER(name) || name = 'aliceAlice'
+    duckdb: |-
+      LOWER(name) || name = 'aliceAlice'
+    bigquery: |-
+      LOWER(name) || name = 'aliceAlice'
+    spark: |-
+      concat(LOWER(name), name) = 'aliceAlice'
+    opensearch: |-
+      CONCAT(LOWER(name), name) = 'aliceAlice'
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: strings/split_index_concat_column
+  note: An element of split() is a string, so its + with a string column is a concatenation. No name holds a comma, so the first piece is the whole name; only row 1 is Alice. MySQL and SQLite cannot split a string (strings/split_size), and OpenSearch has no list index.
+  cel: |-
+    name.split(",")[0] + name == "AliceAlice"
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      (regexp_split_to_array(name, '***=' || ','))[1] || name = 'AliceAlice'
+    duckdb: |-
+      STRING_SPLIT(name, ',')[1] || name = 'AliceAlice'
+    bigquery: |-
+      SPLIT(name, ',')[OFFSET(0)] || name = 'AliceAlice'
+    spark: |-
+      concat(get(split(name, ','), 0), name) = 'AliceAlice'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: strings/concat_nested_conditional
+  note: |-
+    A string concatenation whose operand is a conditional with a conditional branch. The outer conditional is in parentheses as an operand of || and of CONCAT, and the inner one, a branch, is written as it stands. Alice is an adult aged 30, so b. Row 24's adult is NULL, and CEL fails there.
+  cel: |-
+    (adult ? (age > 30 ? "a" : "b") : "c") + name == "bAlice"
+  env: default
+  sql:
+    postgresql: |-
+      (CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END WHEN FALSE THEN 'c' END) || name = 'bAlice'
+    mysql: |-
+      CONCAT((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END WHEN FALSE THEN 'c' END), name) = 'bAlice'
+    sqlite: |-
+      (CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END WHEN FALSE THEN 'c' END) || name = 'bAlice'
+    duckdb: |-
+      (CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END WHEN FALSE THEN 'c' END) || name = 'bAlice'
+    bigquery: |-
+      (CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END WHEN FALSE THEN 'c' END) || name = 'bAlice'
+    spark: |-
+      concat((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END WHEN FALSE THEN 'c' END), name) = 'bAlice'
+    opensearch: |-
+      CONCAT((CASE adult = true WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' END WHEN FALSE THEN 'c' END), name) = 'bAlice'
+  rows:
+    dataset: people
+    ids: [1]

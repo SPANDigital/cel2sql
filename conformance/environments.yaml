@@ -5,8 +5,8 @@
 # so the generated SQL can be executed. `requires` lists capabilities a port
 # needs before it can build the environment at all.
 #
-# A map<K,V> variable is one JSON column. A runner names each of them to its
-# port's JSON-variables option; see SPEC.md.
+# A map<K,V> variable is one JSON column, and so is a dyn variable. A runner
+# names each of them to its port's JSON-variables option; see SPEC.md.
 
 default:
   dataset: people
@@ -31,6 +31,10 @@ default:
     updated_at: timestamp
     matrix: list<list<string>>
     logged_at: timestamp
+    labels: dyn
+    ranks: dyn
+    nums_doc: map<string,list<int>>
+    reals_doc: map<string,list<double>>
   # Conversions CEL does not define, which cel2sql translates to a SQL CAST.
   functions:
     - bool(int) -> bool

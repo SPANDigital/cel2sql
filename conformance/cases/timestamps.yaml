@@ -1663,3 +1663,20 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: timestamps/timestamp_getHours_plus_column
+  note: 'A timestamp accessor plus an int column is addition: the accessor is an int, and the + is never a concatenation, whatever the other operand is. Row 1 is at hour 10 and aged 30, row 25 at hour 20 and aged 20.'
+  cel: created_at.getHours() + age == 40
+  env: default
+  sql:
+    postgresql: EXTRACT(HOUR FROM created_at) + age = 40
+    mysql: EXTRACT(HOUR FROM created_at) + age = 40
+    sqlite: |-
+      CAST(strftime('%H', created_at) AS INTEGER) + age = 40
+    duckdb: EXTRACT(HOUR FROM created_at) + age = 40
+    bigquery: EXTRACT(HOUR FROM created_at) + age = 40
+    spark: EXTRACT(HOUR FROM created_at) + age = 40
+    opensearch: EXTRACT(HOUR FROM created_at) + age = 40
+  rows:
+    dataset: people
+    ids: [1, 25]
