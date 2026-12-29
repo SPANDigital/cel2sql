@@ -38,10 +38,16 @@ func (con *converter) hasFailureTest(e *exprpb.Expr) bool {
 	case *exprpb.Expr_ConstExpr, *exprpb.Expr_IdentExpr:
 		return false
 	case *exprpb.Expr_SelectExpr:
+		// A field of a row-typed variable, or of an element that is a row
+		// of a native list, is a column. A field of an element read from
+		// JSON is a field of a JSON value.
 		sel := kind.SelectExpr
 		ident := sel.GetOperand().GetIdentExpr()
-		return sel.GetTestOnly() || ident == nil || con.iterVars[ident.GetName()] ||
-			con.getType(sel.GetOperand()).GetMessageType() == ""
+		if sel.GetTestOnly() || ident == nil || con.getType(sel.GetOperand()).GetMessageType() == "" {
+			return true
+		}
+		name := ident.GetName()
+		return con.iterVars[name] && (con.jsonIterVars[name] || con.shouldUseJSONPath(sel.GetOperand(), sel.GetField()))
 	}
 	return true
 }
@@ -68,7 +74,8 @@ func (con *converter) writeFailureTest(e *exprpb.Expr, writeE func() error) erro
 	c, a, b := args[0], args[1], args[2]
 	aTest, bTest := con.hasFailureTest(a), con.hasFailureTest(b)
 	if !aTest && !bTest {
-		paren := isBinaryOrTernaryOperator(c)
+		// Any operator, NOT included, binds more loosely than IS NOT NULL.
+		paren := c.GetCallExpr() != nil
 		if paren {
 			con.str.WriteString("(")
 			con.nextIsWhole = true

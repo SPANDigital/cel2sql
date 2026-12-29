@@ -891,3 +891,15 @@ func (d *Dialect) DurationsAreValues() bool { return false }
 func (d *Dialect) WriteTimestampIntervalValue(_ *strings.Builder, _ string, _, _ func() error) error {
 	return fmt.Errorf("%w: a timestamp moved by a conditional duration on the mysql dialect", dialect.ErrUnsupportedFeature)
 }
+
+// WriteNonNullAggregateList writes COALESCE(x, JSON_ARRAY()): JSON_ARRAYAGG
+// over no rows is NULL, which JSON_MERGE_PRESERVE would make the whole
+// concatenation. It implements dialect.EmptyAggregateListDialect.
+func (d *Dialect) WriteNonNullAggregateList(w *strings.Builder, writeList func() error) error {
+	w.WriteString("COALESCE(")
+	if err := writeList(); err != nil {
+		return err
+	}
+	w.WriteString(", JSON_ARRAY())")
+	return nil
+}

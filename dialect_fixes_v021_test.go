@@ -15,6 +15,7 @@ import (
 	"github.com/spandigital/cel2sql/v4/dialect/postgres"
 	"github.com/spandigital/cel2sql/v4/dialect/spark"
 	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
+	"github.com/spandigital/cel2sql/v4/pg"
 )
 
 // CEL's / of two ints truncates toward zero and its % takes the sign of the
@@ -223,6 +224,79 @@ func TestIntegerDivisionReviewFollowUps(t *testing.T) {
 		// Only / is affected: MOD of a numeric keeps the sign of the dividend.
 		`created_at.getFullYear() * 2 > 1`: {
 			postgres.New(): {sql: `EXTRACT(YEAR FROM created_at) * 2 > 1`},
+		},
+	})
+}
+
+// Review of the Rust port (applies to Go): a concatenation of lists of lists
+// counts its outer elements on PostgreSQL; on MySQL an empty map() or filter()
+// in a concatenation is an empty list, not NULL, and stays NULL for a NULL
+// list; SQLite's MOD() is cast to INTEGER in an operand of /; a JSON int that
+// is a branch of a conditional is cast; a duration conditional in a list is
+// refused where durations are not values.
+func TestRustPortReviewFollowUps(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`size([[1, 2], [3, 4]] + [[5, 6]]) == 3`: {
+			postgres.New(): {sql: `COALESCE(ARRAY_LENGTH(ARRAY[ARRAY[1, 2], ARRAY[3, 4]] || ARRAY[ARRAY[5, 6]], 1), CARDINALITY(ARRAY[ARRAY[1, 2], ARRAY[3, 4]] || ARRAY[ARRAY[5, 6]])) = 3`},
+			duckdb.New():   {sql: `array_length([[1, 2], [3, 4]] || [[5, 6]]) = 3`},
+		},
+		`size([1].filter(x, x > 1) + [2]) == 1`: {
+			mysql.New(): {sql: `JSON_LENGTH(JSON_MERGE_PRESERVE(COALESCE((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(JSON_ARRAY(1), '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value > 1), JSON_ARRAY()), JSON_ARRAY(2))) = 1`},
+		},
+		`size(tags.filter(x, x != "a") + tags) == 0`: {
+			mysql.New(): {sql: `JSON_LENGTH(JSON_MERGE_PRESERVE(CASE WHEN tags IS NOT NULL THEN COALESCE((SELECT JSON_ARRAYAGG(x.value) FROM JSON_TABLE(tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE NOT (x.value <=> 'a')), JSON_ARRAY()) END, tags)) = 0`},
+		},
+		`(7 % 4) / 2 == 1`: {
+			sqlite.New():   {sql: `CAST(MOD(7, 4) AS INTEGER) / 2 = 1`},
+			postgres.New(): {sql: `MOD(7, 4) / 2 = 1`},
+		},
+		`(age % 4) * 2 == 2`: {
+			sqlite.New(): {sql: `MOD(age, 4) * 2 = 2`},
+		},
+		`(active ? created_at.getFullYear() : age) / 100 == 20`: {
+			postgres.New(): {sql: `(CASE active WHEN TRUE THEN CAST(EXTRACT(YEAR FROM created_at) AS BIGINT) WHEN FALSE THEN age END) / 100 = 20`},
+		},
+		`(created_at.getFullYear() > 2000 ? age : 1) / 2 == 1`: {
+			postgres.New(): {sql: `(CASE EXTRACT(YEAR FROM created_at) > 2000 WHEN TRUE THEN age WHEN FALSE THEN 1 END) / 2 = 1`},
+		},
+		`!tags.exists(x, x == (!active ? name : "x"))`: {
+			spark.New(): {sql: `NOT exists(tags, x -> CASE WHEN (NOT active) IS NOT NULL THEN x <=> (CASE NOT active WHEN TRUE THEN name WHEN FALSE THEN 'x' END) END)`},
+		},
+	})
+	runFixes(t, numbersEnv(t), numbersOpts, map[string]map[dialect.Dialect]fixWant{
+		`(age > 1 ? counts.one : counts.two) / 2 == 0`: {
+			postgres.New():   {sql: `(CASE age > 1 WHEN TRUE THEN CAST(counts->>'one' AS BIGINT) WHEN FALSE THEN CAST(counts->>'two' AS BIGINT) END) / 2 = 0`},
+			bigquery.New():   {sql: `DIV(CASE age > 1 WHEN TRUE THEN CAST(JSON_VALUE(counts, '$.one') AS INT64) WHEN FALSE THEN CAST(JSON_VALUE(counts, '$.two') AS INT64) END, 2) = 0`},
+			opensearch.New(): {sql: `(CASE age > 1 WHEN TRUE THEN (counts.one) WHEN FALSE THEN (counts.two) END) / 2 = 0`},
+		},
+		`timestamp(age > 1 ? counts.one : counts.two) < timestamp(0)`: {
+			bigquery.New(): {sql: `TIMESTAMP_SECONDS(CASE age > 1 WHEN TRUE THEN CAST(JSON_VALUE(counts, '$.one') AS INT64) WHEN FALSE THEN CAST(JSON_VALUE(counts, '$.two') AS INT64) END) < TIMESTAMP_SECONDS(0)`},
+		},
+		// The condition is not an operand: its JSON int keeps the numeric form.
+		`(counts.one > 1 ? age : 1) / 2 == 0`: {
+			postgres.New(): {sql: `(CASE (counts->>'one')::numeric > 1 WHEN TRUE THEN age WHEN FALSE THEN 1 END) / 2 = 0`},
+		},
+	})
+	for _, d := range []dialect.Dialect{mysql.New(), sqlite.New(), opensearch.New()} {
+		requireConvertError(t, `(active ? duration("1h") : duration("2h")) in [duration("1h")]`, d, cel2sql.ErrUnsupportedDialectFeature)
+	}
+}
+
+// On Spark a field of an element that is a row of a native list is a column,
+// and takes no failure test (SPEC.md, "Comprehensions on Spark").
+func TestSparkRowElementFieldHasNoFailureTest(t *testing.T) {
+	provider := pg.NewTypeProvider(map[string]pg.Schema{"Employee": pg.NewSchema([]pg.FieldSchema{
+		{Name: "name", Type: "text"},
+		{Name: "tags", Type: "text", Repeated: true},
+	})})
+	env, err := cel.NewEnv(
+		cel.CustomTypeProvider(provider),
+		cel.Variable("employees", cel.ListType(cel.ObjectType("Employee"))),
+	)
+	require.NoError(t, err)
+	runFixes(t, env, nil, map[string]map[dialect.Dialect]fixWant{
+		`employees.exists(e, !e.tags.exists(t, t == e.name))`: {
+			spark.New(): {sql: `exists(employees, e -> NOT exists(e.tags, t -> t <=> e.name))`},
 		},
 	})
 }

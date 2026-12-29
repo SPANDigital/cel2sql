@@ -109,19 +109,28 @@ func (con *converter) enterIntDivisionOperand(on bool) func() {
 	return func() { con.intDivisionOperand = saved }
 }
 
-// numericAccessors reports whether the dialect's timestamp accessors are
-// written with a numeric type that / does not truncate
-// (dialect.NumericAccessorsDialect).
-func (con *converter) numericAccessors() bool {
-	d, ok := con.dialect.(dialect.NumericAccessorsDialect)
-	return ok && d.AccessorsAreNumeric()
+// castsIntDivisionOperand reports whether expr, a call at any depth of the
+// arithmetic of an operand of / between ints, is cast to the dialect's
+// integer type (dialect.IntegerDivisionOperandCaster).
+func (con *converter) castsIntDivisionOperand(expr *exprpb.Expr) bool {
+	d, ok := con.dialect.(dialect.IntegerDivisionOperandCaster)
+	if !ok {
+		return false
+	}
+	switch {
+	case isTimestampAccessor(expr):
+		return d.CastsIntegerDivisionOperand(dialect.IntOperandAccessor)
+	case callFunction(expr) == operators.Modulo && con.isIntDivision(expr):
+		return d.CastsIntegerDivisionOperand(dialect.IntOperandModulo)
+	}
+	return false
 }
 
-// writeIntegerAccessor writes the timestamp accessor expr, an operand at any
-// depth of the arithmetic of an operand of / between ints, cast to the
-// dialect's integer type, so that the division truncates: PostgreSQL's
-// EXTRACT is a numeric, and EXTRACT(YEAR FROM x) / 100 is 20.24 for 2024.
-func (con *converter) writeIntegerAccessor(expr *exprpb.Expr) error {
+// writeIntegerCastCall writes the call expr, which castsIntDivisionOperand
+// accepts, cast to the dialect's integer type, so that the division
+// truncates: PostgreSQL's EXTRACT is a numeric, and EXTRACT(YEAR FROM x) / 100
+// is 20.24 for 2024; SQLite's MOD() is a REAL.
+func (con *converter) writeIntegerCastCall(expr *exprpb.Expr) error {
 	defer con.enterIntDivisionOperand(false)()
 	con.str.WriteString("CAST(")
 	if err := con.visitCall(expr); err != nil {
@@ -180,7 +189,8 @@ func (con *converter) writeIntDivision(expr *exprpb.Expr) error {
 		return err
 	}
 	defer con.enterJSONIntCast(true)()
-	defer con.enterIntDivisionOperand(fun == operators.Divide && con.numericAccessors())()
+	_, casts := con.dialect.(dialect.IntegerDivisionOperandCaster)
+	defer con.enterIntDivisionOperand(fun == operators.Divide && casts)()
 
 	name, function := "/", false
 	if fun == operators.Modulo {

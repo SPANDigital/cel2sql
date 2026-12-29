@@ -832,14 +832,16 @@ func (con *converter) visitCall(expr *exprpb.Expr) error {
 	fun := c.GetFunction()
 	// A JSON int is cast only through the arithmetic that forms an operand
 	// of integer division or the argument of timestamp() (division.go).
-	if con.intDivisionOperand && isTimestampAccessor(expr) {
+	// The branches of a conditional keep them; its condition does not
+	// (writeConditional).
+	if con.intDivisionOperand && con.castsIntDivisionOperand(expr) {
 		defer con.enterJSONIntCast(false)()
-		return con.writeIntegerAccessor(expr)
+		return con.writeIntegerCastCall(expr)
 	}
-	if con.jsonIntCast && !isArithmeticOperator(fun) {
+	if con.jsonIntCast && !isArithmeticOperator(fun) && fun != operators.Conditional {
 		defer con.enterJSONIntCast(false)()
 	}
-	if con.intDivisionOperand && !isArithmeticOperator(fun) {
+	if con.intDivisionOperand && !isArithmeticOperator(fun) && fun != operators.Conditional {
 		defer con.enterIntDivisionOperand(false)()
 	}
 	if (fun == operators.Divide || fun == operators.Modulo) && con.isIntDivision(expr) {
@@ -1007,8 +1009,8 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 	if fun == operators.Add && isListType(lhsType) && isListType(rhsType) {
 		if lw, ok := con.dialect.(dialect.ListConcatWriter); ok {
 			return lw.WriteListConcat(&con.str,
-				func() error { return con.visit(lhs) },
-				func() error { return con.visit(rhs) },
+				func() error { return con.writeListConcatOperand(lhs) },
+				func() error { return con.writeListConcatOperand(rhs) },
 			)
 		}
 	}
@@ -1200,7 +1202,11 @@ func (con *converter) writeConditional(expr *exprpb.Expr, writeBranch func(branc
 		defer func() { con.searchValueDepth-- }()
 	}
 	con.str.WriteString("CASE ")
-	if err := con.visitPredicate(args[0]); err != nil {
+	restoreCast, restoreOperand := con.enterJSONIntCast(false), con.enterIntDivisionOperand(false)
+	err := con.visitPredicate(args[0])
+	restoreOperand()
+	restoreCast()
+	if err != nil {
 		return err
 	}
 	con.str.WriteString(" WHEN TRUE THEN ")
@@ -1223,6 +1229,11 @@ func (con *converter) writeConditional(expr *exprpb.Expr, writeBranch func(branc
 // CAST(100 AS LONG) on OpenSearch (conformance SPEC.md, "Conditionals",
 // Branch types on OpenSearch).
 func (con *converter) writeConditionalBranch(branch, other *exprpb.Expr) error {
+	// A JSON int that is a branch of a conditional in an operand of integer
+	// division or in timestamp() is cast as the conditional would be.
+	if con.jsonIntCast && con.isJSONIntAccess(branch) {
+		return con.writeJSONInt(operators.Conditional, branch)
+	}
 	if u, ok := con.dialect.(dialect.UniformCaseTypesDialect); ok && u.UniformCaseTypes() &&
 		isIntLiteral(branch) && !isIntLiteral(other) {
 		con.str.WriteString("CAST(")
@@ -4016,6 +4027,11 @@ func (con *converter) writeListSize(argExpr *exprpb.Expr) error {
 	// a computed list).
 	if call := argExpr.GetCallExpr(); call != nil && call.GetFunction() == operators.Add && dimension == 1 {
 		writeList := func() error { return con.visit(argExpr) }
+		// A list of lists counts its outer elements: PostgreSQL's
+		// CARDINALITY counts every scalar.
+		if nw, ok := con.dialect.(dialect.NestedListLengthWriter); ok && isListType(con.getType(argExpr).GetListType().GetElemType()) {
+			return nw.WriteNestedListLength(&con.str, writeList)
+		}
 		if lw, ok := con.dialect.(dialect.ListLengthWriter); ok {
 			return lw.WriteListLength(&con.str, writeList)
 		}
@@ -4033,10 +4049,34 @@ func (con *converter) writeListSize(argExpr *exprpb.Expr) error {
 			return con.visitMaybeNested(argExpr, nested)
 		})
 	}
-	if argExpr.GetComprehensionExpr() == nil {
+	return con.writeBuiltListGuarded(argExpr, writeLength)
+}
+
+// writeListConcatOperand writes an operand of a list concatenation written
+// by dialect.ListConcatWriter. A map() or filter() whose aggregate is NULL
+// where it keeps no element (dialect.EmptyAggregateListDialect) is made
+// empty there, and stays NULL where the list it ranges over is NULL.
+func (con *converter) writeListConcatOperand(operand *exprpb.Expr) error {
+	ew, ok := con.dialect.(dialect.EmptyAggregateListDialect)
+	if !ok || operand.GetComprehensionExpr() == nil {
+		return con.visit(operand)
+	}
+	return con.writeBuiltListGuarded(operand, func() error {
+		return ew.WriteNonNullAggregateList(&con.str, func() error { return con.visit(operand) })
+	})
+}
+
+// writeBuiltListGuarded writes what write writes, guarded by the list that
+// list, a map() or filter() nested in others or not, ranges over at the
+// bottom where that list may be NULL: the subquery over a NULL list gives an
+// empty list where CEL fails (conformance SPEC.md, "NULL list columns"). For
+// a list that is not a comprehension it writes what write writes.
+func (con *converter) writeBuiltListGuarded(list *exprpb.Expr, write func() error) error {
+	writeLength := write
+	if list.GetComprehensionExpr() == nil {
 		return writeLength()
 	}
-	column := builtListColumn(argExpr)
+	column := builtListColumn(list)
 	switch {
 	case con.guardsListColumn(column, false):
 		return con.writeListColumnGuarded(column, writeLength)

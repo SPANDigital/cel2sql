@@ -834,7 +834,28 @@ func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) er
 // is NULL. It implements dialect.ListMembershipNullPropagator.
 func (d *Dialect) ListMembershipPropagatesNull() bool { return true }
 
-// AccessorsAreNumeric returns true: EXTRACT is a numeric on PostgreSQL 14 and
-// later, which / divides exactly, so an accessor in an operand of CEL's / of
-// two ints is cast to BIGINT. It implements dialect.NumericAccessorsDialect.
-func (d *Dialect) AccessorsAreNumeric() bool { return true }
+// CastsIntegerDivisionOperand reports true for an accessor: EXTRACT is a
+// numeric on PostgreSQL 14 and later, which / divides exactly, so an accessor
+// in an operand of CEL's / of two ints is cast to BIGINT. It implements
+// dialect.IntegerDivisionOperandCaster.
+func (d *Dialect) CastsIntegerDivisionOperand(kind dialect.IntOperandKind) bool {
+	return kind == dialect.IntOperandAccessor
+}
+
+// WriteNestedListLength writes COALESCE(ARRAY_LENGTH(x, 1), CARDINALITY(x)),
+// the length of the first dimension: CARDINALITY counts every scalar of a
+// multidimensional array, and ARRAY_LENGTH(x, 1) is NULL for an empty one,
+// whose CARDINALITY is 0; both are NULL for a NULL array. It implements
+// dialect.NestedListLengthWriter.
+func (d *Dialect) WriteNestedListLength(w *strings.Builder, writeExpr func() error) error {
+	w.WriteString("COALESCE(ARRAY_LENGTH(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString(", 1), CARDINALITY(")
+	if err := writeExpr(); err != nil {
+		return err
+	}
+	w.WriteString("))")
+	return nil
+}

@@ -984,3 +984,10 @@ func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) er
 // "Durations outside timestamp arithmetic"). It implements
 // dialect.DurationValuesDialect.
 func (d *Dialect) DurationsAreValues() bool { return false }
+
+// CastsIntegerDivisionOperand reports true for CEL's %: SQLite's MOD() is a
+// REAL, MOD(7, 4) / 2 being 1.5, so a % in an operand of CEL's / of two ints
+// is cast to INTEGER. It implements dialect.IntegerDivisionOperandCaster.
+func (d *Dialect) CastsIntegerDivisionOperand(kind dialect.IntOperandKind) bool {
+	return kind == dialect.IntOperandModulo
+}

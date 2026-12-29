@@ -1054,13 +1054,48 @@ type TimestampIntervalValueWriter interface {
 	WriteTimestampIntervalValue(w *strings.Builder, op string, writeTS, writeInterval func() error) error
 }
 
-// NumericAccessorsDialect is an optional interface for a dialect whose
-// timestamp accessors are written with a numeric type that / does not
-// truncate: PostgreSQL's EXTRACT is a numeric (PostgreSQL 14 and later), so
-// EXTRACT(YEAR FROM x) / 100 is 20.24 for 2024. In an operand of CEL's / of
-// two ints such an accessor is cast to the dialect's integer type
-// (conformance SPEC.md, "Integer division").
-type NumericAccessorsDialect interface {
-	// AccessorsAreNumeric reports whether the accessors are numeric.
-	AccessorsAreNumeric() bool
+// IntOperandKind names a kind of int-typed CEL expression whose SQL a dialect
+// may write with a type that / does not truncate.
+type IntOperandKind int
+
+const (
+	// IntOperandAccessor is a timestamp accessor, such as getFullYear():
+	// PostgreSQL's EXTRACT is a numeric (PostgreSQL 14 and later).
+	IntOperandAccessor IntOperandKind = iota
+	// IntOperandModulo is CEL's % of two ints: SQLite's MOD() is a REAL.
+	IntOperandModulo
+)
+
+// IntegerDivisionOperandCaster is an optional interface for a dialect that
+// writes some int-typed CEL expressions with a type that / does not truncate:
+// EXTRACT(YEAR FROM x) / 100 is 20.24 for 2024 on PostgreSQL, and
+// MOD(7, 4) / 2 is 1.5 on SQLite. In an operand of CEL's / of two ints, at any
+// depth of its arithmetic, such an expression is cast to the dialect's
+// integer type (conformance SPEC.md, "Integer division").
+type IntegerDivisionOperandCaster interface {
+	// CastsIntegerDivisionOperand reports whether an expression of kind is
+	// cast in an operand of /.
+	CastsIntegerDivisionOperand(kind IntOperandKind) bool
+}
+
+// NestedListLengthWriter is an optional interface for a dialect whose
+// ListLengthWriter counts every scalar of a list of lists: PostgreSQL's
+// CARDINALITY of ARRAY[ARRAY[1, 2], ARRAY[3, 4]] is 4. The converter uses it
+// for size() of a computed list of lists, such as a concatenation.
+type NestedListLengthWriter interface {
+	// WriteNestedListLength writes the number of elements of the outer list
+	// writeExpr writes, NULL for a NULL list and 0 for an empty one. For
+	// PostgreSQL: COALESCE(ARRAY_LENGTH(x, 1), CARDINALITY(x)).
+	WriteNestedListLength(w *strings.Builder, writeExpr func() error) error
+}
+
+// EmptyAggregateListDialect is an optional interface for a dialect whose
+// map() or filter() aggregates its elements into a list that is NULL, not
+// empty, where no element is kept: MySQL's JSON_ARRAYAGG over no rows is
+// NULL, and JSON_MERGE_PRESERVE of it with another list is NULL too. The
+// converter uses it for such a list that is an operand of a concatenation.
+type EmptyAggregateListDialect interface {
+	// WriteNonNullAggregateList writes the list writeList writes, made empty
+	// where it is NULL. For MySQL: COALESCE(x, JSON_ARRAY()).
+	WriteNonNullAggregateList(w *strings.Builder, writeList func() error) error
 }
