@@ -18,4 +18,111 @@
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
 
-[]
+- id: arrays/size_concatenation
+  dialects: [postgresql, mysql, duckdb, bigquery, spark]
+  reason: "size(a + b) is wrapped in COALESCE(..., 0); v0.21.0 expects none."
+- id: comprehensions/exists_negated_element_vs_conditional
+  dialects: [spark]
+  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
+- id: comprehensions/exists_negated_element_vs_conditional_null_condition
+  dialects: [spark]
+  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
+- id: comprehensions/exists_negated_element_vs_missing_key
+  dialects: [spark]
+  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
+- id: comprehensions/exists_negated_element_vs_missing_key_arithmetic
+  dialects: [spark]
+  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
+- id: comprehensions/exists_negated_list_elements
+  dialects: [spark]
+  reason: "Spark compares list-valued elements with = instead of <=> inside a below-top exists()."
+- id: comprehensions/exists_not_equals_missing_key
+  dialects: [spark]
+  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
+- id: durations/duration_in_list
+  dialects: [mysql, sqlite, opensearch]
+  reason: "A duration in in is converted on MySQL, SQLite and OpenSearch instead of refused."
+- id: durations/timestamp_minus_duration_sum
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "A timestamp moved by a sum of durations is not moved step by step with each duration's sign."
+- id: durations/timestamp_plus_conditional_duration
+  dialects: [mysql, bigquery]
+  reason: "A conditional duration: BigQuery writes TIMESTAMP_ADD of a CASE; MySQL converts instead of refusing."
+- id: durations/timestamp_plus_duration_sum
+  dialects: [sqlite, bigquery, opensearch]
+  reason: "A timestamp moved by a sum of durations is not moved step by step with each duration's sign."
+- id: json/json_dyn_list_exists_negated_concat
+  dialects: [spark]
+  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
+- id: json/json_dyn_list_exists_not_equals_expression
+  dialects: [spark]
+  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
+- id: json/json_dyn_list_filter_size_zero
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: "No size() guard on filter() of a JSON key list that may be NULL."
+- id: json/json_dyn_list_nested_exists_negated_concat
+  dialects: [spark]
+  reason: "Spark: an element compared with an operand CEL may reject has no CASE WHEN F(e) THEN x <=> e END test."
+- id: json/json_int_divided
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: "A JSON int in / is not cast to the dialect's integer type (and / is not the integer form)."
+- id: json/json_int_divided_negative
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: "A JSON int in / is not cast to the dialect's integer type (and / is not the integer form)."
+- id: json/json_int_in_timestamp
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  reason: "A JSON int in the argument of timestamp() is not cast to the dialect's integer type; MySQL writes FROM_UNIXTIME."
+- id: json/json_int_timestamp
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "A JSON int in the argument of timestamp() is not cast to the dialect's integer type; MySQL writes FROM_UNIXTIME."
+- id: json/json_repeated_list_filter_size_zero_null
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: "No size() guard on map()/filter() of a list that may be NULL (repeated JSON column, split)."
+- id: json/json_repeated_list_map_size_zero_null
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: "No size() guard on map()/filter() of a list that may be NULL (repeated JSON column, split)."
+- id: operators/int_division
+  dialects: [mysql, duckdb, bigquery, spark]
+  reason: "Integer / is written as /, which does not truncate on this dialect; v0.21.0 expects DIV / // / DIV() / div."
+- id: operators/int_division_by_expression
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "A divisor that is not an int literal is not wrapped in NULLIF(d, 0) (v0.21.0, Integer division)."
+- id: operators/int_division_by_zero
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "A literal 0 divisor is not refused with invalid-arguments (v0.21.0, Integer division)."
+- id: operators/int_division_in_arithmetic
+  dialects: [mysql, duckdb, bigquery, spark]
+  reason: "Integer / is written as /, which does not truncate on this dialect; v0.21.0 expects DIV / // / DIV() / div."
+- id: operators/int_division_negative
+  dialects: [mysql, duckdb, bigquery, spark]
+  reason: "Integer / is written as /, which does not truncate on this dialect; v0.21.0 expects DIV / // / DIV() / div."
+- id: operators/int_modulo_by_expression
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "A divisor that is not an int literal is not wrapped in NULLIF(d, 0) (v0.21.0, Integer division)."
+- id: operators/int_modulo_by_zero
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+  reason: "A literal 0 divisor is not refused with invalid-arguments (v0.21.0, Integer division)."
+- id: operators/int_modulo_negative
+  dialects: [opensearch]
+  reason: "OpenSearch writes MOD(), which does not take the sign of the dividend; v0.21.0 expects a % b."
+- id: operators/modulo
+  dialects: [opensearch]
+  reason: "OpenSearch writes MOD(), which does not take the sign of the dividend; v0.21.0 expects a % b."
+- id: strings/split_filter_size_zero_null
+  dialects: [postgresql, duckdb, bigquery]
+  reason: "No size() guard on map()/filter() of a list that may be NULL (repeated JSON column, split)."
+- id: timestamps/timestamp_of_int_compare
+  dialects: [mysql]
+  reason: "MySQL timestamp(n) is FROM_UNIXTIME(n); v0.21.0 expects TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND."
+- id: timestamps/timestamp_of_int_division
+  dialects: [mysql, duckdb, bigquery, spark]
+  reason: "Integer / is written as /, which does not truncate on this dialect; v0.21.0 expects DIV / // / DIV() / div."
+- id: timestamps/timestamp_of_int_expression
+  dialects: [mysql]
+  reason: "MySQL timestamp(n) is FROM_UNIXTIME(n); v0.21.0 expects TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND."
+- id: timestamps/timestamp_of_int_getFullYear
+  dialects: [mysql]
+  reason: "MySQL timestamp(n) is FROM_UNIXTIME(n); v0.21.0 expects TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND."
+- id: timestamps/timestamp_of_negative_int_getFullYear
+  dialects: [mysql]
+  reason: "MySQL timestamp(n) is FROM_UNIXTIME(n); v0.21.0 expects TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND."

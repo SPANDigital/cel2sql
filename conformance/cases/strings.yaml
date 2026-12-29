@@ -1117,3 +1117,26 @@
   rows:
     dataset: people
     ids: [3]
+
+- id: strings/split_filter_size_zero_null
+  note: |-
+    size() of filter() of a split. Rows 11 and 12 are named a, whose split is [a], filtered to the empty list. Row 29's name is NULL, CEL's null, and CEL fails on split() of it. The split of a NULL string is NULL, the subquery over it gives no rows, and without a guard the size was 0 and row 29 selected (PostgreSQL 16 and 17, DuckDB 1.4.5, 1.5.6 and 2.0.0). The guard tests the split as the comprehension reads it (SPEC.md, "NULL list columns"); on BigQuery too, where SPLIT of NULL is NULL and UNNEST of it gives no rows. Spark's filter() of a NULL array is NULL. MySQL and SQLite have no split, and OpenSearch has no filter().
+  cel: |-
+    size(name.split(" ").filter(w, w != "a")) == 0
+  env: default
+  requires: [strings-ext]
+  sql:
+    postgresql: |-
+      CASE WHEN regexp_split_to_array(name, '***=' || ' ') IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT w FROM UNNEST(regexp_split_to_array(name, '***=' || ' ')) AS w WHERE w IS DISTINCT FROM 'a'), 1), 0) END = 0
+    duckdb: |-
+      CASE WHEN STRING_SPLIT(name, ' ') IS NOT NULL THEN COALESCE(array_length(ARRAY(SELECT w FROM UNNEST(STRING_SPLIT(name, ' ')) AS _t(w) WHERE w IS DISTINCT FROM 'a')), 0) END = 0
+    bigquery: |-
+      CASE WHEN SPLIT(name, ' ') IS NOT NULL THEN ARRAY_LENGTH(ARRAY(SELECT w FROM UNNEST(SPLIT(name, ' ')) AS w WHERE w IS DISTINCT FROM 'a')) END = 0
+    spark: |-
+      array_size(filter(split(name, ' '), w -> NOT (w <=> 'a'))) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [mysql, sqlite, opensearch]
+  rows:
+    dataset: people
+    ids: [11, 12]
