@@ -287,7 +287,7 @@ func (con *converter) guardsListColumn(iterRange *exprpb.Expr, membership bool) 
 		}
 		return true
 	}
-	if !(con.isListColumn(iterRange) || con.isNativeListField(iterRange)) || !con.listColumnsMayBeNull() {
+	if !con.isListColumn(iterRange) && !con.isNativeListField(iterRange) || !con.listColumnsMayBeNull() {
 		return false
 	}
 	if membership {
@@ -319,17 +319,6 @@ func (con *converter) isNativeListField(expr *exprpb.Expr) bool {
 	}
 	field, found := s.FindField(sel.GetField())
 	return found && field.Repeated && !field.IsJSON && !field.IsJSONB && !isJSONSQLType(field.Type)
-}
-
-// builtListColumn returns the list that map() or filter() expr, nested in
-// others or not, ranges over at the bottom: string_list for
-// string_list.map(x, f).filter(y, p). For an expr that is not a comprehension
-// it returns expr.
-func builtListColumn(expr *exprpb.Expr) *exprpb.Expr {
-	for expr.GetComprehensionExpr() != nil {
-		expr = expr.GetComprehensionExpr().GetIterRange()
-	}
-	return expr
 }
 
 // writeListColumnGuarded writes what write writes, in

@@ -160,5 +160,4 @@ func TestMySQLAnyOfIsComparedOutsideTheAssertedShapes(t *testing.T) {
 			pgd: {sql: "NOT NOT (" + guard + "TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) END)"},
 		},
 	})
-
 }
