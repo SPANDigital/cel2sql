@@ -550,6 +550,10 @@ type converter struct {
 	// argument of timestamp() of an int, is written: a JSON int in it is
 	// cast to the dialect's integer type (division.go).
 	jsonIntCast bool
+	// intDivisionOperand is set while an operand of / between ints is
+	// written on a dialect whose timestamp accessors are numeric: an
+	// accessor in it is cast to the dialect's integer type (division.go).
+	intDivisionOperand bool
 	// inListColumnGuard is set while writeCallBinary writes a membership in
 	// a list column inside the guard it has written for it.
 	inListColumnGuard bool
@@ -828,8 +832,15 @@ func (con *converter) visitCall(expr *exprpb.Expr) error {
 	fun := c.GetFunction()
 	// A JSON int is cast only through the arithmetic that forms an operand
 	// of integer division or the argument of timestamp() (division.go).
+	if con.intDivisionOperand && isTimestampAccessor(expr) {
+		defer con.enterJSONIntCast(false)()
+		return con.writeIntegerAccessor(expr)
+	}
 	if con.jsonIntCast && !isArithmeticOperator(fun) {
 		defer con.enterJSONIntCast(false)()
+	}
+	if con.intDivisionOperand && !isArithmeticOperator(fun) {
+		defer con.enterIntDivisionOperand(false)()
 	}
 	if (fun == operators.Divide || fun == operators.Modulo) && con.isIntDivision(expr) {
 		return con.writeIntDivision(expr)

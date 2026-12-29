@@ -833,3 +833,8 @@ func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) er
 // ListMembershipPropagatesNull returns true: membership in a NULL list column
 // is NULL. It implements dialect.ListMembershipNullPropagator.
 func (d *Dialect) ListMembershipPropagatesNull() bool { return true }
+
+// AccessorsAreNumeric returns true: EXTRACT is a numeric on PostgreSQL 14 and
+// later, which / divides exactly, so an accessor in an operand of CEL's / of
+// two ints is cast to BIGINT. It implements dialect.NumericAccessorsDialect.
+func (d *Dialect) AccessorsAreNumeric() bool { return true }

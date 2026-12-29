@@ -3,6 +3,7 @@ package cel2sql_test
 import (
 	"testing"
 
+	"cel.dev/cel-go/cel"
 	"github.com/stretchr/testify/require"
 
 	"github.com/spandigital/cel2sql/v4"
@@ -175,6 +176,53 @@ func TestSparkElementFailureTest(t *testing.T) {
 		},
 		`![["a"]].exists(l, l == tags + ["b"])`: {
 			spark.New(): {sql: `NOT exists(array(array('a')), l -> CASE WHEN tags || array('b') IS NOT NULL THEN l <=> tags || array('b') END)`},
+		},
+	})
+}
+
+// Review of the v0.21.0 sync (PR #276): a JSON uint is cast to the dialect's
+// unsigned type; an accessor that is more than one SQL term keeps its
+// grouping as an operand of integer division; and on PostgreSQL, whose
+// EXTRACT is a numeric, an accessor in an operand of / is cast to BIGINT so
+// that the division truncates, at any depth of the arithmetic.
+func TestIntegerDivisionReviewFollowUps(t *testing.T) {
+	env, err := cel.NewEnv(cel.Variable("ucounts", cel.MapType(cel.StringType, cel.UintType)))
+	require.NoError(t, err)
+	runFixes(t, env, []cel2sql.ConvertOption{cel2sql.WithJSONVariables("ucounts")}, map[string]map[dialect.Dialect]fixWant{
+		`ucounts.big / 2u == 4611686018427387904u`: {
+			mysql.New():    {sql: `CAST(ucounts->>'$.big' AS UNSIGNED) DIV 2 = 4611686018427387904`},
+			duckdb.New():   {sql: `CAST(ucounts->>'big' AS UBIGINT) // 2 = 4611686018427387904`},
+			postgres.New(): {sql: `CAST(ucounts->>'big' AS BIGINT) / 2 = 4611686018427387904`},
+		},
+	})
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`created_at.getMonth() / 2 == 2`: {
+			postgres.New():   {sql: `CAST(EXTRACT(MONTH FROM created_at) - 1 AS BIGINT) / 2 = 2`},
+			mysql.New():      {sql: `(EXTRACT(MONTH FROM created_at) - 1) DIV 2 = 2`},
+			sqlite.New():     {sql: `(CAST(strftime('%m', created_at) AS INTEGER) - 1) / 2 = 2`},
+			duckdb.New():     {sql: `(EXTRACT(MONTH FROM created_at) - 1) // 2 = 2`},
+			spark.New():      {sql: `(EXTRACT(MONTH FROM created_at) - 1) div 2 = 2`},
+			opensearch.New(): {sql: `(EXTRACT(MONTH FROM created_at) - 1) / 2 = 2`},
+		},
+		`created_at.getDayOfWeek() % 2 == 1`: {
+			mysql.New():      {sql: `MOD(DAYOFWEEK(created_at) - 1, 2) = 1`},
+			postgres.New():   {sql: `MOD(EXTRACT(DOW FROM created_at), 2) = 1`},
+			opensearch.New(): {sql: `(DAYOFWEEK(created_at) - 1) % 2 = 1`},
+		},
+		`created_at.getFullYear() / 100 == 20`: {
+			postgres.New(): {sql: `CAST(EXTRACT(YEAR FROM created_at) AS BIGINT) / 100 = 20`},
+			duckdb.New():   {sql: `EXTRACT(YEAR FROM created_at) // 100 = 20`},
+		},
+		`(created_at.getFullYear() + 1) / 100 == 20`: {
+			postgres.New(): {sql: `(CAST(EXTRACT(YEAR FROM created_at) AS BIGINT) + 1) / 100 = 20`},
+		},
+		`age / (created_at.getMonth() + 1) == 1`: {
+			postgres.New(): {sql: `age / NULLIF(CAST(EXTRACT(MONTH FROM created_at) - 1 AS BIGINT) + 1, 0) = 1`},
+			mysql.New():    {sql: `age DIV NULLIF((EXTRACT(MONTH FROM created_at) - 1) + 1, 0) = 1`},
+		},
+		// Only / is affected: MOD of a numeric keeps the sign of the dividend.
+		`created_at.getFullYear() * 2 > 1`: {
+			postgres.New(): {sql: `EXTRACT(YEAR FROM created_at) * 2 > 1`},
 		},
 	})
 }

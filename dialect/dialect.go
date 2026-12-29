@@ -1053,3 +1053,14 @@ type TimestampIntervalValueWriter interface {
 	// no interval value.
 	WriteTimestampIntervalValue(w *strings.Builder, op string, writeTS, writeInterval func() error) error
 }
+
+// NumericAccessorsDialect is an optional interface for a dialect whose
+// timestamp accessors are written with a numeric type that / does not
+// truncate: PostgreSQL's EXTRACT is a numeric (PostgreSQL 14 and later), so
+// EXTRACT(YEAR FROM x) / 100 is 20.24 for 2024. In an operand of CEL's / of
+// two ints such an accessor is cast to the dialect's integer type
+// (conformance SPEC.md, "Integer division").
+type NumericAccessorsDialect interface {
+	// AccessorsAreNumeric reports whether the accessors are numeric.
+	AccessorsAreNumeric() bool
+}

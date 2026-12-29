@@ -78,15 +78,53 @@ func (con *converter) isJSONIntAccess(expr *exprpb.Expr) bool {
 }
 
 // writeJSONInt writes the JSON int expr cast to the dialect's integer type:
-// CAST(x->>'k' AS BIGINT). A cast is one term and takes no parentheses. On a
-// search-query dialect the value is a long already, and keeps the numeric
-// form of writeJSONNumber.
+// CAST(x->>'k' AS BIGINT), and for a uint the dialect's unsigned type where it
+// has one (UNSIGNED on MySQL, UBIGINT on DuckDB), so that a value above the
+// largest signed integer keeps its sign. A cast is one term and takes no
+// parentheses. On a search-query dialect the value is a long already, and
+// keeps the numeric form of writeJSONNumber.
 func (con *converter) writeJSONInt(fun string, expr *exprpb.Expr) error {
 	if con.searchQuery() {
 		return con.writeJSONNumeric(fun, expr)
 	}
+	typeName := "int"
+	if con.getType(expr).GetPrimitive() == exprpb.Type_UINT64 {
+		typeName = "uint"
+	}
 	con.str.WriteString("CAST(")
 	if err := con.visit(expr); err != nil {
+		return err
+	}
+	con.str.WriteString(" AS ")
+	con.dialect.WriteTypeName(&con.str, typeName)
+	con.str.WriteString(")")
+	return nil
+}
+
+// enterIntDivisionOperand sets converter.intDivisionOperand to on, and
+// returns the function that restores it.
+func (con *converter) enterIntDivisionOperand(on bool) func() {
+	saved := con.intDivisionOperand
+	con.intDivisionOperand = on
+	return func() { con.intDivisionOperand = saved }
+}
+
+// numericAccessors reports whether the dialect's timestamp accessors are
+// written with a numeric type that / does not truncate
+// (dialect.NumericAccessorsDialect).
+func (con *converter) numericAccessors() bool {
+	d, ok := con.dialect.(dialect.NumericAccessorsDialect)
+	return ok && d.AccessorsAreNumeric()
+}
+
+// writeIntegerAccessor writes the timestamp accessor expr, an operand at any
+// depth of the arithmetic of an operand of / between ints, cast to the
+// dialect's integer type, so that the division truncates: PostgreSQL's
+// EXTRACT is a numeric, and EXTRACT(YEAR FROM x) / 100 is 20.24 for 2024.
+func (con *converter) writeIntegerAccessor(expr *exprpb.Expr) error {
+	defer con.enterIntDivisionOperand(false)()
+	con.str.WriteString("CAST(")
+	if err := con.visitCall(expr); err != nil {
 		return err
 	}
 	con.str.WriteString(" AS ")
@@ -95,17 +133,23 @@ func (con *converter) writeJSONInt(fun string, expr *exprpb.Expr) error {
 	return nil
 }
 
-// writeIntDivisionOperand writes an operand of / or % between ints, in
-// parentheses if paren says so; a JSON value is cast or converted to a number
-// instead, and needs none.
-func (con *converter) writeIntDivisionOperand(fun string, operand, other *exprpb.Expr, paren bool) error {
+// writeIntDivisionOperand writes an operand of / or % between ints. As an
+// operand of an infix operator it is in parentheses if paren says so, and an
+// accessor that is not one SQL term is in parentheses too (visitOperand):
+// EXTRACT(MONTH FROM x) - 1 / 2 would divide the 1. As a function argument
+// (argument set) it needs none. A JSON value is cast or converted to a number
+// instead, and needs none either.
+func (con *converter) writeIntDivisionOperand(fun string, operand, other *exprpb.Expr, paren, argument bool) error {
 	if con.isJSONIntAccess(operand) {
 		return con.writeJSONInt(fun, operand)
 	}
 	if con.isJSONNumberOperand(fun, operand, other) {
 		return con.writeJSONNumber(fun, operand)
 	}
-	return con.visitMaybeNested(operand, paren)
+	if argument {
+		return con.visit(operand)
+	}
+	return con.visitOperand(fun, operand, paren)
 }
 
 // writeIntDivisor writes the divisor of / or % between ints: an int literal
@@ -116,7 +160,7 @@ func (con *converter) writeIntDivisor(fun string, divisor, dividend *exprpb.Expr
 		return con.visitMaybeNested(divisor, paren)
 	}
 	con.str.WriteString("NULLIF(")
-	if err := con.writeIntDivisionOperand(fun, divisor, dividend, false); err != nil {
+	if err := con.writeIntDivisionOperand(fun, divisor, dividend, false, true); err != nil {
 		return err
 	}
 	con.str.WriteString(", 0)")
@@ -136,6 +180,7 @@ func (con *converter) writeIntDivision(expr *exprpb.Expr) error {
 		return err
 	}
 	defer con.enterJSONIntCast(true)()
+	defer con.enterIntDivisionOperand(fun == operators.Divide && con.numericAccessors())()
 
 	name, function := "/", false
 	if fun == operators.Modulo {
@@ -150,7 +195,7 @@ func (con *converter) writeIntDivision(expr *exprpb.Expr) error {
 	if function {
 		con.str.WriteString(name)
 		con.str.WriteString("(")
-		if err := con.writeIntDivisionOperand(fun, lhs, rhs, false); err != nil {
+		if err := con.writeIntDivisionOperand(fun, lhs, rhs, false, true); err != nil {
 			return err
 		}
 		con.str.WriteString(", ")
@@ -169,7 +214,7 @@ func (con *converter) writeIntDivision(expr *exprpb.Expr) error {
 		lhsParen = lhsParen || con.searchOperandNeedsParens(fun, lhs)
 		rhsParen = rhsParen || con.searchOperandNeedsParens(fun, rhs)
 	}
-	if err := con.writeIntDivisionOperand(fun, lhs, rhs, lhsParen); err != nil {
+	if err := con.writeIntDivisionOperand(fun, lhs, rhs, lhsParen, false); err != nil {
 		return err
 	}
 	con.str.WriteString(" ")
