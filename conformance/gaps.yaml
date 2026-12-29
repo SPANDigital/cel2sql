@@ -23,9 +23,6 @@
 - id: arrays/concatenation_null_list_membership
   dialects: [postgresql]
   reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Observed: wrong rows on PostgreSQL 17."
-- id: arrays/schema_list_membership_negated_null
-  dialects: [sqlite, duckdb]
-  reason: "A native repeated field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on SQLite, wrong rows on DuckDB 2.0.1."
 - id: arrays/size_concatenation
   dialects: [postgresql]
   reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Text-only (no engine runs it wrong)."
@@ -68,24 +65,69 @@
 - id: comprehensions/map_to_lists_size
   dialects: [bigquery]
   reason: "List of lists: PostgreSQL size() is CARDINALITY (counts every element), BigQuery converts instead of refusing. Text-only (not engine-run)."
-- id: comprehensions/schema_list_all_null
-  dialects: [postgresql, mysql, sqlite, duckdb]
-  reason: "A native repeated field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1."
-- id: comprehensions/schema_list_exists_negated_null
-  dialects: [postgresql, mysql, sqlite, duckdb]
-  reason: "A native repeated field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1."
-- id: comprehensions/schema_list_filter_size_null
-  dialects: [postgresql, mysql, sqlite, duckdb]
-  reason: "A native repeated field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1."
-- id: json/json_repeated_list_all_null
+- id: json/json_array_all
   dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
-  reason: "A repeated JSON field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
-- id: json/json_repeated_list_exists_negated_null
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_all_conditional
   dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
-  reason: "A repeated JSON field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
-- id: json/json_repeated_list_membership_negated_null
-  dialects: [postgresql, sqlite, duckdb, bigquery]
-  reason: "A repeated JSON field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on SQLite, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_all_disjunction
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_all_equals_false
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_all_missing_field
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_all_negated
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_all_negated_conjunction
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_all_negated_disjunction
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_all_not_equals_false
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_exists_conditional
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_exists_equals_false_negated
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_exists_equals_true
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_exists_negated
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_exists_negated_conjunction
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_exists_negated_disjunction
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_exists_negated_in_disjunction
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_exists_negated_missing_field
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_exists_not_equals_true
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_exists_one_negated
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_array_objects_field_in_empty_list_negated
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
+- id: json/json_dyn_list_exists_all_outer_element_conditional
+  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
+  reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
 - id: operators/list_concat_columns_in
   dialects: [postgresql]
   reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Text-only (no engine runs it wrong)."

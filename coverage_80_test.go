@@ -423,52 +423,52 @@ func TestVisitAllComprehension_EdgeCases(t *testing.T) {
 		{
 			name:     "all with empty array behavior",
 			expr:     "data.numbers.all(x, x < 0)",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x < 0))",
+			expected: "CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x < 0)) END",
 		},
 		{
 			name:     "all with complex OR condition",
 			expr:     "data.numbers.all(x, x < 10 || x > 100)",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x < 10 OR x > 100))",
+			expected: "CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x < 10 OR x > 100)) END",
 		},
 		{
 			name:     "all with multiple AND conditions",
 			expr:     "data.numbers.all(x, x > 0 && x < 100 && x % 2 == 0)",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0 AND x < 100 AND MOD(x, 2) = 0))",
+			expected: "CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0 AND x < 100 AND MOD(x, 2) = 0)) END",
 		},
 		{
 			name:     "all with nested parentheses",
 			expr:     "data.numbers.all(x, ((x > 5) && (x < 50)) || (x == 100))",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 5 AND x < 50 OR x IS NOT DISTINCT FROM 100))",
+			expected: "CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 5 AND x < 50 OR x IS NOT DISTINCT FROM 100)) END",
 		},
 		{
 			name:     "all with string operations",
 			expr:     "data.tags.all(t, t.startsWith('valid') && t.size() > 5)",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.tags) AS t WHERE NOT (t LIKE 'valid%' ESCAPE E'\\\\' AND LENGTH(t) > 5))",
+			expected: "CASE WHEN data.tags IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.tags) AS t WHERE NOT (t LIKE 'valid%' ESCAPE E'\\\\' AND LENGTH(t) > 5)) END",
 		},
 		{
 			name:     "all with negation",
 			expr:     "data.numbers.all(x, !(x < 0))",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (NOT (x < 0)))",
+			expected: "CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (NOT (x < 0))) END",
 		},
 		{
 			name:     "nested all operations",
 			expr:     "data.numbers.all(x, x > 0) && data.numbers.all(y, y < 100)",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0)) AND NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS y WHERE NOT (y < 100))",
+			expected: "CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0)) END AND CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS y WHERE NOT (y < 100)) END",
 		},
 		{
 			name:     "all with comparison to field",
 			expr:     "data.numbers.all(x, x >= data.min_value)",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x >= data.min_value))",
+			expected: "CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x >= data.min_value)) END",
 		},
 		{
 			name:     "all with inequality",
 			expr:     "data.numbers.all(x, x != 0)",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x IS DISTINCT FROM 0))",
+			expected: "CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x IS DISTINCT FROM 0)) END",
 		},
 		{
 			name:     "all in ternary expression",
 			expr:     "data.numbers.all(x, x > 0) ? 'valid' : 'invalid'",
-			expected: "CASE NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0)) WHEN TRUE THEN 'valid' WHEN FALSE THEN 'invalid' END",
+			expected: "CASE CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0)) END WHEN TRUE THEN 'valid' WHEN FALSE THEN 'invalid' END",
 		},
 	}
 
@@ -540,7 +540,7 @@ func TestVisitFilterComprehension_EdgeCases(t *testing.T) {
 		{
 			name:     "filter then check size",
 			expr:     "data.numbers.filter(x, x > 0).size() == 0",
-			expected: "COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(data.numbers) AS x WHERE x > 0), 1), 0) = 0",
+			expected: "CASE WHEN data.numbers IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(data.numbers) AS x WHERE x > 0), 1), 0) END = 0",
 		},
 	}
 
@@ -601,7 +601,7 @@ func TestVisitExistsComprehension_EdgeCases(t *testing.T) {
 		{
 			name:     "exists in negated expression",
 			expr:     "!data.numbers.exists(x, x < 0) && data.numbers.size() > 0",
-			expected: "NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE x < 0) AND COALESCE(ARRAY_LENGTH(data.numbers, 1), 0) > 0",
+			expected: "NOT (CASE WHEN data.numbers IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE x < 0) END) AND COALESCE(ARRAY_LENGTH(data.numbers, 1), 0) > 0",
 		},
 		{
 			name:     "exists with field comparison",

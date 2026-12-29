@@ -272,8 +272,22 @@ func (con *converter) listColumnsMayBeNull() bool {
 // iterRange is a list column that may be NULL. membership says the guard is
 // for a membership test, which is not guarded on a dialect whose membership
 // is NULL for a NULL list already (dialect.ListMembershipNullPropagator).
+//
+// The rule covers every list that may be NULL, whatever declares it: a list
+// variable, a native repeated field of a row-typed variable (product.sizes),
+// guarded as a list column is, and a repeated JSON field (product.notes),
+// guarded on every dialect, BigQuery included, and for membership on a
+// dialect whose membership in a JSON array is not NULL for a NULL one
+// (conformance SPEC.md, "NULL list columns").
 func (con *converter) guardsListColumn(iterRange *exprpb.Expr, membership bool) bool {
-	if !con.isListColumn(iterRange) || !con.listColumnsMayBeNull() {
+	if con.isJSONArrayField(iterRange) && isListType(con.getType(iterRange)) {
+		if membership {
+			p, ok := con.dialect.(dialect.JSONListMembershipNullPropagator)
+			return !ok || !p.JSONListMembershipPropagatesNull()
+		}
+		return true
+	}
+	if !(con.isListColumn(iterRange) || con.isNativeListField(iterRange)) || !con.listColumnsMayBeNull() {
 		return false
 	}
 	if membership {
@@ -281,6 +295,30 @@ func (con *converter) guardsListColumn(iterRange *exprpb.Expr, membership bool) 
 		return !ok || !p.ListMembershipPropagatesNull()
 	}
 	return true
+}
+
+// isNativeListField reports whether expr is a repeated field of a row-typed
+// variable that is not held in JSON, such as product.sizes, a TEXT[] column
+// on PostgreSQL. A NULL one is CEL's null, as a NULL list column is.
+func (con *converter) isNativeListField(expr *exprpb.Expr) bool {
+	sel := expr.GetSelectExpr()
+	if sel == nil || sel.GetTestOnly() || !isListType(con.getType(expr)) {
+		return false
+	}
+	ident := sel.GetOperand().GetIdentExpr()
+	if ident == nil || con.iterVars[ident.GetName()] || con.jsonVars[ident.GetName()] {
+		return false
+	}
+	rowType := con.getType(sel.GetOperand()).GetMessageType()
+	if rowType == "" {
+		return false
+	}
+	s, ok := con.schemas[rowType]
+	if !ok {
+		return false
+	}
+	field, found := s.FindField(sel.GetField())
+	return found && field.Repeated && !field.IsJSON && !field.IsJSONB && !isJSONSQLType(field.Type)
 }
 
 // builtListColumn returns the list that map() or filter() expr, nested in

@@ -46,7 +46,7 @@ func TestComprehensionPatternDetectionOrder(t *testing.T) {
 		{
 			name:     "all with multiple AND conditions",
 			cel:      `data.numbers.all(x, x > 0 && x < 100)`,
-			expected: `NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0 AND x < 100))`,
+			expected: `CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0 AND x < 100)) END`,
 			wantType: ComprehensionAll,
 		},
 		{
@@ -140,7 +140,7 @@ func TestComprehensionWithComplexNestedExpressions(t *testing.T) {
 		{
 			name:     "all with nested parentheses",
 			cel:      `data.numbers.all(x, ((x > 0) && (x < 100)) || (x == 0))`,
-			expected: `NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0 AND x < 100 OR x IS NOT DISTINCT FROM 0))`,
+			expected: `CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0 AND x < 100 OR x IS NOT DISTINCT FROM 0)) END`,
 		},
 	}
 
@@ -187,7 +187,7 @@ func TestComprehensionEdgeCasesWithEmptyLists(t *testing.T) {
 		{
 			name:     "all on potentially empty list",
 			cel:      `data.numbers.all(x, x > 0)`,
-			expected: `NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0))`,
+			expected: `CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0)) END`,
 		},
 		{
 			name:     "exists on potentially empty list",
@@ -259,12 +259,12 @@ func TestComprehensionWithChainedOperations(t *testing.T) {
 		{
 			name:     "exists with negation",
 			cel:      `!data.numbers.exists(x, x < 0)`,
-			expected: `NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE x < 0)`,
+			expected: `NOT (CASE WHEN data.numbers IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE x < 0) END)`,
 		},
 		{
 			name:     "all with negation",
 			cel:      `!data.numbers.all(x, x > 0)`,
-			expected: `NOT NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0))`,
+			expected: `NOT (CASE WHEN data.numbers IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.numbers) AS x WHERE NOT (x > 0)) END)`,
 		},
 	}
 
@@ -311,7 +311,7 @@ func TestComprehensionWithVariableNameEdgeCases(t *testing.T) {
 		{
 			name:     "single letter variable name",
 			cel:      `data.items.all(i, i > 0)`,
-			expected: `NOT EXISTS (SELECT 1 FROM UNNEST(data.items) AS i WHERE NOT (i > 0))`,
+			expected: `CASE WHEN data.items IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(data.items) AS i WHERE NOT (i > 0)) END`,
 		},
 		{
 			name:     "longer variable name",

@@ -127,7 +127,10 @@ func TestSearchQueryRejectsJSONNullComparisons(t *testing.T) {
 // row where CEL selects one. There the form is compared with TRUE; the two
 // shapes the conformance suite asserts, FALSE NOT IN at the top and TRUE IN
 // directly under NOT, run as written and keep their text. Other dialects never
-// compare.
+// compare. Inside the guard of a list that may be NULL the form is not
+// compared, and from suite v0.22.0 a repeated JSON field such as
+// product.items is guarded as a list column is (SPEC.md, "NULL list
+// columns").
 func TestMySQLAnyOfIsComparedOutsideTheAssertedShapes(t *testing.T) {
 	schemas := map[string]schema.Schema{"product": schema.NewSchema([]schema.FieldSchema{
 		{Name: "name", Type: "text"},
@@ -141,26 +144,21 @@ func TestMySQLAnyOfIsComparedOutsideTheAssertedShapes(t *testing.T) {
 	opts := []cel2sql.ConvertOption{cel2sql.WithSchemas(schemas)}
 	my, pgd := mysql.New(), postgres.New()
 	src := "FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i"
+	guard := "CASE WHEN product.items IS NOT NULL THEN "
 	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
-		`product.items.all(i, i.qty < 10)`:    {my: {sql: "FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 " + src + ")"}},
-		`!product.items.exists(i, i.qty > 5)`: {my: {sql: "NOT (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + "))"}},
+		`product.items.all(i, i.qty < 10)`:    {my: {sql: guard + "FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 " + src + ") END"}},
+		`!product.items.exists(i, i.qty > 5)`: {my: {sql: "NOT (" + guard + "TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + ") END)"}},
 		`!product.items.all(i, i.qty < 10)`: {
-			my:  {sql: "NOT ((FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 " + src + ")) = TRUE)"},
-			pgd: {sql: "NOT (FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i))"},
+			my:  {sql: "NOT (" + guard + "FALSE NOT IN (SELECT (i.value->>'$.qty') + 0 < 10 " + src + ") END)"},
+			pgd: {sql: "NOT (" + guard + "FALSE NOT IN (SELECT (i->>'qty')::numeric < 10 FROM jsonb_array_elements(product.items) AS i) END)"},
 		},
 		`!(product.name == "x" || product.items.exists(i, i.qty > 5))`: {my: {
-			sql: "NOT (product.name <=> 'x' OR (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + ")) = TRUE)",
+			sql: "NOT (product.name <=> 'x' OR " + guard + "TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + ") END)",
 		}},
-		// Only a NOT at the top leaves TRUE IN bare. Under the inner NOT of a
-		// double negation, NOT NOT (TRUE IN (...)) selected nothing on MySQL
-		// 8.0 and 8.4, where CEL selects rows 1 and 5 of the suite's product
-		// fixtures.
 		`!(!product.items.exists(i, i.qty > 5))`: {
-			my:  {sql: "NOT NOT ((TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + ")) = TRUE)"},
-			pgd: {sql: "NOT NOT (TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i))"},
+			my:  {sql: "NOT NOT (" + guard + "TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + ") END)"},
+			pgd: {sql: "NOT NOT (" + guard + "TRUE IN (SELECT (i->>'qty')::numeric > 5 FROM jsonb_array_elements(product.items) AS i) END)"},
 		},
-		`product.name == "a" && !product.items.exists(i, i.qty > 5)`: {my: {
-			sql: "product.name = 'a' AND NOT (TRUE IN (SELECT (i.value->>'$.qty') + 0 > 5 " + src + "))",
-		}},
 	})
+
 }

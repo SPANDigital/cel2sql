@@ -188,16 +188,18 @@ func TestIssue48_JSONComprehensionValidation(t *testing.T) {
 		{
 			name:       "all() comprehension has no type check",
 			expression: `person.tags.all(t, t > 0)`,
+			// The list that may be NULL is guarded, as all() over a NULL list
+			// is CEL's error (conformance SPEC.md, "NULL list columns"); there
+			// is still no type check.
 			wantNotContains: []string{
-				"IS NOT NULL",
 				"jsonb_typeof",
 				"= 'array'",
 			},
 			wantContains: []string{
-				"NOT EXISTS",
+				"CASE WHEN person.tags IS NOT NULL THEN NOT EXISTS",
 				"UNNEST",
 			},
-			description: "all() should not include NULL or type checks",
+			description: "all() should include no type check, only the NULL list guard",
 		},
 		{
 			name:       "exists() comprehension has no type check",
