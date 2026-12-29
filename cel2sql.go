@@ -321,7 +321,7 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 
 	options.logger.Debug("starting CEL to SQL conversion")
 
-	if err := checkASTDepth(ast, options.maxDepth); err != nil {
+	if err := checkASTDepth(ast, options.maxDepth, options.dialect.ValidateFieldName); err != nil {
 		return "", err
 	}
 	checkedExpr, err := cel.AstToCheckedExpr(ast)
@@ -405,7 +405,7 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 
 	options.logger.Debug("starting parameterized CEL to SQL conversion")
 
-	if err := checkASTDepth(ast, options.maxDepth); err != nil {
+	if err := checkASTDepth(ast, options.maxDepth, options.dialect.ValidateFieldName); err != nil {
 		return nil, err
 	}
 
@@ -3681,6 +3681,9 @@ func (con *converter) visitJSONColumnReference(expr *exprpb.Expr) error {
 	if selectExpr := expr.GetSelectExpr(); selectExpr != nil {
 		operand := selectExpr.GetOperand()
 		field := selectExpr.GetField()
+		if err := con.dialect.ValidateFieldName(field); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
+		}
 
 		// Visit the operand (table name)
 		if err := con.visit(operand); err != nil {
@@ -3821,20 +3824,21 @@ func (con *converter) visitStructMap(expr *exprpb.Expr) error {
 // The list that a map or filter builds is written through
 // dialect.ListSubquerySourceWriter where the dialect has it.
 func (con *converter) writeComprehensionSource(iterRange *exprpb.Expr, iterVar string) error {
-	if lw, ok := con.dialect.(dialect.ListSubquerySourceWriter); ok {
-		handled, err := con.writeListSubquerySource(lw, iterRange)
-		if err != nil {
-			return err
-		}
-		if handled {
-			con.str.WriteString(" AS ")
-			con.str.WriteString(iterVar)
-			return nil
-		}
-	}
 	objectUse := con.objectIterVars[iterVar]
-	// The range is read in the scope around the comprehension.
+	// The range, a list-building comprehension (MySQL) included, is read in
+	// the scope around the comprehension.
 	return con.inOuterScope(iterVar, func(func(func() error) error) error {
+		if lw, ok := con.dialect.(dialect.ListSubquerySourceWriter); ok {
+			handled, err := con.writeListSubquerySource(lw, iterRange)
+			if err != nil {
+				return err
+			}
+			if handled {
+				con.str.WriteString(" AS ")
+				con.str.WriteString(iterVar)
+				return nil
+			}
+		}
 		return con.writeComprehensionRange(iterRange, iterVar, objectUse)
 	})
 }

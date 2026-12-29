@@ -103,7 +103,7 @@ func AnalyzeQuery(ast *cel.Ast, opts ...ConvertOption) (string, []IndexRecommend
 		advisor = postgres.New()
 	}
 
-	if err := checkASTDepth(ast, options.maxDepth); err != nil {
+	if err := checkASTDepth(ast, options.maxDepth, d.ValidateFieldName); err != nil {
 		return "", nil, err
 	}
 

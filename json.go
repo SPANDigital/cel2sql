@@ -176,13 +176,26 @@ func (con *converter) jsonArrayPathSteps(expr *exprpb.Expr) (func() error, []str
 	if operandIdent := operand.GetIdentExpr(); operandIdent != nil && !con.isJSONVariable(operandIdent.GetName()) {
 		tableName := operandIdent.GetName()
 		return func() error {
-			con.str.WriteString(tableName)
-			con.str.WriteString(".")
-			con.str.WriteString(field)
-			return nil
+			return con.writeTableColumn(tableName, field)
 		}, nil, nil
 	}
 	return func() error { return con.visit(operand) }, []string{field}, nil
+}
+
+// writeTableColumn writes table.column, the base of a JSON access that the
+// converter writes itself rather than through visitIdent and visitSelect, so
+// it validates both names as they do: a checked AST with unsafe names and a
+// matching schema would otherwise put them into the SQL unescaped.
+func (con *converter) writeTableColumn(table, column string) error {
+	for _, name := range []string{table, column} {
+		if err := con.dialect.ValidateFieldName(name); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
+		}
+	}
+	con.str.WriteString(table)
+	con.str.WriteString(".")
+	con.str.WriteString(column)
+	return nil
 }
 
 // buildJSONPathForArray constructs a JSON path for array operations, using -> throughout
@@ -210,11 +223,7 @@ func (con *converter) buildJSONPathForArray(expr *exprpb.Expr) error {
 	// (WithJSONVariables) is the JSON value itself, and falls through.
 	if operandIdent := operand.GetIdentExpr(); operandIdent != nil && !con.isJSONVariable(operandIdent.GetName()) {
 		// This is table.jsonfield - use normal table.field syntax for the base
-		tableName := operandIdent.GetName()
-		con.str.WriteString(tableName)
-		con.str.WriteString(".")
-		con.str.WriteString(field)
-		return nil
+		return con.writeTableColumn(operandIdent.GetName(), field)
 	}
 
 	// For other cases, visit the operand and add JSON operator
@@ -367,10 +376,7 @@ func (con *converter) jsonPathSteps(expr *exprpb.Expr) (func() error, []string, 
 	if operandSelect := operand.GetSelectExpr(); operandSelect != nil {
 		if tableName, columnName, ok := con.getTableAndFieldFromSelectChain(operand); ok && !con.isJSONVariable(tableName) {
 			return func() error {
-				con.str.WriteString(tableName)
-				con.str.WriteString(".")
-				con.str.WriteString(columnName)
-				return nil
+				return con.writeTableColumn(tableName, columnName)
 			}, []string{field}, nil
 		}
 		if con.shouldUseJSONPath(operandSelect.GetOperand(), operandSelect.GetField()) {
@@ -404,10 +410,7 @@ func (con *converter) buildJSONPathInternal(expr *exprpb.Expr, isFinalField bool
 			// This is table.column where column is JSON/JSONB
 			// Render as table.column without JSON operators, then add JSON operator for the current field
 			return con.dialect.WriteJSONFieldAccess(&con.str, func() error {
-				con.str.WriteString(tableName)
-				con.str.WriteString(".")
-				con.str.WriteString(columnName)
-				return nil
+				return con.writeTableColumn(tableName, columnName)
 			}, field, isFinalField)
 		}
 

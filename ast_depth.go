@@ -15,12 +15,15 @@ import (
 const astDepthFactor = 4
 
 // checkASTDepth fails with ErrMaxDepthExceeded where ast is deeper than
-// astDepthFactor times maxDepth. cel-go's conversion of an AST to protobuf
+// astDepthFactor times maxDepth, and with ErrInvalidFieldName where an
+// iteration variable's name fails validate (the dialect's
+// ValidateFieldName): every dialect writes it raw, as the alias of a source
+// or the parameter of a lambda. cel-go's conversion of an AST to protobuf
 // form (cel.AstToCheckedExpr), and the passes before the visitor, recurse
 // once per level, so an AST built by hand, which the CEL parser's own depth
 // limit never saw, could otherwise exhaust the stack before the visitor's
 // depth check. The walk is iterative, and visits each node once.
-func checkASTDepth(ast *cel.Ast, maxDepth int) error {
+func checkASTDepth(ast *cel.Ast, maxDepth int, validate func(string) error) error {
 	if ast == nil || ast.NativeRep() == nil {
 		return nil
 	}
@@ -66,6 +69,14 @@ func checkASTDepth(ast *cel.Ast, maxDepth int) error {
 			}
 		case celast.ComprehensionKind:
 			c := it.e.AsComprehension()
+			for _, name := range []string{c.IterVar(), c.IterVar2()} {
+				if name == "" {
+					continue
+				}
+				if err := validate(name); err != nil {
+					return fmt.Errorf("%w: iteration variable: %w", ErrInvalidFieldName, err)
+				}
+			}
 			push(c.IterRange())
 			push(c.AccuInit())
 			push(c.LoopCondition())

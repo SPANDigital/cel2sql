@@ -1,6 +1,7 @@
 package cel2sql_test
 
 import (
+	"errors"
 	"os"
 	"runtime/debug"
 	"strconv"
@@ -20,6 +21,8 @@ import (
 	"github.com/spandigital/cel2sql/v4/dialect/postgres"
 	"github.com/spandigital/cel2sql/v4/dialect/spark"
 	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
+	"github.com/spandigital/cel2sql/v4/pg"
+	"github.com/spandigital/cel2sql/v4/schema"
 )
 
 // Checks for conformance suite v0.23.0.
@@ -262,4 +265,138 @@ func TestDeepHandBuiltASTNeverExhaustsTheStack(t *testing.T) {
 		}
 		require.NoError(t, <-done, d.Name())
 	}
+}
+
+// unsafeName is a name the CEL parser rejects, which a checked AST from
+// elsewhere may still hold.
+const unsafeName = "x; DROP TABLE people; --"
+
+// renamed compiles expr and renames, in its checked AST, every identifier,
+// selected field and iteration variable named from to unsafeName.
+func renamed(t *testing.T, env *cel.Env, expr, from string) *cel.Ast {
+	const to = unsafeName
+	t.Helper()
+	ast, issues := env.Compile(expr)
+	require.NoError(t, issues.Err(), expr)
+	checked, err := cel.AstToCheckedExpr(ast)
+	require.NoError(t, err)
+	var walk func(e *exprpb.Expr)
+	walk = func(e *exprpb.Expr) {
+		if e == nil {
+			return
+		}
+		switch k := e.GetExprKind().(type) {
+		case *exprpb.Expr_IdentExpr:
+			if k.IdentExpr.GetName() == from {
+				k.IdentExpr.Name = to
+			}
+		case *exprpb.Expr_SelectExpr:
+			if k.SelectExpr.GetField() == from {
+				k.SelectExpr.Field = to
+			}
+			walk(k.SelectExpr.GetOperand())
+		case *exprpb.Expr_CallExpr:
+			walk(k.CallExpr.GetTarget())
+			for _, a := range k.CallExpr.GetArgs() {
+				walk(a)
+			}
+		case *exprpb.Expr_ListExpr:
+			for _, el := range k.ListExpr.GetElements() {
+				walk(el)
+			}
+		case *exprpb.Expr_ComprehensionExpr:
+			c := k.ComprehensionExpr
+			if c.GetIterVar() == from {
+				c.IterVar = to
+			}
+			for _, x := range []*exprpb.Expr{c.GetIterRange(), c.GetAccuInit(), c.GetLoopCondition(), c.GetLoopStep(), c.GetResult()} {
+				walk(x)
+			}
+		}
+	}
+	walk(checked.GetExpr())
+	for id, ref := range checked.GetReferenceMap() {
+		if ref.GetName() == from {
+			checked.ReferenceMap[id].Name = to
+		}
+	}
+	return cel.CheckedExprToAst(checked)
+}
+
+// A table, a field or an iteration variable whose name is not a safe SQL
+// identifier fails with ErrInvalidFieldName on every dialect, on the paths
+// that write the name themselves rather than through visitIdent and
+// visitSelect: the base of an index into a repeated JSON column, the source
+// of a comprehension over one, and the alias or lambda parameter of an
+// iteration variable (review of PR #280).
+func TestUnsafeNamesAreRefusedOnRawPaths(t *testing.T) {
+	const bad = unsafeName
+	fields := []pg.FieldSchema{
+		{Name: "notes", Type: "jsonb", IsJSON: true, IsJSONB: true, Repeated: true, ElementType: "text"},
+		{Name: "meta", Type: "jsonb", IsJSON: true, IsJSONB: true},
+		{Name: bad, Type: "jsonb", IsJSON: true, IsJSONB: true, Repeated: true, ElementType: "text"},
+	}
+	schemas := map[string]pg.Schema{"product": pg.NewSchema(fields)}
+	env, err := cel.NewEnv(cel.CustomTypeProvider(pg.NewTypeProvider(schemas)), cel.Variable("product", cel.ObjectType("product")))
+	require.NoError(t, err)
+	opts := []cel2sql.ConvertOption{cel2sql.WithSchemas(map[string]schema.Schema{"product": schemas["product"], bad: schemas["product"]})}
+	asts := map[string]*cel.Ast{
+		"table, index":            renamed(t, env, `product.notes[0] == "x"`, "product"),
+		"field, index":            renamed(t, env, `product.notes[0] == "x"`, "notes"),
+		"table, comprehension":    renamed(t, env, `product.notes.exists(n, n == "x")`, "product"),
+		"field, comprehension":    renamed(t, env, `product.notes.exists(n, n == "x")`, "notes"),
+		"iteration variable":      renamed(t, env, `product.notes.exists(n, n == "x")`, "n"),
+		"iteration variable 2":    renamed(t, env, `["a"].exists(n, n == "x")`, "n"),
+		"table, nested JSON":      renamed(t, env, `product.meta.a.b == "x"`, "product"),
+		"field, nested JSON":      renamed(t, env, `product.meta.a.b == "x"`, "meta"),
+		"table, has nested":       renamed(t, env, `has(product.meta.a.b)`, "product"),
+		"field, has nested":       renamed(t, env, `has(product.meta.a.b)`, "meta"),
+		"table, map over JSON":    renamed(t, env, `size(product.notes.map(n, n)) == 1`, "product"),
+		"iteration variable, map": renamed(t, env, `size(product.notes.map(n, n)) == 1`, "n"),
+	}
+	for name, ast := range asts {
+		for _, d := range allDialects() {
+			all := append([]cel2sql.ConvertOption{cel2sql.WithDialect(d)}, opts...)
+			sql, err := cel2sql.Convert(ast, all...)
+			require.NotContains(t, sql, "DROP", "%s on %s", name, d.Name())
+			if err != nil && !errors.Is(err, cel2sql.ErrInvalidFieldName) {
+				// A dialect that refuses the construct anyway may say so
+				// first; it must never write the name.
+				require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature, "%s on %s", name, d.Name())
+				continue
+			}
+			require.ErrorIs(t, err, cel2sql.ErrInvalidFieldName, "%s on %s", name, d.Name())
+			res, err := cel2sql.ConvertParameterized(ast, all...)
+			require.ErrorIs(t, err, cel2sql.ErrInvalidFieldName, "%s on %s", name, d.Name())
+			require.Nil(t, res)
+		}
+	}
+}
+
+// A comprehension's range is read in the scope around it on every source
+// path, the list-building subquery MySQL uses included: the inner map()
+// reads the JSON variable labels, not the outer iteration variable of the
+// same name (review of PR #280).
+func TestShadowedRangeOfABuiltList(t *testing.T) {
+	env, opts := v023Env(t)
+	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
+		`labels.map(x, x).exists(labels, labels == "x")`: {
+			postgres.New(): {sql: `EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM jsonb_array_elements_text(labels) AS x)) AS labels WHERE labels = 'x')`},
+			mysql.New():    {sql: `(SELECT COUNT(*) FROM (SELECT x.value AS value FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS x) AS labels WHERE labels.value = 'x') > 0`},
+			sqlite.New():   {sql: `EXISTS (SELECT 1 FROM json_each((SELECT json_group_array(x.value) FROM json_each(labels) AS x)) AS labels WHERE labels.value = 'x')`},
+			duckdb.New():   {sql: `EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(x))) AS _t(labels) WHERE labels = 'x')`},
+			bigquery.New(): {sql: `EXISTS (SELECT 1 FROM UNNEST(ARRAY(SELECT x FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS x)) AS labels WHERE labels = 'x')`},
+			spark.New():    {sql: `exists(transform(from_json(labels, 'ARRAY<STRING>'), x -> x), labels -> labels = 'x')`},
+		},
+		`size(labels.map(x, x).filter(labels, labels == "x")) == 1`: {
+			postgres.New(): {sql: `CASE WHEN labels IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT labels FROM UNNEST(ARRAY(SELECT x FROM jsonb_array_elements_text(labels) AS x)) AS labels WHERE labels = 'x'), 1), 0) END = 1`},
+			mysql.New():    {sql: `CASE WHEN labels IS NOT NULL THEN COALESCE(JSON_LENGTH((SELECT JSON_ARRAYAGG(labels.value) FROM (SELECT x.value AS value FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS x) AS labels WHERE labels.value = 'x')), 0) END = 1`},
+			sqlite.New():   {sql: `CASE WHEN labels IS NOT NULL THEN COALESCE(json_array_length((SELECT json_group_array(labels.value) FROM json_each((SELECT json_group_array(x.value) FROM json_each(labels) AS x)) AS labels WHERE labels.value = 'x')), 0) END = 1`},
+			spark.New():    {sql: `array_size(filter(transform(from_json(labels, 'ARRAY<STRING>'), x -> x), labels -> labels = 'x')) = 1`},
+		},
+	})
+	ast, issues := env.Compile(`labels.map(x, x).exists(labels, labels == "x")`)
+	require.NoError(t, issues.Err())
+	_, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(opensearch.New())}, opts...)...)
+	require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
 }
