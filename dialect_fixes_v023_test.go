@@ -400,3 +400,18 @@ func TestShadowedRangeOfABuiltList(t *testing.T) {
 	_, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(opensearch.New())}, opts...)...)
 	require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
 }
+
+// On PostgreSQL a JSON array source whose alias is the SQL name of a column
+// alias names its column too: status is written tag, so AS tag alone would
+// let tag = 'x' find the outer column (review of PR #280).
+func TestSourceAliasCollidesWithColumnAlias(t *testing.T) {
+	env, opts := v023Env(t)
+	env, err := env.Extend(cel.Variable("status", cel.StringType))
+	require.NoError(t, err)
+	opts = append(opts, cel2sql.WithColumnAliases(map[string]string{"status": "tag"}))
+	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
+		`doc.labels.exists(tag, tag == "x") && status == "other"`: {
+			postgres.New(): {sql: `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS tag(tag) WHERE tag = 'x') AND tag = 'other'`},
+		},
+	})
+}

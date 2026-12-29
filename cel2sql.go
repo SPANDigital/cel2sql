@@ -3903,9 +3903,10 @@ func (con *converter) writeJSONArraySource(isJSONB, asText bool, writeArray func
 	return nil
 }
 
-// isEnvironmentName reports whether name is known to be a variable of the
-// environment: a JSON variable (WithJSONVariables), a table of the schemas
-// (WithSchemas), or a variable the expression names outside any
+// isEnvironmentName reports whether name is known to be a name an outer
+// reference may be written with: a JSON variable (WithJSONVariables), a table
+// of the schemas (WithSchemas), the SQL name of a column alias
+// (WithColumnAliases), or a variable the expression names outside any
 // comprehension that binds it. The converter is not given the environment,
 // so a variable the expression does not name and no option declares is not
 // known.
@@ -3915,6 +3916,13 @@ func (con *converter) isEnvironmentName(name string) bool {
 	}
 	if _, ok := con.schemas[name]; ok {
 		return true
+	}
+	// A column alias (WithColumnAliases) is the SQL name a variable is
+	// written as, so an outer reference may be written with it.
+	for _, target := range con.columnAlias {
+		if target == name {
+			return true
+		}
 	}
 	return con.freeNames[name]
 }
