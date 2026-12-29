@@ -74,22 +74,23 @@ func TestNegationOperandsOfComparisons(t *testing.T) {
 }
 
 // A Spark filter() whose predicate cannot fail keeps its form; one that can
-// binds its parameters twice (SPEC.md, "Comprehensions on Spark").
+// is a single-pass aggregate(), which binds its parameters once (SPEC.md,
+// "Comprehensions on Spark").
 func TestSparkFilterGuardOnlyWherePredicateCanFail(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`size(tags.filter(x, x != "a")) == 0`: {
 			spark.New(): {sql: `array_size(filter(tags, x -> NOT (x <=> 'a'))) = 0`},
 		},
 		`size(tags.filter(x, x != name + "!")) == 0`: {
-			spark.New(): {params: `array_size(CASE WHEN forall(tags, x -> (CASE WHEN concat(name, ?) IS NOT NULL THEN NOT (x <=> concat(name, ?)) END) IS NOT NULL) THEN filter(tags, x -> CASE WHEN concat(name, ?) IS NOT NULL THEN NOT (x <=> concat(name, ?)) END) END) = ?`,
-				sql: `array_size(CASE WHEN forall(tags, x -> (CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) IS NOT NULL) THEN filter(tags, x -> CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) END) = 0`},
+			spark.New(): {params: `array_size(aggregate(tags, CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE CASE WHEN concat(name, ?) IS NOT NULL THEN NOT (x <=> concat(name, ?)) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = ?`,
+				sql: `array_size(aggregate(tags, CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 0`},
 		},
 	})
 	ast, issues := fixesEnv(t).Compile(`size(tags.filter(x, x != name + "!")) == 0`)
 	require.NoError(t, issues.Err())
 	res, err := cel2sql.ConvertParameterized(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(spark.New())}, fixesOpts...)...)
 	require.NoError(t, err)
-	require.Equal(t, []any{"!", "!", "!", "!", int64(0)}, res.Parameters)
+	require.Equal(t, []any{"!", "!", int64(0)}, res.Parameters)
 }
 
 // JSON uints: a uint literal above 2^63 - 1 is NUMERIC on BigQuery; Spark
@@ -178,7 +179,7 @@ func TestPR278ReviewFollowUps(t *testing.T) {
 		},
 		// Only the filter whose own predicate has a failure test is guarded.
 		`size(tags.filter(x, x != name + "!").filter(y, true)) == 0`: {
-			spark.New(): {sql: `array_size(filter(CASE WHEN forall(tags, x -> (CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) IS NOT NULL) THEN filter(tags, x -> CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) END, y -> TRUE)) = 0`},
+			spark.New(): {sql: `array_size(filter(aggregate(tags, CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END), y -> TRUE)) = 0`},
 		},
 	})
 

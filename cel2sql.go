@@ -504,6 +504,13 @@ type converter struct {
 	// literal fails ConvertParameterized as it fails Convert (conformance
 	// SPEC.md, "Limits").
 	boundLen int
+	// textOperands marks, by expression id, the operands whose type is dyn
+	// that are beside a string, as an operand of a concatenation or of a
+	// comparison, and so are read as text.
+	textOperands map[int64]bool
+	// capturedLen is the length of the SQL set aside while capture writes
+	// into a fresh builder, so that the output length limit still counts it.
+	capturedLen int
 	comprehensionDepth int // Current comprehension nesting depth
 	// iterVars are the comprehension iteration variables in scope. A
 	// reference to one is written by the dialect, which knows whether its own
@@ -669,10 +676,28 @@ func (con *converter) visitRoot(root *exprpb.Expr) error {
 // checkOutputLength fails when the SQL written so far, with the values bound
 // as parameters, is longer than the output length limit.
 func (con *converter) checkOutputLength() error {
-	if n := con.str.Len() + con.boundLen; n > con.maxOutputLen {
+	if n := con.str.Len() + con.capturedLen + con.boundLen; n > con.maxOutputLen {
 		return fmt.Errorf("%w: %d bytes exceeds limit of %d", ErrMaxOutputLengthExceeded, n, con.maxOutputLen)
 	}
 	return nil
+}
+
+// capture runs write against an empty builder and returns what it wrote,
+// leaving the SQL written so far as it was. A part captured once can be
+// placed in a form chosen after it is written, without writing it again:
+// rewriting a nested part at each level would take time exponential in the
+// depth of the nesting.
+func (con *converter) capture(write func() error) (string, error) {
+	saved := con.str
+	savedLen := con.capturedLen
+	con.capturedLen += saved.Len()
+	con.str = strings.Builder{}
+	err := write()
+	written := con.str.String()
+	// The saved builder returns to the address it was written at.
+	con.str = saved
+	con.capturedLen = savedLen
+	return written, err
 }
 
 // checkLimits applies the guards of visit at the current depth: the depth
@@ -1069,6 +1094,9 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		if !rhsParen && con.jsonAccessRightOperandNeedsParens("||", rhs) {
 			rhsParen = true
 		}
+		// An operand typed dyn beside a string is a string.
+		con.markTextOperand(lhs)
+		con.markTextOperand(rhs)
 		return con.dialect.WriteStringConcat(&con.str,
 			func() error { return con.visitMaybeNested(lhs, lhsParen) },
 			func() error { return con.visitMaybeNested(rhs, rhsParen) },
@@ -2788,17 +2816,55 @@ func (con *converter) visitCallListIndex(expr *exprpb.Expr) error {
 			}
 			return iw.WriteJSONListIndex(&con.str, writeBase, path, idx)
 		}
-		return con.dialect.WriteListIndexConst(&con.str, func() error {
-			return con.writeListIndexOperand(l)
-		}, idx)
+		writeList := func() error { return con.writeListIndexOperand(l) }
+		if tw, ok := con.dialect.(dialect.TextListIndexWriter); ok && con.indexIsText(expr) {
+			return tw.WriteTextListIndexConst(&con.str, writeList, idx, con.isListColumnOperand(l))
+		}
+		return con.dialect.WriteListIndexConst(&con.str, writeList, idx)
 	}
 
 	// Dynamic index
-	return con.dialect.WriteListIndex(&con.str, func() error {
-		return con.writeListIndexOperand(l)
-	}, func() error {
-		return con.visit(index)
-	})
+	writeList := func() error { return con.writeListIndexOperand(l) }
+	writeIndex := func() error { return con.visit(index) }
+	if tw, ok := con.dialect.(dialect.TextListIndexWriter); ok && con.indexIsText(expr) {
+		return tw.WriteTextListIndex(&con.str, writeList, writeIndex)
+	}
+	return con.dialect.WriteListIndex(&con.str, writeList, writeIndex)
+}
+
+// markTextOperand marks expr, an operand of a concatenation of strings, as
+// read as text where its type is dyn (converter.textOperands).
+func (con *converter) markTextOperand(expr *exprpb.Expr) {
+	if !isDynType(con.getType(expr)) {
+		return
+	}
+	if con.textOperands == nil {
+		con.textOperands = map[int64]bool{}
+	}
+	con.textOperands[expr.GetId()] = true
+}
+
+// indexIsText reports whether the list index expr gives a string: an element
+// of a list of strings, or an element whose type is dyn that is beside a
+// string (converter.textOperands), as dialect.TextListIndexWriter reads it.
+func (con *converter) indexIsText(expr *exprpb.Expr) bool {
+	return con.getType(expr).GetPrimitive() == exprpb.Type_STRING ||
+		(isDynType(con.getType(expr)) && con.textOperands[expr.GetId()])
+}
+
+// isListColumnOperand reports whether l, a list being indexed, is a column:
+// a variable or a field of a row-typed variable that is not an iteration
+// variable or a JSON value.
+func (con *converter) isListColumnOperand(l *exprpb.Expr) bool {
+	if ident := l.GetIdentExpr(); ident != nil {
+		return !con.iterVars[ident.GetName()] && !con.isJSONVariable(ident.GetName())
+	}
+	sel := l.GetSelectExpr()
+	if sel == nil || sel.GetTestOnly() {
+		return false
+	}
+	ident := sel.GetOperand().GetIdentExpr()
+	return ident != nil && !con.iterVars[ident.GetName()] && !con.shouldUseJSONPath(sel.GetOperand(), sel.GetField())
 }
 
 // listIndexOperandNeedsParens reports whether the list being indexed is written

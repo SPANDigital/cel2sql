@@ -20,36 +20,12 @@
 - id: arrays/concatenation_nested_conditional_membership_negated
   dialects: [bigquery]
   reason: 'BigQuery guard tests the condition, not the NULL test of each nested branch. Not executed by the runner.'
-- id: arrays/list_index_computed_concat_column
-  dialects: [mysql]
-  reason: 'MySQL computed index into a string list is JSON_EXTRACT, not JSON_UNQUOTE(JSON_EXTRACT(...)). Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): mysql: rows: selected ids [], expected [2].'
-- id: arrays/list_index_concat_column
-  dialects: [mysql]
-  reason: 'MySQL index into a string list is JSON_EXTRACT, which keeps the JSON quotes in CONCAT. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): mysql: rows: selected ids [], expected [1].'
 - id: arrays/list_of_lists_index_concat_column
-  dialects: [postgresql, mysql]
+  dialects: [postgresql]
   reason: 'PostgreSQL writes ((ARRAY[ARRAY[...]])[1])[1]; MySQL does not unquote the last index. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): mysql: rows: selected ids [], expected [1]; postgresql: rows: query failed: pq: cannot subscript type text because it does not support subscripting.'
-- id: arrays/list_var_index
-  dialects: [mysql]
-  reason: 'MySQL index into a string list is JSON_EXTRACT; the suite pins string_list->>''$[0]''. Text-only where executed.'
 - id: arrays/size_concatenation_nested_conditional_empty_branch
   dialects: [postgresql]
   reason: 'PostgreSQL writes an empty branch as ARRAY[], which has no type. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: query failed: pq: cannot determine type of empty array.'
-- id: comprehensions/filter_index_concat_column
-  dialects: [mysql]
-  reason: 'MySQL index into a filter() of strings is JSON_EXTRACT, not JSON_UNQUOTE(JSON_EXTRACT(...)). Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): mysql: rows: selected ids [], expected [1].'
-- id: comprehensions/filter_nested_not_equals_missing_key
-  dialects: [spark]
-  reason: 'Spark filter() guard is forall(...) IS NOT NULL + filter(); the suite pins the single-pass aggregate(). Not executed by the runner.'
-- id: comprehensions/filter_not_equals_missing_key
-  dialects: [spark]
-  reason: 'Spark filter() guard is forall(...) IS NOT NULL + filter(); the suite pins the single-pass aggregate(). Not executed by the runner.'
-- id: comprehensions/map_index_concat_column
-  dialects: [mysql]
-  reason: 'MySQL index into a map() of strings is JSON_EXTRACT, not JSON_UNQUOTE(JSON_EXTRACT(...)). Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): mysql: rows: selected ids [], expected [1].'
-- id: json/json_array_objects_filter_size
-  dialects: [spark]
-  reason: 'Spark filter() guard is forall(...) IS NOT NULL + filter(); the suite pins the single-pass aggregate(). Not executed by the runner.'
 - id: json/json_double_list_concatenation_membership
   dialects: [postgresql, duckdb, bigquery, spark]
   reason: 'A concatenation with a JSON list of doubles is refused; the suite pins a typed native array. Text-only where executed.'

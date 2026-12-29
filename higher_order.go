@@ -24,7 +24,9 @@ import (
 // nor the any-of form over a list of objects; the predicate of an exists()
 // that is not at the top of the condition, and of every forall(), is not at
 // the top either. filter() keeps an element only where the predicate is true,
-// so its predicate is at the top. exists_one() takes no guard either: the
+// so its predicate is at the top; where the predicate can fail it is one pass
+// of the dialect's strict filter (dialect.HigherOrderStrictFilterWriter),
+// aggregate() on Spark. exists_one() takes no guard either: the
 // dialect's list length (array_size() on Spark) is NULL for a NULL list. Over
 // a list of objects whose predicate reads a field it is counted only where
 // the predicate is not NULL on any element: CASE WHEN forall(L, x -> (p) IS
@@ -54,9 +56,10 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 	// The form is worked out before the name is bound: the range is read in
 	// the scope outside the comprehension.
 	form := con.comprehensionFormOf(expr, info, top)
+	iterRange := comprehension.GetIterRange()
+	elemType, elemTypeKnown := con.higherOrderElemType(iterRange)
 	defer con.bindIterVar(info.IterVar, comprehension)()
 
-	iterRange := comprehension.GetIterRange()
 	writeList := func() error { return con.writeHigherOrderList(hw, iterRange) }
 	call := func(fn dialect.HigherOrderFunction, writeList, writeBody func() error) func() error {
 		return func() error {
@@ -76,6 +79,12 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 	case ComprehensionAll:
 		return true, call(dialect.HigherOrderForall, writeList, condition(info.Predicate, false))()
 	case ComprehensionFilter:
+		readsObjectFields := usesFieldsOf(info.Predicate, info.IterVar) && con.iterRangeYieldsJSON(iterRange, true)
+		if sw, ok := con.dialect.(dialect.HigherOrderStrictFilterWriter); ok {
+			if elemTypeKnown {
+				return true, con.writeHigherOrderStrictFilter(hw, sw, info, elemType, writeList, condition(info.Predicate, true), readsObjectFields)
+			}
+		}
 		// Only the failure tests of this filter's predicate count, not those
 		// of the list it filters, which guards itself.
 		predicateTests := 0
@@ -94,7 +103,7 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 				con.str.WriteString(") IS NOT NULL")
 				return nil
 			}),
-			usesFieldsOf(info.Predicate, info.IterVar) && con.iterRangeYieldsJSON(iterRange, true))
+			readsObjectFields)
 	case ComprehensionMap:
 		list := writeList
 		if info.Filter != nil {
@@ -146,7 +155,70 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 	return true, writeCount(true)
 }
 
-// writeHigherOrderFilter writes filter(L, x -> p), which writeFilter writes.
+// writeHigherOrderStrictFilter writes l.filter(x, p) on a dialect.HigherOrderStrictFilterWriter.
+// The list and the predicate are each written once, before the form is
+// chosen: filter(L, x -> p) where p cannot fail, and the dialect's strict
+// filter where p has a failure test or reads a field of an element of a list
+// of JSON objects (readsObjectFields), since filter() drops an element on
+// which p is NULL, where CEL fails (conformance SPEC.md, "Comprehensions on
+// Spark").
+func (con *converter) writeHigherOrderStrictFilter(hw dialect.HigherOrderComprehensionWriter, sw dialect.HigherOrderStrictFilterWriter,
+	info *ComprehensionInfo, elemType string, writeList, writePredicate func() error, readsObjectFields bool) error {
+	list, err := con.capture(writeList)
+	if err != nil {
+		return err
+	}
+	// Only the failure tests of this filter's predicate count, not those of
+	// the list it filters, which guards itself.
+	before := con.failureTests
+	predicate, err := con.capture(writePredicate)
+	if err != nil {
+		return err
+	}
+	writeString := func(sql string) func() error {
+		return func() error {
+			con.str.WriteString(sql)
+			return nil
+		}
+	}
+	if !readsObjectFields && con.failureTests == before {
+		return hw.WriteHigherOrderFunction(&con.str, dialect.HigherOrderFilter, writeString(list), info.IterVar, writeString(predicate))
+	}
+	return sw.WriteHigherOrderStrictFilter(&con.str, writeString(list), elemType, info.IterVar, writeString(predicate))
+}
+
+// higherOrderElemType returns the CEL type name of an element of iterRange
+// as the higher-order list holds it: "string" for a list read from JSON,
+// which writeHigherOrderList makes a list of text, and the element type of a
+// list of scalars. It reports false for any other element, such as a row or
+// a list.
+func (con *converter) higherOrderElemType(iterRange *exprpb.Expr) (string, bool) {
+	if con.isJSONArrayField(iterRange) || con.isJSONListAccess(iterRange) {
+		return "string", true
+	}
+	typ := con.getType(iterRange)
+	if !isListType(typ) {
+		return "", false
+	}
+	switch typ.GetListType().GetElemType().GetPrimitive() {
+	case exprpb.Type_STRING:
+		return "string", true
+	case exprpb.Type_INT64:
+		return "int", true
+	case exprpb.Type_UINT64:
+		return "uint", true
+	case exprpb.Type_DOUBLE:
+		return "double", true
+	case exprpb.Type_BOOL:
+		return "bool", true
+	case exprpb.Type_BYTES:
+		return "bytes", true
+	}
+	return "", false
+}
+
+// writeHigherOrderFilter writes filter(L, x -> p), which writeFilter writes,
+// on a dialect that is not a dialect.HigherOrderStrictFilterWriter.
 // filter() drops an element on which p is NULL, where CEL's filter() fails.
 // So where p has a failure test (null_safe_elements.go), or reads a field of
 // an element of a list of JSON objects (readsObjectFields), the filter is

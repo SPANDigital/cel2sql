@@ -385,6 +385,38 @@ func (d *Dialect) WriteListIndexConst(w *strings.Builder, writeArray func() erro
 	return nil
 }
 
+// WriteTextListIndexConst writes l->>'$[n]' for a list column and
+// JSON_UNQUOTE(JSON_EXTRACT(l, '$[n]')) for any other list: an element of a
+// list of strings read as text, without its JSON quotes (conformance SPEC.md,
+// "Indexes into lists of strings on MySQL"). It implements
+// dialect.TextListIndexWriter.
+func (d *Dialect) WriteTextListIndexConst(w *strings.Builder, writeArray func() error, index int64, column bool) error {
+	if column {
+		if err := writeArray(); err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "->>'$[%d]'", index)
+		return nil
+	}
+	w.WriteString("JSON_UNQUOTE(")
+	if err := d.WriteListIndexConst(w, writeArray, index); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteTextListIndex writes JSON_UNQUOTE(JSON_EXTRACT(l, CONCAT('$[', i,
+// ']'))). It implements dialect.TextListIndexWriter.
+func (d *Dialect) WriteTextListIndex(w *strings.Builder, writeArray, writeIndex func() error) error {
+	w.WriteString("JSON_UNQUOTE(")
+	if err := d.WriteListIndex(w, writeArray, writeIndex); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
 // WriteEmptyTypedArray writes an empty MySQL JSON array.
 func (d *Dialect) WriteEmptyTypedArray(w *strings.Builder, _ string) {
 	w.WriteString("JSON_ARRAY()")

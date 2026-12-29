@@ -822,6 +822,34 @@ func (d *Dialect) WriteHigherOrderFunction(w *strings.Builder, fn dialect.Higher
 	return nil
 }
 
+// WriteHigherOrderStrictFilter writes aggregate(L, CAST(array() AS
+// ARRAY<T>), (__result__, x) -> CASE p WHEN TRUE THEN concat(__result__,
+// array(x)) WHEN FALSE THEN __result__ END): one pass that keeps the elements
+// on which p is true and is NULL where p is NULL on any element, concat() of
+// a NULL array being NULL, and NULL for a NULL L. array() alone has no element
+// type, so the start is cast to the type of the result. __result__ is the
+// name CEL's macros gave their accumulator (conformance SPEC.md,
+// "Comprehensions on Spark"). It implements
+// dialect.HigherOrderStrictFilterWriter.
+func (d *Dialect) WriteHigherOrderStrictFilter(w *strings.Builder, writeList func() error, elemType, iterVar string, writeBody func() error) error {
+	w.WriteString("aggregate(")
+	if err := writeList(); err != nil {
+		return err
+	}
+	w.WriteString(", CAST(array() AS ARRAY<")
+	d.WriteTypeName(w, elemType)
+	w.WriteString(">), (__result__, ")
+	w.WriteString(iterVar)
+	w.WriteString(") -> CASE ")
+	if err := writeBody(); err != nil {
+		return err
+	}
+	w.WriteString(" WHEN TRUE THEN concat(__result__, array(")
+	w.WriteString(iterVar)
+	w.WriteString(")) WHEN FALSE THEN __result__ END)")
+	return nil
+}
+
 // WriteJSONArrayAsList writes from_json(x, 'ARRAY<STRING>'), the JSON array x
 // as the list a higher-order function takes. It implements
 // dialect.HigherOrderComprehensionWriter.

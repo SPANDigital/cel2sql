@@ -173,7 +173,7 @@ func TestSparkElementFailureTest(t *testing.T) {
 			spark.New(): {sql: `forall(tags, x -> exists(tags, y -> NOT (y <=> x)))`},
 		},
 		`size(tags.filter(x, x != name + "!")) == 0`: {
-			spark.New(): {sql: `array_size(CASE WHEN forall(tags, x -> (CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) IS NOT NULL) THEN filter(tags, x -> CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END) END) = 0`},
+			spark.New(): {sql: `array_size(aggregate(tags, CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE CASE WHEN concat(name, '!') IS NOT NULL THEN NOT (x <=> concat(name, '!')) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 0`},
 		},
 		`![["a"]].exists(l, l == tags + ["b"])`: {
 			spark.New(): {sql: `NOT exists(array(array('a')), l -> CASE WHEN tags || array('b') IS NOT NULL THEN l <=> tags || array('b') END)`},

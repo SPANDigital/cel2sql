@@ -1072,6 +1072,42 @@ type HigherOrderComprehensionWriter interface {
 	WriteJSONArrayAsList(w *strings.Builder, writeArray func() error) error
 }
 
+// TextListIndexWriter is an optional interface for a dialect whose list
+// index gives an element of a list of strings as JSON, with its quotes. On
+// MySQL a list is JSON, and CONCAT(JSON_EXTRACT(l, '$[0]'), name) is
+// "a"Alice, so an element of a list of strings is read as text (conformance
+// SPEC.md, "Indexes into lists of strings on MySQL"). An element that is not a
+// string keeps WriteListIndexConst and WriteListIndex.
+type TextListIndexWriter interface {
+	// WriteTextListIndexConst writes, as text, the element at index of the
+	// list writeArray writes. column says that the list is a column, which
+	// may take a shorter form. For MySQL: string_list->>'$[0]' for a column,
+	// JSON_UNQUOTE(JSON_EXTRACT(l, '$[0]')) for any other list.
+	WriteTextListIndexConst(w *strings.Builder, writeArray func() error, index int64, column bool) error
+	// WriteTextListIndex writes, as text, the element at the index writeIndex
+	// writes. For MySQL: JSON_UNQUOTE(JSON_EXTRACT(l, CONCAT('$[', i, ']'))).
+	WriteTextListIndex(w *strings.Builder, writeArray, writeIndex func() error) error
+}
+
+// HigherOrderStrictFilterWriter is an optional interface for a
+// HigherOrderComprehensionWriter whose filter() drops an element on which the
+// lambda is NULL, where CEL's filter() fails. Where the predicate can fail,
+// filter() is written in one pass that is NULL where the predicate is NULL on
+// any element, with the list and the predicate each written once, so that a
+// filter() of a filter() grows linearly with the depth of the nesting
+// (conformance SPEC.md, "Comprehensions on Spark", filter() whose predicate
+// can fail).
+type HigherOrderStrictFilterWriter interface {
+	// WriteHigherOrderStrictFilter writes the elements of the list writeList
+	// writes on which the predicate writeBody writes, with iterVar bound to
+	// the element, is true, and NULL where it is NULL on any element.
+	// elemType is the CEL type name of an element, as WriteTypeName takes it.
+	// For Spark: aggregate(L, CAST(array() AS ARRAY<T>), (__result__, x) ->
+	// CASE p WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN
+	// __result__ END).
+	WriteHigherOrderStrictFilter(w *strings.Builder, writeList func() error, elemType, iterVar string, writeBody func() error) error
+}
+
 // DurationPrecisionDialect is an optional interface for a dialect that keeps
 // a time to a coarser unit than a microsecond. No dialect keeps less than a
 // microsecond, so a duration that is not a whole number of microseconds fails
