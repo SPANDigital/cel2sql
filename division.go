@@ -2,6 +2,7 @@ package cel2sql
 
 import (
 	"fmt"
+	"strings"
 
 	"cel.dev/cel-go/common/operators"
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
@@ -84,6 +85,11 @@ func (con *converter) isJSONIntAccess(expr *exprpb.Expr) bool {
 // parentheses. On a search-query dialect the value is a long already, and
 // keeps the numeric form of writeJSONNumber.
 func (con *converter) writeJSONInt(fun string, expr *exprpb.Expr) error {
+	if con.isJSONUintAccess(expr) {
+		if uw, ok := con.dialect.(dialect.JSONUintDialect); ok {
+			return con.writeJSONUint(uw, expr)
+		}
+	}
 	if con.searchQuery() {
 		return con.writeJSONNumeric(fun, expr)
 	}
@@ -140,6 +146,60 @@ func (con *converter) writeIntegerCastCall(expr *exprpb.Expr) error {
 	con.dialect.WriteTypeName(&con.str, "int")
 	con.str.WriteString(")")
 	return nil
+}
+
+// isJSONUintAccess reports whether expr is a JSON value that CEL types as
+// uint, read as text: a value of a map<string,uint> variable.
+func (con *converter) isJSONUintAccess(expr *exprpb.Expr) bool {
+	if _, ok := con.jsonTextAccessPath(expr); !ok {
+		return false
+	}
+	return con.getType(expr).GetPrimitive() == exprpb.Type_UINT64
+}
+
+// writeJSONUint writes the JSON uint expr cast to the dialect's exact type,
+// CAST(x->>'k' AS NUMERIC), wherever it is (conformance SPEC.md, "JSON
+// uints"). A cast is one term and takes no parentheses.
+func (con *converter) writeJSONUint(uw dialect.JSONUintDialect, expr *exprpb.Expr) error {
+	var typeName strings.Builder
+	if err := uw.WriteJSONUintType(&typeName); err != nil {
+		return err
+	}
+	con.str.WriteString("CAST(")
+	if err := con.visit(expr); err != nil {
+		return err
+	}
+	con.str.WriteString(" AS ")
+	con.str.WriteString(typeName.String())
+	con.str.WriteString(")")
+	return nil
+}
+
+// hasJSONUintOperand reports whether expr, an operand of / between uints, is
+// or holds in its arithmetic or the branches of a conditional a JSON uint,
+// whose division has its own form (dialect.JSONUintDialect).
+func (con *converter) hasJSONUintOperand(expr *exprpb.Expr) bool {
+	if con.isJSONUintAccess(expr) {
+		return true
+	}
+	c := expr.GetCallExpr()
+	if c == nil {
+		return false
+	}
+	args := c.GetArgs()
+	switch fun := c.GetFunction(); {
+	case isArithmeticOperator(fun):
+	case fun == operators.Conditional && len(args) == 3:
+		args = args[1:]
+	default:
+		return false
+	}
+	for _, arg := range args {
+		if con.hasJSONUintOperand(arg) {
+			return true
+		}
+	}
+	return false
 }
 
 // writeIntDivisionOperand writes an operand of / or % between ints. As an
@@ -200,6 +260,14 @@ func (con *converter) writeIntDivision(expr *exprpb.Expr) error {
 		name, function = "MOD", true
 		if mw, ok := con.dialect.(dialect.ModuloOperatorDialect); ok {
 			name, function = mw.ModuloOperator(), false
+		}
+	} else if uw, ok := con.dialect.(dialect.JSONUintDialect); ok && con.getType(expr).GetPrimitive() == exprpb.Type_UINT64 &&
+		(con.hasJSONUintOperand(lhs) || con.hasJSONUintOperand(rhs)) {
+		// A division of JSON uints is exact on the dialect's exact type
+		// (conformance SPEC.md, "JSON uints").
+		var err error
+		if name, function, err = uw.UintDivision(); err != nil {
+			return err
 		}
 	} else if dw, ok := con.dialect.(dialect.IntegerDivisionDialect); ok {
 		name, function = dw.IntegerDivision()

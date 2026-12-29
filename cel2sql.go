@@ -3226,6 +3226,10 @@ func (con *converter) visitConst(expr *exprpb.Expr) error {
 			con.writeParamPlaceholder()
 			con.parameters = append(con.parameters, c.GetUint64Value())
 		} else {
+			if lw, ok := con.dialect.(dialect.UintLiteralWriter); ok {
+				lw.WriteUintLiteral(&con.str, c.GetUint64Value())
+				return nil
+			}
 			ui := strconv.FormatUint(c.GetUint64Value(), 10)
 			con.str.WriteString(ui)
 		}

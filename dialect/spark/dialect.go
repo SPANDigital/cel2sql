@@ -554,6 +554,21 @@ func (d *Dialect) WriteDurationAccessor(w *strings.Builder, unit string, writeDu
 	return nil
 }
 
+// WriteJSONUintType writes DECIMAL(20, 0), which holds every uint and
+// compares and takes MOD() exactly (conformance SPEC.md, "JSON uints"). It
+// implements dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(w *strings.Builder) error {
+	w.WriteString("DECIMAL(20, 0)")
+	return nil
+}
+
+// UintDivision fails: Spark's div of a DECIMAL is a BIGINT, which wraps
+// around above 2^63 - 1 with and without ANSI mode. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) {
+	return "", false, fmt.Errorf("%w: division of a JSON uint, as Spark's div of a DECIMAL wraps around above 2^63 - 1", dialect.ErrUnsupportedFeature)
+}
+
 // WriteTimestampArithmetic writes Spark timestamp arithmetic.
 func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeTS, writeDur func() error) error {
 	if err := writeTS(); err != nil {

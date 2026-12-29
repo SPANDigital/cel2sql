@@ -995,6 +995,18 @@ func (d *Dialect) WriteListLength(w *strings.Builder, writeExpr func() error) er
 	return nil
 }
 
+// WriteJSONUintType fails: json_extract gives a REAL above 2^63 - 1 (conformance SPEC.md, "JSON uints"). It
+// implements dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(_ *strings.Builder) error {
+	return fmt.Errorf("%w: a JSON uint, as json_extract gives a REAL above 2^63 - 1", dialect.ErrUnsupportedFeature)
+}
+
+// UintDivision fails, as a JSON uint does. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) {
+	return "", false, fmt.Errorf("%w: a JSON uint, as json_extract gives a REAL above 2^63 - 1", dialect.ErrUnsupportedFeature)
+}
+
 // DurationsAreValues returns false: a comparison of two durations and the
 // difference of two timestamps are not converted. SQLite would compare the modifiers as text, and '+10 seconds' >
 // '+9 seconds' is false. (conformance SPEC.md,

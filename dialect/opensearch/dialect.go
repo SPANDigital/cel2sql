@@ -698,6 +698,18 @@ func (d *Dialect) WriteTimeIntervalArithmetic(w *strings.Builder, op string, wri
 	return nil
 }
 
+// WriteJSONUintType fails: the SQL plugin does not read an unsigned_long field (conformance SPEC.md, "JSON uints"). It
+// implements dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(_ *strings.Builder) error {
+	return fmt.Errorf("%w: a JSON uint, as the SQL plugin does not read an unsigned_long field", dialect.ErrUnsupportedFeature)
+}
+
+// UintDivision fails, as a JSON uint does. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) {
+	return "", false, fmt.Errorf("%w: a JSON uint, as the SQL plugin does not read an unsigned_long field", dialect.ErrUnsupportedFeature)
+}
+
 // DurationsAreValues returns false: a comparison of two durations and the
 // difference of two timestamps are not converted. OpenSearch compares an interval of microseconds wrongly and has no -
 // between two timestamps. (conformance SPEC.md,

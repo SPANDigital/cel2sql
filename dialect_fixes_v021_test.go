@@ -193,7 +193,7 @@ func TestIntegerDivisionReviewFollowUps(t *testing.T) {
 		`ucounts.big / 2u == 4611686018427387904u`: {
 			mysql.New():    {sql: `CAST(ucounts->>'$.big' AS UNSIGNED) DIV 2 = 4611686018427387904`},
 			duckdb.New():   {sql: `CAST(ucounts->>'big' AS UBIGINT) // 2 = 4611686018427387904`},
-			postgres.New(): {sql: `CAST(ucounts->>'big' AS BIGINT) / 2 = 4611686018427387904`},
+			postgres.New(): {sql: `DIV(CAST(ucounts->>'big' AS NUMERIC), 2) = 4611686018427387904`},
 		},
 	})
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{

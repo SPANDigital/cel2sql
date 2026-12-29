@@ -583,6 +583,17 @@ func (d *Dialect) WriteDurationAccessor(w *strings.Builder, unit string, writeDu
 	return nil
 }
 
+// WriteJSONUintType writes NUMERIC: a JSON uint is CAST(x->>'k' AS NUMERIC); / is DIV(a, b), whose DIV of two NUMERICs truncates toward zero (16 and 17) (conformance SPEC.md, "JSON uints"). It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(w *strings.Builder) error {
+	w.WriteString("NUMERIC")
+	return nil
+}
+
+// UintDivision returns the form of CEL's / of two JSON uints. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) { return "DIV", true, nil }
+
 // WriteTimestampArithmetic writes PostgreSQL timestamp arithmetic (timestamp +/- interval).
 func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeTS, writeDur func() error) error {
 	if err := writeTS(); err != nil {

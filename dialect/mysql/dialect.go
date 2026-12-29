@@ -432,6 +432,17 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 	return nil
 }
 
+// WriteJSONUintType writes UNSIGNED: a JSON uint is CAST(x->>'$.k' AS UNSIGNED); / is a DIV b (conformance SPEC.md, "JSON uints"). It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(w *strings.Builder) error {
+	w.WriteString("UNSIGNED")
+	return nil
+}
+
+// UintDivision returns the form of CEL's / of two JSON uints. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) { return "DIV", false, nil }
+
 // WriteJSONListIndex writes base->>'$.a[n]', one path read as text
 // (conformance SPEC.md, "JSON lists"). It implements
 // dialect.JSONListIndexWriter.

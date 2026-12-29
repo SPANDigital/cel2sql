@@ -481,6 +481,11 @@ func (con *converter) isJSONNumberOperand(fun string, expr, other *exprpb.Expr) 
 // by WriteCastToNumeric. As the operand of *, / or unary minus the result is
 // parenthesized once more, since some dialects' conversion is (expr) + 0.
 func (con *converter) writeJSONNumber(fun string, expr *exprpb.Expr) error {
+	// A JSON uint is cast to an exact type wherever it is (conformance
+	// SPEC.md, "JSON uints").
+	if uw, ok := con.dialect.(dialect.JSONUintDialect); ok && con.isJSONUintAccess(expr) {
+		return con.writeJSONUint(uw, expr)
+	}
 	if con.jsonIntCast && con.isJSONIntAccess(expr) {
 		return con.writeJSONInt(fun, expr)
 	}

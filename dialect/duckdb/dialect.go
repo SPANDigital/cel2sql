@@ -581,6 +581,17 @@ func (d *Dialect) WriteDurationAccessor(w *strings.Builder, unit string, writeDu
 	return nil
 }
 
+// WriteJSONUintType writes UBIGINT: a JSON uint is CAST(x->>'k' AS UBIGINT); / is a // b (conformance SPEC.md, "JSON uints"). It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(w *strings.Builder) error {
+	w.WriteString("UBIGINT")
+	return nil
+}
+
+// UintDivision returns the form of CEL's / of two JSON uints. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) { return "//", false, nil }
+
 // WriteTimestampArithmetic writes DuckDB timestamp arithmetic.
 func (d *Dialect) WriteTimestampArithmetic(w *strings.Builder, op string, writeTS, writeDur func() error) error {
 	if err := writeTS(); err != nil {

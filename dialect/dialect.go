@@ -851,6 +851,33 @@ type NonNullListColumnsDialect interface {
 	ListColumnsAreNeverNull() bool
 }
 
+// JSONUintDialect is an optional interface for a dialect that writes a JSON
+// uint, a value of a map<string,uint> variable, with its own forms. A JSON
+// uint may be as large as 2^64 - 1, which no signed 64-bit integer holds and
+// a DOUBLE rounds, so it is cast to an exact type wherever it is, compared or
+// an operand of arithmetic (conformance SPEC.md, "JSON uints"). A dialect
+// that does not implement it casts a JSON uint to its "uint" type name as an
+// operand of / or %, and converts it as any JSON number elsewhere.
+type JSONUintDialect interface {
+	// WriteJSONUintType writes the exact type a JSON uint is cast to, such
+	// as NUMERIC or DECIMAL(20, 0), or returns an error wrapping
+	// ErrUnsupportedFeature where the dialect cannot read one exactly.
+	WriteJSONUintType(w *strings.Builder) error
+	// UintDivision returns the form of CEL's / of two uints, as
+	// IntegerDivisionDialect.IntegerDivision does for ints, or an error
+	// wrapping ErrUnsupportedFeature where the dialect has no exact one.
+	UintDivision() (name string, function bool, err error)
+}
+
+// UintLiteralWriter is an optional interface for a dialect that writes some
+// uint literals other than as their digits: BigQuery's INT64 literal stops at
+// 2^63 - 1, and a larger one is NUMERIC '...' (conformance SPEC.md, "JSON
+// uints").
+type UintLiteralWriter interface {
+	// WriteUintLiteral writes the inline uint literal v.
+	WriteUintLiteral(w *strings.Builder, v uint64)
+}
+
 // DurationAccessorWriter is an optional interface for a dialect that writes
 // the accessors of a CEL duration, getHours(), getMinutes(), getSeconds() and
 // getMilliseconds(), as the whole number of units in the duration, truncated

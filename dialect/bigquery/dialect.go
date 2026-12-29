@@ -3,6 +3,7 @@ package bigquery
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/spandigital/cel2sql/v4/dialect"
@@ -470,6 +471,17 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	return nil
 }
 
+// WriteUintLiteral writes v as its digits, or as NUMERIC '...' above
+// 2^63 - 1, where BigQuery's INT64 literal stops (conformance SPEC.md, "JSON
+// uints"). It implements dialect.UintLiteralWriter.
+func (d *Dialect) WriteUintLiteral(w *strings.Builder, v uint64) {
+	if v > math.MaxInt64 {
+		fmt.Fprintf(w, "NUMERIC '%d'", v)
+		return
+	}
+	fmt.Fprintf(w, "%d", v)
+}
+
 // WriteDurationAccessor writes DIV(UNIX_MICROS(TIMESTAMP_MICROS(0) + d), n):
 // the epoch moved by d is d's length in microseconds, divided by the unit
 // with truncation toward zero (conformance SPEC.md, "Duration accessors",
@@ -483,6 +495,17 @@ func (d *Dialect) WriteDurationAccessor(w *strings.Builder, unit string, writeDu
 	fmt.Fprintf(w, "), %d)", dialect.DurationAccessorMicros(unit))
 	return nil
 }
+
+// WriteJSONUintType writes NUMERIC: a JSON uint is CAST(JSON_VALUE(x, '$.k') AS NUMERIC); / is DIV(a, b), which takes NUMERIC (conformance SPEC.md, "JSON uints"). It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) WriteJSONUintType(w *strings.Builder) error {
+	w.WriteString("NUMERIC")
+	return nil
+}
+
+// UintDivision returns the form of CEL's / of two JSON uints. It implements
+// dialect.JSONUintDialect.
+func (d *Dialect) UintDivision() (string, bool, error) { return "DIV", true, nil }
 
 // WriteTimestampArithmetic writes BigQuery timestamp arithmetic using functions.
 // BigQuery uses TIMESTAMP_ADD/TIMESTAMP_SUB instead of + / - operators.

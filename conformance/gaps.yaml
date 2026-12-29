@@ -86,15 +86,6 @@
 - id: json/json_repeated_list_membership_negated_null
   dialects: [postgresql, sqlite, duckdb, bigquery]
   reason: "A repeated JSON field of a row-typed variable is not NULL-guarded as a list column is. Observed: wrong rows on PostgreSQL 17, wrong rows on SQLite, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
-- id: json/json_uint_divided
-  dialects: [postgresql, sqlite, bigquery, spark, opensearch]
-  reason: "JSON uint: the numeric (DOUBLE) form is not exact above 2^53; no exact cast (NUMERIC/UNSIGNED/UBIGINT/DECIMAL(20,0)), no refusal on SQLite/OpenSearch or for Spark division. Observed: query fails on PostgreSQL 17; text-only on the other dialects listed."
-- id: json/json_uint_equals_large
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
-  reason: "JSON uint: the numeric (DOUBLE) form is not exact above 2^53; no exact cast (NUMERIC/UNSIGNED/UBIGINT/DECIMAL(20,0)), no refusal on SQLite/OpenSearch or for Spark division. Observed: wrong rows on MySQL 8.4, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
-- id: json/json_uint_modulo
-  dialects: [postgresql, sqlite, bigquery, spark, opensearch]
-  reason: "JSON uint: the numeric (DOUBLE) form is not exact above 2^53; no exact cast (NUMERIC/UNSIGNED/UBIGINT/DECIMAL(20,0)), no refusal on SQLite/OpenSearch or for Spark division. Observed: query fails on PostgreSQL 17; text-only on the other dialects listed."
 - id: operators/list_concat_columns_in
   dialects: [postgresql]
   reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Text-only (no engine runs it wrong)."
