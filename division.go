@@ -189,8 +189,11 @@ func (con *converter) writeIntDivision(expr *exprpb.Expr) error {
 		return err
 	}
 	defer con.enterJSONIntCast(true)()
+	// A / starts the casts of dialect.IntegerDivisionOperandCaster in its
+	// operands; a % keeps what encloses it, so that an accessor in a % in an
+	// operand of / is cast too.
 	_, casts := con.dialect.(dialect.IntegerDivisionOperandCaster)
-	defer con.enterIntDivisionOperand(fun == operators.Divide && casts)()
+	defer con.enterIntDivisionOperand(con.intDivisionOperand || (fun == operators.Divide && casts))()
 
 	name, function := "/", false
 	if fun == operators.Modulo {

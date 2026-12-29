@@ -300,3 +300,21 @@ func TestSparkRowElementFieldHasNoFailureTest(t *testing.T) {
 		},
 	})
 }
+
+// A % inside an operand of / keeps the integer casts of the /: on PostgreSQL
+// the accessor in the MOD is cast, and on SQLite the MOD itself (review of
+// PR #276).
+func TestModuloInsideIntegerDivisionKeepsCasts(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`created_at.getFullYear() % 100 / 10 == 2`: {
+			postgres.New(): {sql: `MOD(CAST(EXTRACT(YEAR FROM created_at) AS BIGINT), 100) / 10 = 2`},
+			sqlite.New():   {sql: `CAST(MOD(CAST(strftime('%Y', created_at) AS INTEGER), 100) AS INTEGER) / 10 = 2`},
+			duckdb.New():   {sql: `MOD(EXTRACT(YEAR FROM created_at), 100) // 10 = 2`},
+		},
+		// Outside a division % casts nothing.
+		`created_at.getFullYear() % 100 == 24`: {
+			postgres.New(): {sql: `MOD(EXTRACT(YEAR FROM created_at), 100) = 24`},
+			sqlite.New():   {sql: `MOD(CAST(strftime('%Y', created_at) AS INTEGER), 100) = 24`},
+		},
+	})
+}
