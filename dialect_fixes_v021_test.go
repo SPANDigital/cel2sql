@@ -318,3 +318,21 @@ func TestModuloInsideIntegerDivisionKeepsCasts(t *testing.T) {
 		},
 	})
 }
+
+// On Spark an operand of the failure test whose SQL is a boolean operator is
+// parenthesised before IS NOT NULL, in a branch of a conditional as in the
+// condition and the operand itself (review of PR #276).
+func TestSparkFailureTestParenthesisesBooleanOperands(t *testing.T) {
+	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`![true].exists(x, x == (active ? !active : false))`: {
+			spark.New(): {sql: `NOT exists(array(TRUE), x -> CASE WHEN CASE active WHEN TRUE THEN (NOT active) IS NOT NULL WHEN FALSE THEN TRUE END THEN x <=> (CASE active WHEN TRUE THEN NOT active WHEN FALSE THEN FALSE END) END)`},
+		},
+		`![true].exists(x, x == (age > 1 && active))`: {
+			spark.New(): {sql: `NOT exists(array(TRUE), x -> CASE WHEN (age > 1 AND active) IS NOT NULL THEN x <=> (age > 1 AND active) END)`},
+		},
+		// Arithmetic and a function call bind more tightly, and stay bare.
+		`!tags.exists(x, x == (active ? name + "!" : "x"))`: {
+			spark.New(): {sql: `NOT exists(tags, x -> CASE WHEN CASE active WHEN TRUE THEN concat(name, '!') IS NOT NULL WHEN FALSE THEN TRUE END THEN x <=> (CASE active WHEN TRUE THEN concat(name, '!') WHEN FALSE THEN 'x' END) END)`},
+		},
+	})
+}

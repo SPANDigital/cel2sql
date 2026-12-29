@@ -159,18 +159,18 @@ func (con *converter) writeNullSafeComparison(fun string, lhs, rhs *exprpb.Expr,
 	// An element compared with an operand whose NULL may be CEL's error is
 	// compared only where the operand's failure test is TRUE (null_safe_elements.go).
 	var other *exprpb.Expr
-	writeOther := writeRHS
+	otherParen := rhsParen
 	switch {
 	case con.isHigherOrderElement(lhs) && !con.isHigherOrderElement(rhs):
 		other = rhs
 	case con.isHigherOrderElement(rhs) && !con.isHigherOrderElement(lhs):
-		other, writeOther = lhs, writeLHS
+		other, otherParen = lhs, lhsParen
 	}
 	if other == nil || isNullLiteral(other) || isBoolLiteral(other) || !con.hasFailureTest(other) {
 		return true, nw.WriteNullSafeComparison(&con.str, fun == operators.NotEquals, writeLHS, writeRHS)
 	}
 	con.str.WriteString("CASE WHEN ")
-	if err := con.writeFailureTest(other, writeOther); err != nil {
+	if err := con.writeFailureTest(other, otherParen); err != nil {
 		return true, err
 	}
 	con.str.WriteString(" THEN ")

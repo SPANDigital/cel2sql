@@ -52,12 +52,23 @@ func (con *converter) hasFailureTest(e *exprpb.Expr) bool {
 	return true
 }
 
+// bindsLooserThanIsNull reports whether e, written before IS NOT NULL, needs
+// parentheses: a call whose value is a boolean, such as NOT, a comparison,
+// AND, OR or a predicate written as an infix operator (LIKE), which binds
+// more loosely than IS NOT NULL; NOT active IS NOT NULL is
+// NOT (active IS NOT NULL). Arithmetic, a concatenation and a function call
+// whose value is not a boolean bind more tightly, and need none.
+func (con *converter) bindsLooserThanIsNull(e *exprpb.Expr) bool {
+	return e.GetCallExpr() != nil && con.getType(e).GetPrimitive() == exprpb.Type_BOOL
+}
+
 // writeFailureTest writes F(e), for an e that hasFailureTest. e is written
-// as writeE writes it in the comparison.
-func (con *converter) writeFailureTest(e *exprpb.Expr, writeE func() error) error {
+// as in the comparison, in parentheses where paren says so, and also where
+// its SQL may bind more loosely than IS NOT NULL (bindsLooserThanIsNull).
+func (con *converter) writeFailureTest(e *exprpb.Expr, paren bool) error {
 	call := e.GetCallExpr()
 	if call == nil || call.GetFunction() != operators.Conditional || len(call.GetArgs()) != 3 {
-		if err := writeE(); err != nil {
+		if err := con.visitMaybeNested(e, paren || con.bindsLooserThanIsNull(e)); err != nil {
 			return err
 		}
 		con.str.WriteString(" IS NOT NULL")
@@ -94,9 +105,7 @@ func (con *converter) writeFailureTest(e *exprpb.Expr, writeE func() error) erro
 			con.str.WriteString("TRUE")
 			return nil
 		}
-		return con.writeFailureTest(branch, func() error {
-			return con.visitMaybeNested(branch, isComplexOperatorWithRespectTo(operators.Equals, branch))
-		})
+		return con.writeFailureTest(branch, isComplexOperatorWithRespectTo(operators.Equals, branch))
 	}
 	con.str.WriteString("CASE ")
 	if err := con.visitPredicate(c); err != nil {
