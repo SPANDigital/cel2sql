@@ -1,6 +1,23 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+The defects that conformance suite v0.21.0 found (its SPEC.md, "Integer division", "JSON numbers", "Timestamps from numbers", "NULL list columns", "Durations" and "Comprehensions on Spark"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand); the Spark text was run by the suite on Spark 3.5.3 and 4.3.0:
+- **`/` of two ints truncates toward zero on every dialect.** MySQL's `/` gave a `DECIMAL`, DuckDB's and Spark's a `DOUBLE` and BigQuery's a `FLOAT64`, so `age / 7 == 4` selected nothing. It is now `a DIV b` on MySQL, `a // b` on DuckDB, `DIV(a, b)` on BigQuery and `a div b` on Spark; PostgreSQL, SQLite and OpenSearch keep `/`. On OpenSearch `%` is `a % b`: its `MOD(-10, 7)` is 4.
+- **Division by zero.** `age / 0` and `age % 0` fail with `ErrInvalidArguments`. A divisor that is not an int literal is `NULLIF(d, 0)`, NULL where CEL fails, on every engine (PostgreSQL and DuckDB 2.0 failed the whole query).
+- **A JSON int in integer division or in `timestamp()` is cast to the dialect's integer type**: `CAST(x->>'k' AS BIGINT)` (`SIGNED`, `INTEGER`, `INT64`), at any depth of the arithmetic of the operand or argument. Its numeric form divided exactly on PostgreSQL and DuckDB, and BigQuery's `TIMESTAMP_SECONDS` rejects a `FLOAT64`. `timestamp(string_int_map.one)` was the JSON text uncast, which PostgreSQL and DuckDB reject.
+- **MySQL `timestamp(n)` is `TIMESTAMP '1970-01-01 00:00:00' + INTERVAL n SECOND`.** `FROM_UNIXTIME(n)` writes the instant in the session's time zone and is NULL for a negative `n`.
+- **`size()` of `map()` or `filter()` is guarded by any list that may be NULL**: a repeated JSON column (`product.notes`), a list read from a JSON key and a split, as well as a list column; the non-column lists on BigQuery too. `size(product.notes.filter(n, n != "x")) == 0` selected rows whose notes are NULL.
+- **`size(a + b)` takes no `COALESCE`**, which made two NULL lists 0.
+- **A timestamp moved by a sum or difference of durations is moved by each in turn**: `created_at - (duration("1h") + duration("1m"))` was `created_at - INTERVAL 1 HOUR + INTERVAL 1 MINUTE`, which adds the minute; it is `... - INTERVAL 1 HOUR - INTERVAL 1 MINUTE`, `julianday(created_at, '-1 hours', '-1 minutes')` on SQLite (was NULL), and nested `TIMESTAMP_SUB`/`DATE_SUB` on BigQuery and OpenSearch (was invalid).
+- **A timestamp moved by a conditional duration** is `created_at + (CASE ... END)` on BigQuery (`TIMESTAMP_ADD` of a `CASE` is invalid) and is refused on MySQL.
+- **On Spark an element compared with an operand that CEL may reject is tested**: `!string_list.exists(x, x == page.title)` was `NOT exists(..., x -> x <=> get_json_object(page, '$.title'))`, which selected rows without a title; it is `CASE WHEN get_json_object(page, '$.title') IS NOT NULL THEN x <=> ... END`, and `CASE WHEN ... THEN NOT (x <=> ...) END` for `!=`. A literal, parameter, column, row field or element has no test; a conditional tests its condition (`CASE WHEN adult IS NOT NULL THEN ...`), or each branch that has a test. An element that is itself a list is compared with `<=>` too.
+
+### Changed
+- **BEHAVIOUR CHANGE: newly rejected**: integer `/` or `%` by the literal 0 (`ErrInvalidArguments`, every dialect); a duration in a list on MySQL, SQLite and OpenSearch, and a timestamp moved by a conditional duration on MySQL (`ErrUnsupportedDialectFeature`). **Who is affected:** callers converting such expressions, who now get an error instead of SQL that failed or compared wrongly.
+- **BEHAVIOUR CHANGE: SQL text changes users may notice**: integer division on MySQL, DuckDB, BigQuery and Spark; `NULLIF(d, 0)` around a non-literal integer divisor on every dialect; `%` on OpenSearch; JSON ints cast in division and `timestamp()`; MySQL `timestamp(n)`; the new `size()` guards; `size(a + b)`; duration sums; Spark's failure test. **Who is affected:** callers comparing the SQL text.
+- New optional dialect interfaces carry these rules, so `dialect.Dialect` does not change: `dialect.IntegerDivisionDialect` (MySQL, DuckDB, BigQuery, Spark), `dialect.ModuloOperatorDialect` (OpenSearch) and `dialect.TimestampIntervalValueWriter` (BigQuery, MySQL). `dialect.TimestampMove` gains `Conditional`.
+- **Conformance suite updated to v0.21.0**: 442 cases, adding 37 and changing the text of 6. The sync added 36 entries (122 case and dialect pairs) to `conformance/gaps.yaml`, all closed by the fixes above; `gaps.yaml` is empty.
 
 ## [4.18.0] - 2026-12-28
 ### Fixed
