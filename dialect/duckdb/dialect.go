@@ -337,6 +337,11 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// GuardsBuiltListConcatOperand returns true: map() or filter() of a NULL
+// list that is an operand of a concatenation is guarded in place, since its
+// subquery gives no rows. It implements dialect.BuiltListConcatOperandGuarder.
+func (d *Dialect) GuardsBuiltListConcatOperand() bool { return true }
+
 // WriteJSONListIndex writes (base->'a'->>n), in parentheses as every chain
 // is (conformance SPEC.md, "JSON lists" and "JSON access on DuckDB"). It
 // implements dialect.JSONListIndexWriter.

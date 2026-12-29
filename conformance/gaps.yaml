@@ -17,54 +17,12 @@
 #
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
-- id: arrays/concatenation_empty_list_membership
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
-  reason: "An empty literal operand of + is not left out (ARRAY[] has no type on PostgreSQL; SQLite refuses the concatenation). Observed: query fails on PostgreSQL 17; text-only on the other dialects listed."
-- id: arrays/concatenation_null_list_membership
-  dialects: [postgresql]
-  reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Observed: wrong rows on PostgreSQL 17."
-- id: arrays/size_concatenation
-  dialects: [postgresql]
-  reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Text-only (no engine runs it wrong)."
-- id: arrays/size_concatenation_conditional
-  dialects: [postgresql]
-  reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Observed: wrong rows on PostgreSQL 17."
-- id: arrays/size_concatenation_conditional_filter_branch
-  dialects: [postgresql, mysql, duckdb]
-  reason: "A map()/filter() operand of + is not guarded in place (PostgreSQL concatenation guard, DuckDB CASE WHEN T(r), MySQL COALESCE(..., JSON_ARRAY())). Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on DuckDB 2.0.1."
-- id: arrays/size_concatenation_empty_list
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
-  reason: "An empty literal operand of + is not left out (ARRAY[] has no type on PostgreSQL; SQLite refuses the concatenation). Observed: query fails on PostgreSQL 17; text-only on the other dialects listed."
-- id: arrays/size_concatenation_null_list
-  dialects: [postgresql]
-  reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Observed: wrong rows on PostgreSQL 17."
-- id: arrays/size_list_of_lists_column
-  dialects: [postgresql, bigquery]
-  reason: "List of lists: PostgreSQL size() is CARDINALITY (counts every element), BigQuery converts instead of refusing. Observed: wrong rows on PostgreSQL 17; text-only on the other dialects listed."
-- id: arrays/size_list_of_lists_column_empty
-  dialects: [postgresql, bigquery]
-  reason: "List of lists: PostgreSQL size() is CARDINALITY (counts every element), BigQuery converts instead of refusing. Text-only (no engine runs it wrong)."
 - id: comprehensions/exists_negated_row_list_null_row
   dialects: [spark]
   reason: "Spark: a field of a row in a list of rows has no r IS NOT NULL failure test. Text-only (not engine-run)."
-- id: comprehensions/filter_concatenation_size_null_list
-  dialects: [postgresql, duckdb]
-  reason: "A map()/filter() operand of + is not guarded in place (PostgreSQL concatenation guard, DuckDB CASE WHEN T(r), MySQL COALESCE(..., JSON_ARRAY())). Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1."
 - id: comprehensions/filter_not_equals_missing_key
   dialects: [spark]
   reason: "Spark filter() whose predicate can fail has no forall(..., (p) IS NOT NULL) guard. Text-only (not engine-run)."
-- id: comprehensions/filter_size_over_concatenation
-  dialects: [postgresql, mysql, duckdb]
-  reason: "size() of filter() over a computed list (conditional or concatenation) is not guarded by T(range). Observed: wrong rows on PostgreSQL 17; text-only on the other dialects listed."
-- id: comprehensions/filter_size_over_conditional
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
-  reason: "size() of filter() over a computed list (conditional or concatenation) is not guarded by T(range). Observed: wrong rows on PostgreSQL 17, wrong rows on MySQL 8.4, wrong rows on SQLite, wrong rows on DuckDB 2.0.1; text-only on the other dialects listed."
-- id: comprehensions/map_concatenation_membership_null_list
-  dialects: [postgresql, duckdb]
-  reason: "A map()/filter() operand of + is not guarded in place (PostgreSQL concatenation guard, DuckDB CASE WHEN T(r), MySQL COALESCE(..., JSON_ARRAY())). Observed: wrong rows on PostgreSQL 17, wrong rows on DuckDB 2.0.1."
-- id: comprehensions/map_to_lists_size
-  dialects: [bigquery]
-  reason: "List of lists: PostgreSQL size() is CARDINALITY (counts every element), BigQuery converts instead of refusing. Text-only (not engine-run)."
 - id: json/json_array_all
   dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
   reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
@@ -128,6 +86,3 @@
 - id: json/json_dyn_list_exists_all_outer_element_conditional
   dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
   reason: 'Suite inconsistency: SPEC.md "NULL list columns" (v0.22.0) guards every repeated JSON field of a row-typed variable (json/json_repeated_list_* on product.notes), but this case, on product.tags or product.items with the same declaration, still expects the unguarded form. The library follows SPEC.md; text-only, rows pass on PostgreSQL 17, MySQL 8.4, SQLite and DuckDB 2.0.1.'
-- id: operators/list_concat_columns_in
-  dialects: [postgresql]
-  reason: "NULL list in a concatenation: PostgreSQL || is not guarded by CASE WHEN T(a) AND T(b) (a NULL array is taken as empty). Text-only (no engine runs it wrong)."

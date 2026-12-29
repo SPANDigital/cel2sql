@@ -1161,6 +1161,41 @@ type NestedListLengthWriter interface {
 	WriteNestedListLength(w *strings.Builder, writeExpr func() error) error
 }
 
+// ListConcatNullGuarder is an optional interface for a dialect whose
+// concatenation of lists is not NULL where an operand is: PostgreSQL's ||
+// takes a NULL array as an empty one, ARRAY['a'] || NULL::text[] being {a},
+// where CEL fails on a null list. A concatenation is then written
+// CASE WHEN T(a) AND T(b) THEN a || b END, T the NULL test of a list
+// (conformance SPEC.md, "NULL lists in a concatenation").
+type ListConcatNullGuarder interface {
+	// GuardsListConcatenation reports whether a concatenation of lists is
+	// guarded by the NULL tests of its operands.
+	GuardsListConcatenation() bool
+}
+
+// BuiltListConcatOperandGuarder is an optional interface for a dialect whose
+// map() or filter() of a NULL list is not NULL and whose concatenation is
+// not guarded as a whole: the subquery gives no rows, and an empty list (or
+// on MySQL a NULL aggregate, made empty by EmptyAggregateListDialect). Such
+// an operand of a concatenation, or a branch of a conditional that is one, is
+// guarded in place, CASE WHEN T(r) THEN ... END, r the list it ranges over
+// (conformance SPEC.md, "NULL lists in a concatenation").
+type BuiltListConcatOperandGuarder interface {
+	// GuardsBuiltListConcatOperand reports whether such an operand is
+	// guarded in place.
+	GuardsBuiltListConcatOperand() bool
+}
+
+// NestedListsDialect is an optional interface for a dialect that may have no
+// list whose elements are lists: BigQuery has no array of arrays (GoogleSQL
+// data types). Where SupportsNestedLists returns false, an expression whose
+// value is a list of lists fails with ErrUnsupportedFeature (conformance
+// SPEC.md, "Lists of lists").
+type NestedListsDialect interface {
+	// SupportsNestedLists reports whether the dialect has lists of lists.
+	SupportsNestedLists() bool
+}
+
 // EmptyAggregateListDialect is an optional interface for a dialect whose
 // map() or filter() aggregates its elements into a list that is NULL, not
 // empty, where no element is kept: MySQL's JSON_ARRAYAGG over no rows is

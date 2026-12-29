@@ -103,7 +103,7 @@ func TestSizeOfListsThatMayBeNull(t *testing.T) {
 			bigquery.New(): {sql: `ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST(tags) AS x WHERE x IS DISTINCT FROM 'a')) = 0`},
 		},
 		`size(tags + tags) == 0`: {
-			postgres.New(): {sql: `CARDINALITY(tags || tags) = 0`},
+			postgres.New(): {sql: `CARDINALITY(CASE WHEN tags IS NOT NULL AND tags IS NOT NULL THEN tags || tags END) = 0`},
 			duckdb.New():   {sql: `array_length(tags || tags) = 0`},
 			bigquery.New(): {sql: `ARRAY_LENGTH(tags || tags) = 0`},
 			spark.New():    {sql: `array_size(tags || tags) = 0`},

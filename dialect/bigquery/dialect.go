@@ -471,6 +471,10 @@ func (d *Dialect) WriteExtract(w *strings.Builder, part string, writeExpr func()
 	return nil
 }
 
+// SupportsNestedLists returns false: BigQuery has no array of arrays
+// (GoogleSQL data types). It implements dialect.NestedListsDialect.
+func (d *Dialect) SupportsNestedLists() bool { return false }
+
 // WriteUintLiteral writes v as its digits, or as NUMERIC '...' above
 // 2^63 - 1, where BigQuery's INT64 literal stops (conformance SPEC.md, "JSON
 // uints"). It implements dialect.UintLiteralWriter.

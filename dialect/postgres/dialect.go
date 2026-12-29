@@ -317,6 +317,11 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// GuardsListConcatenation returns true: PostgreSQL's || takes a NULL array
+// as an empty one (16 and 17), so a concatenation is guarded by the NULL
+// tests of its operands. It implements dialect.ListConcatNullGuarder.
+func (d *Dialect) GuardsListConcatenation() bool { return true }
+
 // WriteJSONListIndex writes base->'a'->>n: the index is a step of the path,
 // read as text (conformance SPEC.md, "JSON lists"). It implements
 // dialect.JSONListIndexWriter.

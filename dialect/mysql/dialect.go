@@ -443,6 +443,11 @@ func (d *Dialect) WriteJSONUintType(w *strings.Builder) error {
 // dialect.JSONUintDialect.
 func (d *Dialect) UintDivision() (string, bool, error) { return "DIV", false, nil }
 
+// GuardsBuiltListConcatOperand returns true: map() or filter() of a NULL
+// list that is an operand of a concatenation is guarded in place, since its
+// subquery gives no rows. It implements dialect.BuiltListConcatOperandGuarder.
+func (d *Dialect) GuardsBuiltListConcatOperand() bool { return true }
+
 // WriteJSONListIndex writes base->>'$.a[n]', one path read as text
 // (conformance SPEC.md, "JSON lists"). It implements
 // dialect.JSONListIndexWriter.

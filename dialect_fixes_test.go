@@ -336,7 +336,7 @@ func TestMySQLListConcatenationUsesJSONMergePreserve(t *testing.T) {
 				sql:    "JSON_OVERLAPS(JSON_ARRAY('z'), JSON_MERGE_PRESERVE(tags, JSON_ARRAY('z')))",
 				params: "JSON_OVERLAPS(JSON_ARRAY(?), JSON_MERGE_PRESERVE(tags, JSON_ARRAY(?)))",
 			},
-			pg: {sql: "'z' = ANY(tags || ARRAY['z'])"},
+			pg: {sql: "'z' = ANY(CASE WHEN tags IS NOT NULL THEN tags || ARRAY['z'] END)"},
 		},
 		`size(tags + ["a"] + ["b"]) == 4`: {my: {
 			sql: "JSON_LENGTH(JSON_MERGE_PRESERVE(JSON_MERGE_PRESERVE(tags, JSON_ARRAY('a')), JSON_ARRAY('b'))) = 4",
