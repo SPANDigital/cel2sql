@@ -2,8 +2,8 @@ package cel2sql_test
 
 import (
 	"os"
-	"strconv"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"testing"
 

@@ -578,7 +578,7 @@
 
 - id: arrays/concatenation_nested_conditional_membership_negated
   note: |-
-    Negated membership in a nested conditional of lists concatenated with a literal list, which must be NULL where CEL fails: on row 24, whose adult is NULL, and on row 28, whose tags are NULL. On PostgreSQL the concatenation is guarded by the recursive NULL test of the conditional. DuckDB's = ANY and BigQuery's IN UNNEST of the NULL concatenation are false, so below the NOT the membership is guarded by the same test (SPEC.md, "NULL lists in a concatenation"). Rows 1, 2 and 13 choose a list that holds dev. SQLite has no concatenation of lists; OpenSearch no membership in one.
+    Negated membership in a nested conditional of lists concatenated with a literal list, which must be NULL where CEL fails: on row 24, whose adult is NULL, and on row 28, whose tags are NULL. On PostgreSQL the concatenation is guarded by the recursive NULL test of the conditional. DuckDB's = ANY and BigQuery's IN UNNEST of the NULL concatenation are false, so below the NOT the membership is guarded by the same test (SPEC.md, "NULL lists in a concatenation"). A BigQuery array is never NULL, so there a list column has no test of its own and a branch that is one is TRUE; only the conditions are tested. Before v0.23.1 the BigQuery text tested the list columns, against SPEC.md. Rows 1, 2 and 13 choose a list that holds dev. SQLite has no concatenation of lists; OpenSearch no membership in one.
   cel: |-
     !("dev" in (adult ? (age > 30 ? string_list : tags) : tags) + ["x"])
   env: default
@@ -590,7 +590,7 @@
     duckdb: |-
       NOT (CASE WHEN CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list IS NOT NULL WHEN FALSE THEN tags IS NOT NULL END WHEN FALSE THEN tags IS NOT NULL END THEN 'dev' = ANY((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN tags END) || ['x']) END)
     bigquery: |-
-      NOT (CASE WHEN CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list IS NOT NULL WHEN FALSE THEN tags IS NOT NULL END WHEN FALSE THEN tags IS NOT NULL END THEN 'dev' IN UNNEST((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN tags END) || ['x']) END)
+      NOT (CASE WHEN CASE adult WHEN TRUE THEN (age > 30) IS NOT NULL WHEN FALSE THEN TRUE END THEN 'dev' IN UNNEST((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN tags END) || ['x']) END)
     spark: |-
       NOT (array_contains((CASE adult WHEN TRUE THEN CASE age > 30 WHEN TRUE THEN string_list WHEN FALSE THEN tags END WHEN FALSE THEN tags END) || array('x'), 'dev'))
   error:

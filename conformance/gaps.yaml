@@ -17,6 +17,4 @@
 #
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
-- id: arrays/concatenation_nested_conditional_membership_negated
-  dialects: [bigquery]
-  reason: 'Suite inconsistency, not a library defect: the BigQuery text tests string_list IS NOT NULL and tags IS NOT NULL, where SPEC.md ("NULL lists in a concatenation", the T(l) table; "NULL list columns") gives a list column no NULL test on BigQuery, as comprehensions/filter_size_over_conditional (CASE WHEN adult IS NOT NULL ...) does. This library writes the SPEC form, CASE adult WHEN TRUE THEN (age > 30) IS NOT NULL WHEN FALSE THEN TRUE END. Not executed by the runner; to be reported to the suite.'
+[]
