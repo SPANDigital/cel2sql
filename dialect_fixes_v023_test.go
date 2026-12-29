@@ -1,12 +1,15 @@
 package cel2sql_test
 
 import (
+	"os"
+	"strconv"
 	"runtime/debug"
 	"strings"
 	"testing"
 
 	"cel.dev/cel-go/cel"
 	"github.com/stretchr/testify/require"
+	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
 
 	"github.com/spandigital/cel2sql/v4"
 	"github.com/spandigital/cel2sql/v4/dialect"
@@ -53,9 +56,18 @@ func TestOutputLengthCountsTheLastTerm(t *testing.T) {
 }
 
 // Nested past the default depth of 100, every dialect fails with a limit
-// error and never exhausts the stack, here limited to 256 KiB, a fraction of
-// what the conversion of an expression at the limit takes (SPEC.md,
-// "Limits").
+// error and never exhausts the stack (SPEC.md, "Limits"). The conversion
+// recurses about seven frames, some 2 KiB, per level of the expression, and
+// stops at the depth limit, so 200-deep input reaches only level 100. Go
+// grows a stack by doubling it, and the deepest of these conversions needs a
+// 256 KiB stack in a plain build and 512 KiB under CI's flags (-race
+// -covermode=atomic -coverprofile, which enlarge frames); measured with
+// CEL2SQL_STACK_PROBE_KB, which sets the budget in KiB, by halving the
+// budget until the run fails. The budget, 2 MiB, is 4x the larger: room for
+// the toolchain to grow frames, and far below the default 1 GB. The CEL
+// parser stops near 250 levels, so input deep enough that a recursion past
+// the depth limit would overflow this budget is built by hand in
+// TestDeepHandBuiltASTNeverExhaustsTheStack.
 func TestDeepInputNeverExhaustsTheStack(t *testing.T) {
 	env := fixesEnv(t)
 	deep := map[string]string{
@@ -72,7 +84,11 @@ func TestDeepInputNeverExhaustsTheStack(t *testing.T) {
 	// Inside the limit, the same shapes convert on the same small stack.
 	shallow, issues := env.Compile("age" + strings.Repeat(" + 1", 40) + " > 0")
 	require.NoError(t, issues.Err())
-	saved := debug.SetMaxStack(256 << 10)
+	budget := 2 << 20
+	if kb, err := strconv.Atoi(os.Getenv("CEL2SQL_STACK_PROBE_KB")); err == nil {
+		budget = kb << 10
+	}
+	saved := debug.SetMaxStack(budget)
 	defer debug.SetMaxStack(saved)
 	for _, d := range allDialects() {
 		done := make(chan error, 1)
@@ -200,4 +216,50 @@ func TestV023Refusals(t *testing.T) {
 	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
 		`size(labels + [1]) == 1`: {mysql.New(): {sql: `JSON_LENGTH(JSON_MERGE_PRESERVE(labels, JSON_ARRAY(1))) = 1`}},
 	})
+}
+
+// deepCheckedAST builds age + 1 + ... + 1 with n additions as a checked AST,
+// by hand: the CEL parser stops near 250 levels, and an AST from elsewhere
+// need not.
+func deepCheckedAST(n int) *cel.Ast {
+	intT := &exprpb.Type{TypeKind: &exprpb.Type_Primitive{Primitive: exprpb.Type_INT64}}
+	types := map[int64]*exprpb.Type{1: intT}
+	refs := map[int64]*exprpb.Reference{1: {Name: "age"}}
+	e := &exprpb.Expr{Id: 1, ExprKind: &exprpb.Expr_IdentExpr{IdentExpr: &exprpb.Expr_Ident{Name: "age"}}}
+	id := int64(1)
+	for range n {
+		one := &exprpb.Expr{Id: id + 1, ExprKind: &exprpb.Expr_ConstExpr{ConstExpr: &exprpb.Constant{ConstantKind: &exprpb.Constant_Int64Value{Int64Value: 1}}}}
+		e = &exprpb.Expr{Id: id + 2, ExprKind: &exprpb.Expr_CallExpr{CallExpr: &exprpb.Expr_Call{Function: "_+_", Args: []*exprpb.Expr{e, one}}}}
+		types[id+1], types[id+2] = intT, intT
+		refs[id+2] = &exprpb.Reference{OverloadId: []string{"add_int64"}}
+		id += 2
+	}
+	return cel.CheckedExprToAst(&exprpb.CheckedExpr{Expr: e, TypeMap: types, ReferenceMap: refs, SourceInfo: &exprpb.SourceInfo{}})
+}
+
+// A hand-built AST 20,000 levels deep fails with the depth limit before
+// cel-go's recursive conversion to protobuf form, or any pass of the
+// converter, can exhaust a 2 MiB stack (see TestDeepInputNeverExhaustsTheStack);
+// one inside the limit still converts.
+func TestDeepHandBuiltASTNeverExhaustsTheStack(t *testing.T) {
+	deep, shallow := deepCheckedAST(20000), deepCheckedAST(40)
+	saved := debug.SetMaxStack(2 << 20)
+	defer debug.SetMaxStack(saved)
+	for _, d := range allDialects() {
+		done := make(chan error, 4)
+		go func() {
+			_, err := cel2sql.Convert(deep, cel2sql.WithDialect(d))
+			done <- err
+			_, err = cel2sql.ConvertParameterized(deep, cel2sql.WithDialect(d))
+			done <- err
+			_, _, err = cel2sql.AnalyzeQuery(deep, cel2sql.WithDialect(d))
+			done <- err
+			_, err = cel2sql.Convert(shallow, cel2sql.WithDialect(d))
+			done <- err
+		}()
+		for range 3 {
+			require.ErrorIs(t, <-done, cel2sql.ErrMaxDepthExceeded, d.Name())
+		}
+		require.NoError(t, <-done, d.Name())
+	}
 }

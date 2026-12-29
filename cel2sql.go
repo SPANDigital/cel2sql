@@ -321,6 +321,9 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 
 	options.logger.Debug("starting CEL to SQL conversion")
 
+	if err := checkASTDepth(ast, options.maxDepth); err != nil {
+		return "", err
+	}
 	checkedExpr, err := cel.AstToCheckedExpr(ast)
 	if err != nil {
 		options.logger.Error("AST to CheckedExpr conversion failed", slog.Any("error", err))
@@ -401,6 +404,10 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 	}
 
 	options.logger.Debug("starting parameterized CEL to SQL conversion")
+
+	if err := checkASTDepth(ast, options.maxDepth); err != nil {
+		return nil, err
+	}
 
 	checkedExpr, err := cel.AstToCheckedExpr(ast)
 	if err != nil {
