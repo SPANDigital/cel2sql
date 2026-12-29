@@ -294,6 +294,14 @@ func (d *Dialect) WriteListIndexConst(w *strings.Builder, writeArray func() erro
 	return nil
 }
 
+// WriteEmptyListBranch writes '{}', an untyped literal that takes the array
+// type of the other branches of the CASE: ARRAY[] has no type (conformance
+// SPEC.md, "NULL lists in a concatenation"). It implements
+// dialect.EmptyListBranchWriter.
+func (d *Dialect) WriteEmptyListBranch(w *strings.Builder) {
+	w.WriteString("'{}'")
+}
+
 // WriteEmptyTypedArray writes an empty PostgreSQL typed array (ARRAY[]::type[]).
 func (d *Dialect) WriteEmptyTypedArray(w *strings.Builder, typeName string) {
 	fmt.Fprintf(w, "ARRAY[]::%s[]", typeName)

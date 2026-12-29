@@ -19,13 +19,7 @@
 # touches it.
 - id: arrays/concatenation_nested_conditional_membership_negated
   dialects: [bigquery]
-  reason: 'BigQuery guard tests the condition, not the NULL test of each nested branch. Not executed by the runner.'
-- id: arrays/list_of_lists_index_concat_column
-  dialects: [postgresql]
-  reason: 'PostgreSQL writes ((ARRAY[ARRAY[...]])[1])[1]; MySQL does not unquote the last index. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): mysql: rows: selected ids [], expected [1]; postgresql: rows: query failed: pq: cannot subscript type text because it does not support subscripting.'
-- id: arrays/size_concatenation_nested_conditional_empty_branch
-  dialects: [postgresql]
-  reason: 'PostgreSQL writes an empty branch as ARRAY[], which has no type. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): postgresql: rows: query failed: pq: cannot determine type of empty array.'
+  reason: 'Suite inconsistency, not a library defect: the BigQuery text tests string_list IS NOT NULL and tags IS NOT NULL, where SPEC.md ("NULL lists in a concatenation", the T(l) table; "NULL list columns") gives a list column no NULL test on BigQuery, as comprehensions/filter_size_over_conditional (CASE WHEN adult IS NOT NULL ...) does. This library writes the SPEC form, CASE adult WHEN TRUE THEN (age > 30) IS NOT NULL WHEN FALSE THEN TRUE END. Not executed by the runner; to be reported to the suite.'
 - id: json/json_double_list_concatenation_membership
   dialects: [postgresql, duckdb, bigquery, spark]
   reason: 'A concatenation with a JSON list of doubles is refused; the suite pins a typed native array. Text-only where executed.'
@@ -79,6 +73,3 @@
 - id: json/loop_variable_shadows_json_variable_nested
   dialects: [postgresql, mysql, sqlite, opensearch]
   reason: 'The inner list is read from the inner iteration variable (doc.value) instead of the JSON column; PostgreSQL alias lacks the column name; OpenSearch converts. Rows (PostgreSQL 17, MySQL 8.4, SQLite, DuckDB 2.0.1): mysql: rows: query failed: Error 1054 (42S22): Unknown column ''doc.value'' in ''a table function argument''; postgresql: rows: query failed: pq: operator does not exist: jsonb = text; sqlite: rows: selected ids [], expected [1].'
-- id: limits/nested_list_conditionals_converts
-  dialects: [opensearch]
-  reason: 'OpenSearch converts membership in a conditional of lists; the suite pins a refusal. Not executed by the runner.'

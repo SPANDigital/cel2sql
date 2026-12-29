@@ -1145,6 +1145,17 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 	if fun == operators.In && isEmptyListLiteral(rhs) {
 		return con.writeEmptyListMembership(lhs, top)
 	}
+	// On a search-query dialect a conditional runs as a script, which reads
+	// only the first value of a list field, so membership in a conditional
+	// of lists has no form (conformance SPEC.md, "Limits"). The list is
+	// written first, and thrown away, so that one nested past the limits
+	// fails as such.
+	if fun == operators.In && searchQuery && callFunction(rhs) == operators.Conditional {
+		if _, err := con.capture(func() error { return con.visit(rhs) }); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: membership in a conditional of lists on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
+	}
 	// Below the top of the condition, membership in a list column that may
 	// be NULL is guarded where the dialect's membership is false for a NULL
 	// list (SPEC.md, "NULL list columns").
@@ -1375,6 +1386,12 @@ func (con *converter) writeConditionalBranch(branch, other *exprpb.Expr) error {
 		con.str.WriteString(" AS ")
 		con.dialect.WriteTypeName(&con.str, "int")
 		con.str.WriteString(")")
+		return nil
+	}
+	// An empty list takes its type from the other branch, where the
+	// dialect's empty list has none.
+	if ew, ok := con.dialect.(dialect.EmptyListBranchWriter); ok && isEmptyListLiteral(branch) && !isEmptyListLiteral(other) {
+		ew.WriteEmptyListBranch(&con.str)
 		return nil
 	}
 	return con.visit(branch)
@@ -2904,6 +2921,14 @@ func (con *converter) listIndexOperandNeedsParens(l *exprpb.Expr) bool {
 	}
 	switch l.GetExprKind().(type) {
 	case *exprpb.Expr_IdentExpr, *exprpb.Expr_SelectExpr:
+		return false
+	}
+	// An index into a native list ends in its own subscript, which takes
+	// another: (ARRAY[ARRAY['a']])[1][1]. ((...)[1])[1] is NULL on
+	// PostgreSQL, whose (...)[1] of a 2-D array is NULL (conformance SPEC.md,
+	// "Addition and concatenation").
+	if c := l.GetCallExpr(); c != nil && c.GetFunction() == operators.Index && len(c.GetArgs()) == 2 &&
+		!isMapType(con.getType(c.GetArgs()[0])) && !con.isJSONListAccess(c.GetArgs()[0]) {
 		return false
 	}
 	return true

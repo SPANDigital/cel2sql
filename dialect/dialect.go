@@ -1072,6 +1072,17 @@ type HigherOrderComprehensionWriter interface {
 	WriteJSONArrayAsList(w *strings.Builder, writeArray func() error) error
 }
 
+// EmptyListBranchWriter is an optional interface for a dialect whose empty
+// list literal has no type, as a branch of a conditional whose other branch
+// gives the type. On PostgreSQL ARRAY[] has none ("cannot determine type of
+// empty array"), and '{}' takes the array type of the other branches of the
+// CASE (conformance SPEC.md, "NULL lists in a concatenation").
+type EmptyListBranchWriter interface {
+	// WriteEmptyListBranch writes an empty list that is a branch of a
+	// conditional. For PostgreSQL: '{}'.
+	WriteEmptyListBranch(w *strings.Builder)
+}
+
 // TextListIndexWriter is an optional interface for a dialect whose list
 // index gives an element of a list of strings as JSON, with its quotes. On
 // MySQL a list is JSON, and CONCAT(JSON_EXTRACT(l, '$[0]'), name) is
