@@ -1,6 +1,7 @@
 package cel2sql_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -94,4 +95,52 @@ func TestV026ElementBesideDynValue(t *testing.T) {
 			postgres.New(): {sql: `(SELECT COUNT(*) FROM jsonb_array_elements_text(labels) AS x WHERE CASE WHEN x IS NULL OR jsonb_typeof(doc->'brand') = 'null' THEN x IS NULL AND jsonb_typeof(doc->'brand') = 'null' ELSE x = doc->>'brand' END) = 1`},
 		},
 	})
+}
+
+// falseForMissing embeds PostgreSQL and overrides only WriteJSONNullTest,
+// with a test that is FALSE for a missing key. It must not inherit
+// PostgreSQL's dialect.JSONNullTestNullForMissing answer.
+type falseForMissing struct{ *postgres.Dialect }
+
+func (falseForMissing) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
+	w.WriteString("COALESCE(jsonb_typeof(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	for _, p := range path {
+		w.WriteString("->'" + p + "'")
+	}
+	w.WriteString(") = 'null', FALSE)")
+	return nil
+}
+
+// optedIn embeds PostgreSQL, keeps its JSON-null test, and says so.
+type optedIn struct{ *postgres.Dialect }
+
+func (optedIn) JSONNullTestIsNullForMissingOf(dialect.Dialect) bool { return true }
+
+// A wrapper of a built-in dialect does not inherit its opt-in to the form for
+// two values that can be null; one that implements
+// dialect.JSONNullTestNullForMissingOf itself gets the form. The built-in
+// dialect keeps it.
+func TestV026JSONNullTestOptInIsNotInherited(t *testing.T) {
+	env, opts := v024Env(t)
+	twoValues := `CASE WHEN jsonb_typeof(doc->'brand') = 'null' OR name IS NULL THEN NOT (jsonb_typeof(doc->'brand') = 'null' AND name IS NULL) ELSE doc->>'brand' != name END`
+	for _, tc := range []struct {
+		d    dialect.Dialect
+		want string
+	}{
+		{postgres.New(), twoValues},
+		{optedIn{postgres.New()}, twoValues},
+		{falseForMissing{postgres.New()}, `CASE WHEN COALESCE(jsonb_typeof(doc->'brand') = 'null', FALSE) THEN TRUE ELSE doc->>'brand' != name END`},
+	} {
+		ast, issues := env.Compile(`doc.brand != name`)
+		require.NoError(t, issues.Err())
+		got, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(tc.d)}, opts...)...)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got, "%T", tc.d)
+	}
+	// The built-in still answers the old marker, for callers that ask it.
+	_, ok := any(falseForMissing{postgres.New()}).(dialect.JSONNullTestNullForMissing)
+	require.True(t, ok)
 }

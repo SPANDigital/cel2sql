@@ -30,10 +30,11 @@ var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
 
 // Optional interfaces the converter checks for.
 var (
-	_ dialect.NumericCastWriter          = (*Dialect)(nil)
-	_ dialect.StringPositionWriter       = (*Dialect)(nil)
-	_ dialect.JSONNullTestWriter         = (*Dialect)(nil)
-	_ dialect.JSONNullTestNullForMissing = (*Dialect)(nil)
+	_ dialect.NumericCastWriter            = (*Dialect)(nil)
+	_ dialect.StringPositionWriter         = (*Dialect)(nil)
+	_ dialect.JSONNullTestWriter           = (*Dialect)(nil)
+	_ dialect.JSONNullTestNullForMissing   = (*Dialect)(nil)
+	_ dialect.JSONNullTestNullForMissingOf = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -819,6 +820,14 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 // is NULL, so the JSON-null test is NULL there. It implements
 // dialect.JSONNullTestNullForMissing.
 func (d *Dialect) JSONNullTestIsNullForMissing() bool { return true }
+
+// JSONNullTestIsNullForMissingOf reports true for a dialect of this type only:
+// a type that embeds it may override the JSON-null test. It implements
+// dialect.JSONNullTestNullForMissingOf.
+func (d *Dialect) JSONNullTestIsNullForMissingOf(of dialect.Dialect) bool {
+	_, ok := of.(*Dialect)
+	return ok
+}
 
 // WriteJSONNullTest writes JSON_TYPE(JSON_QUERY(base, '$.k')) = 'null', one
 // JSON_QUERY for each field of the path. It implements

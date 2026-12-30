@@ -705,6 +705,25 @@ type JSONNullTestNullForMissing interface {
 	JSONNullTestIsNullForMissing() bool
 }
 
+// JSONNullTestNullForMissingOf is an optional interface that says what
+// JSONNullTestNullForMissing says, for the dialect the converter was given.
+// The converter asks it in preference to JSONNullTestNullForMissing, passing
+// that dialect, so that a type embedding a dialect cannot inherit the answer
+// by accident: a wrapper that embeds a built-in dialect and overrides only
+// WriteJSONNullTest, with a test that is FALSE for a missing key, would
+// otherwise get the form for two values that can be null, and doc.brand !=
+// name would select a row with a missing brand and a NULL name. The built-in
+// dialects that implement JSONNullTestNullForMissing implement this too, and
+// report true only for a dialect of their own concrete type; a wrapper whose
+// JSON-null tests are still NULL for a missing key opts in by implementing it
+// itself.
+type JSONNullTestNullForMissingOf interface {
+	// JSONNullTestIsNullForMissingOf reports whether the JSON-null tests of
+	// d, the dialect being converted to (the receiver or a type embedding
+	// it), are NULL for a missing key.
+	JSONNullTestIsNullForMissingOf(d Dialect) bool
+}
+
 // JSONValueNullTestWriter is an optional interface for a dialect whose test
 // of JSONNullTestWriter (and of JSONIndexNullTestWriter) is FALSE for a
 // missing key, where the null test of a value that can be null must be NULL.
