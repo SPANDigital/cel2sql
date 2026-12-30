@@ -17,4 +17,19 @@
 #
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
-[]
+- id: comprehensions/loop_variable_past_mysql_column_limit
+  dialects: [mysql]
+  reason: >-
+    Conversion fails: the 100-character loop variable is checked against
+    MySQL's 64-character column-name limit ("exceeds MySQL maximum identifier
+    length of 64 characters"), where SPEC.md "Identifier length" applies the
+    256-character alias limit. Expected row 1 on MySQL 8.0 and 8.4; no SQL is
+    produced, so real.
+- id: json/loop_variable_case_past_spark_128
+  dialects: [mysql]
+  reason: >-
+    Conversion fails: the 150-character loop variable is checked against
+    MySQL's 64-character column-name limit ("exceeds MySQL maximum identifier
+    length of 64 characters"), where SPEC.md "Identifier length" applies the
+    256-character alias limit. Expected row 1 on MySQL 8.0 and 8.4; no SQL is
+    produced, so real.

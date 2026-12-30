@@ -1244,3 +1244,29 @@
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
+
+- id: comprehensions/loop_variable_past_mysql_column_limit
+  note: |-
+    A loop variable of 100 characters, over the limit of 64 that MySQL sets on a column name but not over its limit of 256 for an alias. A loop variable is written as a table alias or a lambda variable, never as a column, so the limit that applies to it is the dialect's limit for an alias: 63 bytes on PostgreSQL, 256 characters on MySQL, 300 on BigQuery, and none on SQLite, DuckDB and Spark (SPEC.md, "Limits", "Identifier length"). MySQL took the 100-character alias and selected row 1, whose string_list is [a, b] (8.0 and 8.4); a library refused it with its check of a column name. On PostgreSQL the name is over the limit, which PostgreSQL would truncate with a notice, so that two names alike in their first 63 bytes would become one, and conversion fails with invalid-field-name. Before v0.28.0 no case had a loop variable past MySQL's limit for a column name.
+  cel: |-
+    string_list.exists(label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns, label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns == "b")
+  env: default
+  sql:
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns WHERE label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns.value = 'b') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(string_list) AS label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns WHERE label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns.value = 'b')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns) WHERE label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns = 'b')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns WHERE label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns = 'b')
+    spark: |-
+      exists(string_list, label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns -> label_whose_name_is_one_hundred_characters_long_past_the_limit_of_sixty_four_that_mysql_sets_columns = 'b')
+    opensearch: |-
+      string_list = 'b'
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql]
+  rows:
+    dataset: people
+    ids: [1]

@@ -559,3 +559,28 @@
   rows:
     dataset: people
     ids: [29]
+
+- id: basic/column_aliases
+  note: |-
+    A variable with a column alias is written with its column name: nick is the column name and alt the column name_1 (column_aliases in the aliased environment; SPEC.md, "Environments"). Row 1's name is Alice and row 3's name_1 is q. Before v0.28.0 the case format had no column aliases, and no case covered them.
+  cel: |-
+    nick == "Alice" || alt == "q"
+  env: aliased
+  sql:
+    postgresql: |-
+      name = 'Alice' OR name_1 = 'q'
+    mysql: |-
+      name = 'Alice' OR name_1 = 'q'
+    sqlite: |-
+      name = 'Alice' OR name_1 = 'q'
+    duckdb: |-
+      name = 'Alice' OR name_1 = 'q'
+    bigquery: |-
+      name = 'Alice' OR name_1 = 'q'
+    spark: |-
+      name = 'Alice' OR name_1 = 'q'
+    opensearch: |-
+      name = 'Alice' OR name_1 = 'q'
+  rows:
+    dataset: people
+    ids: [1, 3]

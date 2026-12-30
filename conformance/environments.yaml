@@ -7,6 +7,10 @@
 #
 # A map<K,V> variable is one JSON column, and so is a dyn variable. A runner
 # names each of them to its port's JSON-variables option; see SPEC.md.
+#
+# `column_aliases`, when present, maps a variable to the SQL name of the
+# column behind it, a column of the dataset. A runner passes it to its port's
+# column-aliases option.
 
 default:
   dataset: people
@@ -109,3 +113,18 @@ row-lists:
   schemas:
     rec:
       - { name: name, type: text }
+
+# Columns of `people` under other CEL names. `column_aliases` maps a CEL name
+# to the SQL name of its column, and a runner passes it to the port's
+# column-aliases option (see SPEC.md, "Environments"). `nick` is the column
+# `name`, and `alt` the column `name_1`, whose name has the form of a name
+# generated for an iteration variable.
+aliased:
+  dataset: people
+  variables:
+    nick: string
+    alt: string
+    labels: dyn
+  column_aliases:
+    nick: name
+    alt: name_1

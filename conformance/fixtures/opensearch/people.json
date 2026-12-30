@@ -60,6 +60,9 @@
       "name": {
         "type": "keyword"
       },
+      "name_1": {
+        "type": "keyword"
+      },
       "null_var": {
         "type": "keyword"
       },
