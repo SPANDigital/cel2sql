@@ -783,6 +783,13 @@ func (d *Dialect) MaxGeneratedNameLength() int {
 	return maxMySQLAliasLength
 }
 
+// ValidateLoopVariableName validates the name of a CEL loop variable as
+// ValidateFieldName does, but against 256 characters, MySQL's limit on an
+// alias (dialect.LoopVariableNameValidator).
+func (d *Dialect) ValidateLoopVariableName(name string) error {
+	return validateLoopVariableName(name)
+}
+
 // ValidateFieldName validates a field name against MySQL naming rules.
 func (d *Dialect) ValidateFieldName(name string) error {
 	return validateFieldName(name)

@@ -355,7 +355,7 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 
 	options.logger.Debug("starting CEL to SQL conversion")
 
-	if err := checkASTDepth(ast, options.maxDepth, options.dialect.ValidateFieldName); err != nil {
+	if err := checkASTDepth(ast, options.maxDepth, loopVariableValidator(options.dialect)); err != nil {
 		return "", err
 	}
 	checkedExpr, err := cel.AstToCheckedExpr(ast)
@@ -441,7 +441,7 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 
 	options.logger.Debug("starting parameterized CEL to SQL conversion")
 
-	if err := checkASTDepth(ast, options.maxDepth, options.dialect.ValidateFieldName); err != nil {
+	if err := checkASTDepth(ast, options.maxDepth, loopVariableValidator(options.dialect)); err != nil {
 		return nil, err
 	}
 
@@ -3643,7 +3643,15 @@ func (con *converter) visitIdent(expr *exprpb.Expr) error {
 	// Validate identifier name for security (prevent SQL injection). A
 	// generated loop name is a validated name and a suffix, whose length
 	// is bounded by the dialect's limit on an alias instead (loop_names.go).
-	if !con.generatedLoopNames[identName] || !con.iterVars[identName] {
+	// A loop variable meets the dialect's limit on an alias, not on a
+	// column name (conformance SPEC.md, "Identifier length").
+	switch {
+	case con.generatedLoopNames[identName] && con.iterVars[identName]:
+	case con.iterVars[identName]:
+		if err := loopVariableValidator(con.dialect)(identName); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
+		}
+	default:
 		if err := con.dialect.ValidateFieldName(identName); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
 		}

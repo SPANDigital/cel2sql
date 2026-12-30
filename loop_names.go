@@ -227,6 +227,19 @@ func (con *converter) renameFoldedLoopVars(root *exprpb.Expr) {
 	rename(root)
 }
 
+// loopVariableValidator returns the validation of a CEL loop variable's
+// name: the dialect's ValidateLoopVariableName where it has one
+// (dialect.LoopVariableNameValidator: MySQL's 256-character and BigQuery's
+// 300-character alias limits), and ValidateFieldName otherwise. PostgreSQL thus refuses a loop variable
+// past 63 bytes, which it would truncate (conformance SPEC.md, "Identifier
+// length").
+func loopVariableValidator(d dialect.Dialect) func(string) error {
+	if v, ok := d.(dialect.LoopVariableNameValidator); ok {
+		return v.ValidateLoopVariableName
+	}
+	return d.ValidateFieldName
+}
+
 // maxGeneratedNameLength returns the dialect's limit on the length of a
 // generated name, 0 for none (conformance SPEC.md, "JSON lists"): PostgreSQL
 // 63 bytes, MySQL 256 characters (dialect.GeneratedNameLengthLimiter),

@@ -16,8 +16,8 @@ const astDepthFactor = 4
 
 // checkASTDepth fails with ErrMaxDepthExceeded where ast is deeper than
 // astDepthFactor times maxDepth, and with ErrInvalidFieldName where an
-// iteration variable's name fails validate (the dialect's
-// ValidateFieldName): every dialect writes it raw, as the alias of a source
+// iteration variable's name fails validate (loopVariableValidator: the
+// dialect's limit on an alias, not on a column name): every dialect writes it raw, as the alias of a source
 // or the parameter of a lambda. cel-go's conversion of an AST to protobuf
 // form (cel.AstToCheckedExpr), and the passes before the visitor, recurse
 // once per level, so an AST built by hand, which the CEL parser's own depth

@@ -37,6 +37,16 @@ var (
 	}
 )
 
+// maxBigQueryAliasLength is BigQuery's limit on the length of an alias, 300
+// characters.
+const maxBigQueryAliasLength = 300
+
+// validateLoopVariableName validates a loop variable's name as
+// validateFieldName does, against BigQuery's 300-character limit on an alias.
+func validateLoopVariableName(name string) error {
+	return identsafe.ValidateFieldName(name, "BigQuery", maxBigQueryAliasLength, fieldNameRegexp, reservedSQLKeywords)
+}
+
 // validateFieldName validates that a field name follows BigQuery naming conventions.
 func validateFieldName(name string) error {
 	return identsafe.ValidateFieldName(name, "BigQuery", 0, fieldNameRegexp, reservedSQLKeywords)
