@@ -53,8 +53,8 @@ When implementing a new dialect, scan each row to find which existing dialect's 
 | `WriteArrayLiteralOpen` | `ARRAY[` | `[` | `[` | `array(` | n/a (JSON arrays) |
 | `WriteArrayLiteralClose` | `]` | `]` | `]` | `)` | n/a |
 | `WriteArrayLength` | `COALESCE(ARRAY_LENGTH(e, dim), 0)` | `COALESCE(array_length(e), 0)` | `ARRAY_LENGTH(e)` | `COALESCE(size(e), 0)` (errors on dim>1) | varies |
-| `WriteListIndex` | `a[i + 1]` | `a[i + 1]` | `a[OFFSET(i)]` | `a[i]` | varies |
-| `WriteListIndexConst` | `a[i+1]`; `(lit)[i+1]` for a literal or call | `a[i+1]` | `a[OFFSET(i)]` | `a[i]` | varies |
+| `WriteListIndex` | `a[i + 1]` | `a[i + 1]` | `a[SAFE_OFFSET(i)]` | `a[i]` | varies |
+| `WriteListIndexConst` | `a[i+1]`; `(lit)[i+1]` for a literal or call | `a[i+1]` | `a[SAFE_OFFSET(i)]` | `a[i]` | varies |
 | `WriteEmptyTypedArray` | `ARRAY[]::T[]` | `[]::T[]` | `ARRAY<T>[]` | `CAST(array() AS ARRAY<T>)` | `JSON_ARRAY()` (MySQL); `json_array()` (SQLite) |
 
 ## JSON

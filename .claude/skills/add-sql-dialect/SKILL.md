@@ -40,7 +40,7 @@ These methods on `dialect.Dialect` are where dialects diverge most. Plan how to 
 - `WriteRegexMatch` — operator vs function call
 - `WriteJSONFieldAccess` — operator (`->>`) vs function wrapper (`JSON_VALUE`, `get_json_object`); whether intermediate vs final access uses different forms
 - `WriteArrayLiteralOpen/Close` — `ARRAY[`, `[`, `array(`
-- `WriteListIndex` / `WriteListIndexConst` — 0-indexed vs 1-indexed; bare `[i]` vs `OFFSET(i)` vs `+ 1`
+- `WriteListIndex` / `WriteListIndexConst` — 0-indexed vs 1-indexed; bare `[i]` vs `SAFE_OFFSET(i)` vs `+ 1`
 - `WriteParamPlaceholder` — `$N`, `?`, `@pN`
 - `WriteExtract` for DOW — CEL is Sunday=0. Sunday-1 engines (MySQL, BQ, Spark, OpenSearch) subtract 1; Sunday-0 engines (PG, DuckDB, SQLite) need no adjustment
 - `WriteCastToNumeric` — postfix `::TYPE` vs arithmetic coercion `+ 0`

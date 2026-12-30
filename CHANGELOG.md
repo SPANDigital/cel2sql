@@ -1,6 +1,20 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+The defects that conformance suite v0.26.0 found (its SPEC.md, "Computed list indexes", "JSON lists", "Missing keys and JSON null", "NULL columns" and "Comprehensions on Spark"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
+- **Loop variables that differ only in case.** In `["x"].exists(Y, doc.labels.exists(y, y == Y))` PostgreSQL (`AS y(y)`), SQLite, DuckDB, Spark and BigQuery fold `y` and `Y` into one name, so the predicate compared the element with itself. An iteration variable that equals, ignoring ASCII case, a name read inside its comprehension (an outer iteration variable or a variable of the environment) takes the first free generated name, `y_1`, `y_2`, ..., on every dialect: `jsonb_array_elements_text(doc->'labels') AS y_1`.
+- **An element beside a `dyn` value, away from the top.** Over a list of scalars whose predicate compares the element with a `dyn` JSON value, `exists()` below the top is `TRUE IN (SELECT p ...)` and `all()` is `FALSE NOT IN (SELECT p ...)`, inside the list guard; `EXISTS`/`NOT EXISTS` passed over the NULL of a missing value and selected the row.
+- **SQLite and Spark read a JSON path of several keys as one path**: `json_extract(x, '$.a.b')`, `json_type(x, '$.a.b')` and `get_json_object(x, '$.a.b')`. The nested form read the text of a JSON string at `a` as JSON.
+- **BigQuery indexes every list with `SAFE_OFFSET`**: `OFFSET` aborted the whole query where one row indexed past the end.
+- **Spark `filter()` over the JSON-null forms is the strict `aggregate()`**: the two-values form and the form beside an operand that may fail are NULL where a key is missing, and plain `filter()` dropped the element.
+- **A wrapper of a built-in dialect no longer inherits its JSON-null opt-in.** A type that embeds a built-in dialect and overrides only `WriteJSONNullTest` got the form for two values that can be null; with a test that is FALSE for a missing key, `doc.brand != name` selected rows with a missing brand and a NULL name.
+
+### Changed
+- **BEHAVIOUR CHANGE: SQL text changes users may notice**: the forms above. **Who is affected:** callers comparing the SQL text.
+- **BEHAVIOUR CHANGE: newly rejected** (`ErrUnsupportedDialectFeature`) on OpenSearch: `==` and `!=` of two columns, wherever they are (`NOT name = mark` selected a document with neither field). **Who is affected:** OpenSearch callers with such queries.
+- New optional dialect interface `dialect.JSONNullTestNullForMissingOf`, asked in preference to `dialect.JSONNullTestNullForMissing` with the dialect being converted to; the built-ins answer true only for their own concrete type. A wrapper whose JSON-null tests are still NULL for a missing key opts in by implementing it. Go API compatible: no existing interface or function changed.
+- **Conformance suite updated to v0.26.0**: 601 cases. `conformance/gaps.yaml` is empty.
 
 ## [4.23.0] - 2026-12-30
 ### Fixed
