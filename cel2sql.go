@@ -573,6 +573,10 @@ type converter struct {
 	// compared by == or != with its iteration variable (recorded by
 	// renameFoldedLoopVars).
 	elementComparisons map[int64][]*exprpb.Expr
+	// generatedLoopNames holds the names renameFoldedLoopVars gave
+	// iteration variables: a validated name and a suffix, bounded by the
+	// dialect's limit on a generated name (an alias), not on a field name.
+	generatedLoopNames map[string]bool
 	// outerBindings holds, for each iteration variable name, what it meant
 	// before each comprehension around the one being written bound it
 	// (inOuterScope).
@@ -1348,11 +1352,13 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 			return err
 		}
 		// A column compared with a literal, a parameter or a column: !=
-		// wherever it is and == below the top are null-safe (SPEC.md,
-		// "NULL columns").
+		// wherever it is, == below the top, and == of two columns or
+		// elements wherever it is (CEL's null == null is true) are
+		// null-safe (SPEC.md, "NULL columns").
 		// Not in the ELSE of writeTwoNullableComparison, where no operand
 		// is null.
-		if !plain && (fun == operators.NotEquals || !top || searchQuery) && con.isNullSafeComparison(lhs, rhs) {
+		if !plain && (fun == operators.NotEquals || !top || searchQuery || con.isTwoNullableColumns(lhs, rhs)) &&
+			con.isNullSafeComparison(lhs, rhs) {
 			if done, err := con.writeNullSafeComparison(fun, lhs, rhs, lhsParen, rhsParen); done || err != nil {
 				return err
 			}
@@ -3634,9 +3640,13 @@ func (con *converter) writeBytesConstant(b []byte, typed bool) error {
 func (con *converter) visitIdent(expr *exprpb.Expr) error {
 	identName := expr.GetIdentExpr().GetName()
 
-	// Validate identifier name for security (prevent SQL injection)
-	if err := con.dialect.ValidateFieldName(identName); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
+	// Validate identifier name for security (prevent SQL injection). A
+	// generated loop name is a validated name and a suffix, whose length
+	// is bounded by the dialect's limit on an alias instead (loop_names.go).
+	if !con.generatedLoopNames[identName] || !con.iterVars[identName] {
+		if err := con.dialect.ValidateFieldName(identName); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
+		}
 	}
 
 	// An iteration variable is the dialect's to write: its alias may name a

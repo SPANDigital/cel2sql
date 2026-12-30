@@ -18,6 +18,7 @@ import (
 	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/testcontainers/testcontainers-go"
 	tcopensearch "github.com/testcontainers/testcontainers-go/modules/opensearch"
 
 	"github.com/spandigital/cel2sql/v4"
@@ -143,14 +144,17 @@ func TestOpenSearchIntegration(t *testing.T) {
 
 	ctx := context.Background()
 	container, err := tcopensearch.Run(ctx, opensearchImage)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
+		}
+	})
 	if err != nil {
 		t.Skipf("Skipping OpenSearch integration test: container unavailable (is Docker reachable?): %v", err)
 	}
-	defer func() {
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
-		}
-	}()
 
 	addr, err := container.Address(ctx)
 	require.NoError(t, err)

@@ -38,12 +38,15 @@ func TestGeneratedSQLAgainstPostgreSQL(t *testing.T) {
 		ContainerRequest: req,
 		Started:          true,
 	})
-	require.NoError(t, err)
-	defer func() {
-		if err := postgresContainer.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %s", err)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(postgresContainer); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
 		}
-	}()
+	})
+	require.NoError(t, err)
 
 	// Get connection string
 	host, err := postgresContainer.Host(ctx)

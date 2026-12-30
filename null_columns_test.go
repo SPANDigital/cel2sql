@@ -38,8 +38,11 @@ func TestNullSafeComparisonOfColumns(t *testing.T) {
 			postgres.New(): {sql: "NOT (name IS NOT DISTINCT FROM pattern)"},
 			sqlite.New():   {sql: "NOT (name IS pattern)"},
 		},
-		// At the top == keeps its form.
-		`name == pattern`: {postgres.New(): {sql: "name = pattern"}},
+		// At the top == of two columns is null-safe too: CEL's
+		// null == null is true (suite v0.27.0).
+		`name == pattern`: {postgres.New(): {sql: "name IS NOT DISTINCT FROM pattern"}},
+		// A column compared with a literal keeps = at the top.
+		`name == "a"`: {postgres.New(): {sql: "name = 'a'"}},
 		// A parameter is bound as the literal it replaces.
 		`age != 20`: {
 			postgres.New(): {sql: "age IS DISTINCT FROM 20", params: "age IS DISTINCT FROM $1"},

@@ -438,7 +438,7 @@ func TestConvertParameterized_EmptyParameters(t *testing.T) {
 		{
 			name:    "field comparison only",
 			celExpr: `x == y`,
-			wantSQL: "x = y",
+			wantSQL: "x IS NOT DISTINCT FROM y",
 		},
 		{
 			name:    "field arithmetic",

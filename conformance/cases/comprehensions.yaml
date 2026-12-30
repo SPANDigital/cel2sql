@@ -288,17 +288,17 @@
 
 - id: comprehensions/exists_literal_list
   note: |-
-    exists() over a literal list, compared with a column of the row. Rows 2 and 3 are 17 and 45. On OpenSearch there is no FROM over a literal list; exists() over one is the OR of the predicate with each element in place of the variable (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over a literal list, compared with a column of the row. Rows 2 and 3 are 17 and 45. On OpenSearch there is no FROM over a literal list; exists() over one is the OR of the predicate with each element in place of the variable (SPEC.md, "OpenSearch"). Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.27.0 the element was compared by = at the top of the subquery, as == of a column and a literal is; == of two values whose NULL is CEL's null, columns or elements, is null-safe wherever it is, the top included, by the forms of SPEC.md, "NULL columns", and on Spark by <=> in the lambda of an exists() at the top. The list holds no null, and the rows are the same; row 29's age is NULL, and 17 == null and 45 == null are false.
   cel: '[17, 45].exists(a, a == age)'
   env: default
   sql:
-    postgresql: EXISTS (SELECT 1 FROM UNNEST(ARRAY[17, 45]) AS a WHERE a = age)
+    postgresql: EXISTS (SELECT 1 FROM UNNEST(ARRAY[17, 45]) AS a WHERE a IS NOT DISTINCT FROM age)
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY(17, 45), '$[*]' COLUMNS(value TEXT PATH '$')) AS a WHERE a.value = age) > 0
-    sqlite: EXISTS (SELECT 1 FROM json_each(json_array(17, 45)) AS a WHERE a.value = age)
-    duckdb: EXISTS (SELECT 1 FROM UNNEST([17, 45]) AS _t(a) WHERE a = age)
-    bigquery: EXISTS (SELECT 1 FROM UNNEST([17, 45]) AS a WHERE a = age)
-    spark: exists(array(17, 45), a -> a = age)
+      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY(17, 45), '$[*]' COLUMNS(value TEXT PATH '$')) AS a WHERE a.value <=> age) > 0
+    sqlite: EXISTS (SELECT 1 FROM json_each(json_array(17, 45)) AS a WHERE a.value IS age)
+    duckdb: EXISTS (SELECT 1 FROM UNNEST([17, 45]) AS _t(a) WHERE a IS NOT DISTINCT FROM age)
+    bigquery: EXISTS (SELECT 1 FROM UNNEST([17, 45]) AS a WHERE a IS NOT DISTINCT FROM age)
+    spark: exists(array(17, 45), a -> a <=> age)
     opensearch: (17 = age OR 45 = age)
   rows:
     dataset: people
@@ -306,7 +306,7 @@
 
 - id: comprehensions/exists_one_literal_list
   note: |-
-    exists_one() over a literal list. Exactly one of 10, 20 and 30 is greater than the age when the age is at least 20 and under 30. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
+    exists_one() over a literal list. Exactly one of 10, 20 and 30 is greater than the age when the age is at least 20 and under 30. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns"). Before v0.27.0 the Spark text was array_size(filter(array(10, 20, 30), x -> x > age)) = 1. CEL fails on 10 > null, and so does the predicate on row 29, whose age is NULL; filter() drops an element on which the predicate is NULL, and its ! selected row 29 (comprehensions/exists_one_literal_list_negated). exists_one() whose predicate can be NULL where CEL fails is counted only where forall(L, x -> (p) IS NOT NULL) is true, wherever it is (SPEC.md, "Comprehensions on Spark"); at the top the rows are the same (3.5.3 and 4.3.0, with and without ANSI mode). The other dialects count with COUNT(*) ... WHERE p, which passes over the NULL predicate; that gap is not covered.
   cel: '[10, 20, 30].exists_one(x, x > age)'
   env: default
   sql:
@@ -316,7 +316,7 @@
     sqlite: (SELECT COUNT(*) FROM json_each(json_array(10, 20, 30)) AS x WHERE x.value > age) = 1
     duckdb: (SELECT COUNT(*) FROM UNNEST([10, 20, 30]) AS _t(x) WHERE x > age) = 1
     bigquery: (SELECT COUNT(*) FROM UNNEST([10, 20, 30]) AS x WHERE x > age) = 1
-    spark: array_size(filter(array(10, 20, 30), x -> x > age)) = 1
+    spark: CASE WHEN forall(array(10, 20, 30), x -> (x > age) IS NOT NULL) THEN array_size(filter(array(10, 20, 30), x -> x > age)) = 1 END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -1203,6 +1203,44 @@
   env: default
   sql:
     spark: array_size(aggregate(tags, CAST(array() AS ARRAY<STRING>), (__result_1__, t) -> CASE CASE WHEN get(__RESULT__, 0) IS NOT NULL THEN NOT (t <=> get(__RESULT__, 0)) END WHEN TRUE THEN concat(__result_1__, array(t)) WHEN FALSE THEN __result_1__ END)) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+
+- id: comprehensions/filter_missing_key_not_element
+  note: |-
+    size() of filter() whose predicate does not read the element but reads a value of a map variable that may be missing, on Spark. page.title == "home" is NULL on a row whose page has no title, where CEL fails, so the predicate can be NULL where CEL fails and the filter() is the single pass of aggregate() (SPEC.md, "Comprehensions on Spark"). Rows 15 and 16 have two strings in string_list and no title; a plain filter(string_list, x -> get_json_object(page, '$.title') = 'home') dropped both elements, and the size of the empty result, 0, selected them (3.5.3 and 4.3.0, with and without ANSI mode). Row 1's title is home and both its elements are kept; row 3's is about; rows whose string_list is empty give 0 without evaluating the predicate; row 28's list is NULL. The other dialects pass over the NULL predicate in the subquery, select rows 15 and 16, and are not asserted. The case has no rows, since only its Spark text is asserted: CEL selects rows 2 to 14, 17 to 27 and 29 of people, and so does the Spark text. Before v0.27.0 such a filter() was plain filter(), and no case covered it. OpenSearch translates no filter().
+  cel: |-
+    size(string_list.filter(x, page.title == "home")) == 0
+  env: default
+  requires: [json]
+  sql:
+    spark: |-
+      array_size(aggregate(string_list, CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE get_json_object(page, '$.title') = 'home' WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+
+- id: comprehensions/filter_bool_column_predicate
+  note: |-
+    size() of filter() whose predicate is a boolean column, on Spark. A NULL column is CEL's null, and CEL's filter() fails on a predicate that is null, as a conditional does on a null condition. So a bare boolean column can be NULL where CEL fails, and the filter() is the single pass of aggregate() (SPEC.md, "Comprehensions on Spark"); compared with true or false it is null-safe already (SPEC.md, "Comparisons with true and false"). Row 24's adult is NULL, and CEL fails there; a plain filter(array('a'), x -> adult) dropped the element, and the size of the empty result, 0, selected row 24 (3.5.3 and 4.3.0, with and without ANSI mode). Rows 2, 12 and 13 have adult false, and their filtered list is empty; every other row's adult is true. The other dialects pass over the NULL predicate in the subquery, select row 24, and are not asserted. The case has no rows, since only its Spark text is asserted: CEL selects rows 2, 12 and 13 of people, and so does the Spark text. Before v0.27.0 such a filter() was plain filter(), and no case covered it. OpenSearch translates no filter().
+  cel: |-
+    size(["a"].filter(x, adult)) == 0
+  env: default
+  sql:
+    spark: |-
+      array_size(aggregate(array('a'), CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE adult WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+
+- id: comprehensions/exists_one_literal_list_negated
+  note: |-
+    ! of exists_one() whose predicate compares the element with an int column by >, on Spark. A NULL column is CEL's null, and CEL fails on 10 > null, so the predicate can be NULL where CEL fails. exists_one() counts with filter(), which drops an element on which the predicate is NULL, so it is counted only where forall(L, x -> (p) IS NOT NULL) is true, as over a list of objects (SPEC.md, "Comprehensions on Spark"). Row 29's age is NULL, and CEL fails; NOT (array_size(filter(array(10, 20, 30), x -> x > age)) = 1) counted no element and selected row 29 (3.5.3 and 4.3.0, with and without ANSI mode). Exactly one of 10, 20 and 30 is greater than an age of at least 20 and under 30, rows 4 to 10 and 23 to 28, which are not selected. The other dialects count with COUNT(*) ... WHERE p, which passes over the NULL predicate, select row 29, and are not asserted. The case has no rows, since only its Spark text is asserted: CEL selects rows 1 to 3 and 11 to 22 of people, and so does the Spark text. OpenSearch translates no exists_one().
+  cel: '![10, 20, 30].exists_one(x, x > age)'
+  env: default
+  sql:
+    spark: NOT (CASE WHEN forall(array(10, 20, 30), x -> (x > age) IS NOT NULL) THEN array_size(filter(array(10, 20, 30), x -> x > age)) = 1 END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]

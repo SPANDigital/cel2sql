@@ -27,13 +27,10 @@ func TestMySQLComprehensionRunsAgainstMySQL(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupMySQLContainer(ctx, t)
+	db := setupMySQLContainer(ctx, t)
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Logf("failed to close db: %v", closeErr)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 

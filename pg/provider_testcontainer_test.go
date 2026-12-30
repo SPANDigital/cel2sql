@@ -22,6 +22,10 @@ import (
 func TestLoadTableSchema_WithPostgresContainer(t *testing.T) {
 	ctx := context.Background()
 
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
 	// Create a PostgreSQL container
 	container, err := postgres.Run(ctx,
 		"postgres:17",
@@ -35,14 +39,15 @@ func TestLoadTableSchema_WithPostgresContainer(t *testing.T) {
 				WithStartupTimeout(time.Second*60),
 		),
 	)
-	require.NoError(t, err)
-
-	// Cleanup container after test
-	defer func() {
-		if err := container.Terminate(ctx); err != nil {
-			t.Errorf("failed to terminate container: %v", err)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
 		}
-	}()
+	})
+	require.NoError(t, err)
 
 	// Get connection string
 	connStr, err := container.ConnectionString(ctx, "sslmode=disable")
@@ -98,6 +103,10 @@ func TestLoadTableSchema_WithPostgresContainer(t *testing.T) {
 func TestJSONHasFieldExpressions(t *testing.T) {
 	ctx := context.Background()
 
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
 	// Create a PostgreSQL container with nested JSON path test data
 	container, err := postgres.Run(ctx,
 		"postgres:15",
@@ -111,13 +120,15 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 				WithStartupTimeout(time.Second*60),
 		),
 	)
-	require.NoError(t, err)
-
-	defer func() {
-		if err := container.Terminate(ctx); err != nil {
-			t.Errorf("failed to terminate container: %v", err)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
 		}
-	}()
+	})
+	require.NoError(t, err)
 
 	// Get connection string
 	connStr, err := container.ConnectionString(ctx, "sslmode=disable")
@@ -396,6 +407,10 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 func TestLoadTableSchema_WithArrayTypes(t *testing.T) {
 	ctx := context.Background()
 
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
 	// Create a PostgreSQL container with array types
 	container, err := postgres.Run(ctx,
 		"postgres:15",
@@ -409,13 +424,15 @@ func TestLoadTableSchema_WithArrayTypes(t *testing.T) {
 				WithStartupTimeout(time.Second*60),
 		),
 	)
-	require.NoError(t, err)
-
-	defer func() {
-		if err := container.Terminate(ctx); err != nil {
-			t.Errorf("failed to terminate container: %v", err)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
 		}
-	}()
+	})
+	require.NoError(t, err)
 
 	// Get connection string
 	connStr, err := container.ConnectionString(ctx, "sslmode=disable")
@@ -444,6 +461,10 @@ func TestLoadTableSchema_WithArrayTypes(t *testing.T) {
 func TestLoadTableSchema_NonExistentTable(t *testing.T) {
 	ctx := context.Background()
 
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
 	// Create a PostgreSQL container
 	container, err := postgres.Run(ctx,
 		"postgres:17",
@@ -456,13 +477,15 @@ func TestLoadTableSchema_NonExistentTable(t *testing.T) {
 				WithStartupTimeout(time.Second*60),
 		),
 	)
-	require.NoError(t, err)
-
-	defer func() {
-		if err := container.Terminate(ctx); err != nil {
-			t.Errorf("failed to terminate container: %v", err)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
 		}
-	}()
+	})
+	require.NoError(t, err)
 
 	// Get connection string
 	connStr, err := container.ConnectionString(ctx, "sslmode=disable")
@@ -500,6 +523,10 @@ func TestLoadTableSchema_WithoutConnection(t *testing.T) {
 func TestCELToSQL_ComprehensiveIntegration(t *testing.T) {
 	ctx := context.Background()
 
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
 	// Create a PostgreSQL container with comprehensive test data
 	container, err := postgres.Run(ctx,
 		"postgres:15",
@@ -513,13 +540,15 @@ func TestCELToSQL_ComprehensiveIntegration(t *testing.T) {
 				WithStartupTimeout(time.Second*60),
 		),
 	)
-	require.NoError(t, err)
-
-	defer func() {
-		if err := container.Terminate(ctx); err != nil {
-			t.Errorf("failed to terminate container: %v", err)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
 		}
-	}()
+	})
+	require.NoError(t, err)
 
 	// Get connection string
 	connStr, err := container.ConnectionString(ctx, "sslmode=disable")
@@ -754,6 +783,10 @@ func TestCELToSQL_ComprehensiveIntegration(t *testing.T) {
 func TestLoadTableSchema_JsonComprehensions(t *testing.T) {
 	ctx := context.Background()
 
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
 	// Create a PostgreSQL container with JSON comprehension test data
 	container, err := postgres.Run(ctx,
 		"postgres:15",
@@ -767,13 +800,15 @@ func TestLoadTableSchema_JsonComprehensions(t *testing.T) {
 				WithStartupTimeout(time.Second*60),
 		),
 	)
-	require.NoError(t, err)
-
-	defer func() {
-		if err := container.Terminate(ctx); err != nil {
-			t.Errorf("failed to terminate container: %v", err)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
 		}
-	}()
+	})
+	require.NoError(t, err)
 
 	// Get connection string
 	connStr, err := container.ConnectionString(ctx, "sslmode=disable")
@@ -1053,6 +1088,10 @@ func TestLoadTableSchema_JsonComprehensions(t *testing.T) {
 func TestJSONNestedPathExpressions(t *testing.T) {
 	ctx := context.Background()
 
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
 	// Create a PostgreSQL container with nested JSON path test data
 	container, err := postgres.Run(ctx,
 		"postgres:15",
@@ -1066,13 +1105,15 @@ func TestJSONNestedPathExpressions(t *testing.T) {
 				WithStartupTimeout(time.Second*60),
 		),
 	)
-	require.NoError(t, err)
-
-	defer func() {
-		if err := container.Terminate(ctx); err != nil {
-			t.Errorf("failed to terminate container: %v", err)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
 		}
-	}()
+	})
+	require.NoError(t, err)
 
 	// Get connection string
 	connStr, err := container.ConnectionString(ctx, "sslmode=disable")
@@ -1359,6 +1400,10 @@ func TestJSONNestedPathExpressions(t *testing.T) {
 func TestRegexPatternMatching(t *testing.T) {
 	ctx := context.Background()
 
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
 	// Create a PostgreSQL container
 	container, err := postgres.Run(ctx,
 		"postgres:17",
@@ -1371,14 +1416,15 @@ func TestRegexPatternMatching(t *testing.T) {
 				WithStartupTimeout(time.Second*60),
 		),
 	)
-	require.NoError(t, err)
-
-	// Cleanup container after test
-	defer func() {
-		if err := container.Terminate(ctx); err != nil {
-			t.Errorf("failed to terminate container: %v", err)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
 		}
-	}()
+	})
+	require.NoError(t, err)
 
 	// Get connection string
 	connStr, err := container.ConnectionString(ctx, "sslmode=disable")

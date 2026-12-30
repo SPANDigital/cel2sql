@@ -13,9 +13,11 @@ import (
 // A NULL column is CEL's null, and so is an element of a list of scalars that
 // is NULL: null == "a" is false, null != "a" true and null in ["a"] false.
 // SQL's =, != and IN give NULL for a NULL operand. At the top of a condition
-// (converter.nextAtTop) FALSE and NULL select the same rows, so == and in
-// keep their plain forms there; != gives NULL where CEL gives true, and is
-// written null-safe wherever it is.
+// (converter.nextAtTop) FALSE and NULL select the same rows, so == of a
+// column and a literal or parameter, and in, keep their plain forms there;
+// != gives NULL where CEL gives true, and == of two columns or elements NULL
+// where CEL's null == null is true, and each is written null-safe wherever it
+// is.
 
 // isNullableColumn reports whether expr is a value whose NULL is CEL's null:
 // a column, which is a variable of the environment or a field of a row-typed
@@ -98,6 +100,15 @@ func (con *converter) isNullSafeComparison(lhs, rhs *exprpb.Expr) bool {
 		return con.isNullSafeOperand(lhs) || con.isHigherOrderElementComparison(rhs, lhs)
 	}
 	return false
+}
+
+// isTwoNullableColumns reports whether lhs and rhs are both values whose
+// NULL is CEL's null: two columns, a column and an element, or two elements.
+// Their == is null-safe at the top of the condition too, where the plain
+// x = y misses the row on which both are NULL and CEL's null == null is true
+// (conformance SPEC.md, "NULL columns").
+func (con *converter) isTwoNullableColumns(lhs, rhs *exprpb.Expr) bool {
+	return con.isNullableColumn(lhs) && con.isNullableColumn(rhs)
 }
 
 // isHigherOrderElementComparison reports, on a dialect that writes

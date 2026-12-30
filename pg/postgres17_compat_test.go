@@ -22,6 +22,10 @@ import (
 func TestPostgreSQL17Compatibility(t *testing.T) {
 	ctx := context.Background()
 
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
 	// Create a PostgreSQL 17 container
 	container, err := postgres.Run(ctx,
 		"postgres:17",
@@ -34,13 +38,15 @@ func TestPostgreSQL17Compatibility(t *testing.T) {
 				WithStartupTimeout(time.Second*60),
 		),
 	)
-	require.NoError(t, err)
-
-	defer func() {
-		if err := container.Terminate(ctx); err != nil {
-			t.Errorf("failed to terminate container: %v", err)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
 		}
-	}()
+	})
+	require.NoError(t, err)
 
 	// Get connection string and create pool
 	connStr, err := container.ConnectionString(ctx, "sslmode=disable")

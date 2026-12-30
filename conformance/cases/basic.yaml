@@ -524,7 +524,7 @@
 
 - id: basic/equality_two_null_columns_negated
   note: |-
-    As basic/inequality_two_null_columns, by == under !. Row 29's two NULLs are equal in CEL, and not selected; every other row's name and mark differ. Below the top == of a column is null-safe (SPEC.md, "NULL columns"). OpenSearch has no form for two fields that may be missing: NOT name = mark selected row 29, which has neither field (3.5.0), and conversion must fail with unsupported-dialect-feature (SPEC.md, "NULL columns"). Before v0.26.0 the case did not assert OpenSearch.
+    As basic/inequality_two_null_columns, by == under !. Row 29's two NULLs are equal in CEL, and not selected; every other row's name and mark differ. Below the top == of a column is null-safe (SPEC.md, "NULL columns"). OpenSearch has no form for two fields that may be missing: NOT name = mark selected row 29, which has neither field (3.5.0), and conversion must fail with unsupported-dialect-feature (SPEC.md, "NULL columns"). Before v0.26.0 the case did not assert OpenSearch. At the top == of two columns is null-safe too, from v0.27.0 (basic/equality_two_null_columns).
   cel: '!(name == mark)'
   env: default
   sql:
@@ -540,3 +540,22 @@
   rows:
     dataset: people
     ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+
+- id: basic/equality_two_null_columns
+  note: |-
+    == of two columns at the top. Row 29 has neither a name nor a mark, and CEL's null == null is true; rows 1 to 6 have both, and they differ; rows 7 to 28 have a name and no mark, and a string == null is false. name = mark is NULL for row 29, which a WHERE does not select. So == of two columns, each a value whose NULL is CEL's null, is null-safe wherever it is, the top included, by the forms of the table (SPEC.md, "NULL columns"). OpenSearch has no form for two fields that may be missing: name = mark misses two missing fields, and conversion must fail with unsupported-dialect-feature (SPEC.md, "NULL columns"). Before v0.27.0 == of two columns kept name = mark at the top, and no case covered it.
+  cel: name == mark
+  env: default
+  sql:
+    postgresql: name IS NOT DISTINCT FROM mark
+    mysql: name <=> mark
+    sqlite: name IS mark
+    duckdb: name IS NOT DISTINCT FROM mark
+    bigquery: name IS NOT DISTINCT FROM mark
+    spark: name <=> mark
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [29]

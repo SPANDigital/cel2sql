@@ -187,8 +187,8 @@ func TestV023Forms(t *testing.T) {
 		// An iteration variable hides a JSON variable of its name, and the
 		// range is read in the scope around it.
 		`["x"].exists(page, doc.labels.exists(doc, doc == page))`: {
-			postgres.New(): {sql: `EXISTS (SELECT 1 FROM UNNEST(ARRAY['x']) AS page WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS doc(doc) WHERE doc = page))`},
-			sqlite.New():   {sql: `EXISTS (SELECT 1 FROM json_each(json_array('x')) AS page WHERE EXISTS (SELECT 1 FROM json_each(json_extract(doc, '$.labels')) AS doc WHERE doc.value = page.value))`},
+			postgres.New(): {sql: `EXISTS (SELECT 1 FROM UNNEST(ARRAY['x']) AS page WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS doc(doc) WHERE doc IS NOT DISTINCT FROM page))`},
+			sqlite.New():   {sql: `EXISTS (SELECT 1 FROM json_each(json_array('x')) AS page WHERE EXISTS (SELECT 1 FROM json_each(json_extract(doc, '$.labels')) AS doc WHERE doc.value IS page.value))`},
 		},
 		// DuckDB duration totals are exact.
 		`duration("1001ms").getMilliseconds() == 1001`: {

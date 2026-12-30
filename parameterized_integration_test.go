@@ -19,7 +19,7 @@ import (
 )
 
 // setupPostgresContainer starts a PostgreSQL 17 container for testing
-func setupPostgresContainer(ctx context.Context, t *testing.T) (testcontainers.Container, *sql.DB) {
+func setupPostgresContainer(ctx context.Context, t testing.TB) *sql.DB {
 	t.Helper()
 
 	// Start PostgreSQL 17 container
@@ -36,6 +36,14 @@ func setupPostgresContainer(ctx context.Context, t *testing.T) (testcontainers.C
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: req,
 		Started:          true,
+	})
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
+		}
 	})
 	require.NoError(t, err, "Failed to start PostgreSQL container")
 
@@ -55,7 +63,7 @@ func setupPostgresContainer(ctx context.Context, t *testing.T) (testcontainers.C
 	err = db.Ping()
 	require.NoError(t, err, "Failed to ping database")
 
-	return container, db
+	return db
 }
 
 func TestParameterizedQueriesIntegration(t *testing.T) {
@@ -64,13 +72,10 @@ func TestParameterizedQueriesIntegration(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupPostgresContainer(ctx, t)
+	db := setupPostgresContainer(ctx, t)
 	defer func() {
 		if err := db.Close(); err != nil {
 			t.Logf("failed to close db: %v", err)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 
@@ -247,13 +252,10 @@ func TestParameterizedQueryPlanCaching(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupPostgresContainer(ctx, t)
+	db := setupPostgresContainer(ctx, t)
 	defer func() {
 		if err := db.Close(); err != nil {
 			t.Logf("failed to close db: %v", err)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 
@@ -357,13 +359,10 @@ func TestParameterizedPreparedStatements(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupPostgresContainer(ctx, t)
+	db := setupPostgresContainer(ctx, t)
 	defer func() {
 		if err := db.Close(); err != nil {
 			t.Logf("failed to close db: %v", err)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 
@@ -473,13 +472,10 @@ func TestParameterizedSQLInjectionPrevention(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupPostgresContainer(ctx, t)
+	db := setupPostgresContainer(ctx, t)
 	defer func() {
 		if err := db.Close(); err != nil {
 			t.Logf("failed to close db: %v", err)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 
@@ -574,13 +570,10 @@ func TestParameterizedDataTypeCompatibility(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupPostgresContainer(ctx, t)
+	db := setupPostgresContainer(ctx, t)
 	defer func() {
 		if err := db.Close(); err != nil {
 			t.Logf("failed to close db: %v", err)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 
@@ -707,13 +700,10 @@ func BenchmarkParameterizedVsInline(b *testing.B) {
 	}
 
 	ctx := context.Background()
-	container, db := setupPostgresContainer(ctx, &testing.T{})
+	db := setupPostgresContainer(ctx, b)
 	defer func() {
 		if err := db.Close(); err != nil {
 			b.Logf("failed to close db: %v", err)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			b.Logf("failed to terminate container: %v", err)
 		}
 	}()
 
@@ -831,13 +821,10 @@ func TestParameterizedComplexExpressions(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupPostgresContainer(ctx, t)
+	db := setupPostgresContainer(ctx, t)
 	defer func() {
 		if err := db.Close(); err != nil {
 			t.Logf("failed to close db: %v", err)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 
@@ -960,13 +947,10 @@ func TestParameterizedQueryPerformance(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupPostgresContainer(ctx, t)
+	db := setupPostgresContainer(ctx, t)
 	defer func() {
 		if err := db.Close(); err != nil {
 			t.Logf("failed to close db: %v", err)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 
