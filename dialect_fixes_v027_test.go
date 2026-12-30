@@ -90,8 +90,8 @@ func TestV027SparkStrictFilter(t *testing.T) {
 // A renamed loop variable's base is truncated so that the suffix fits the
 // dialect's limit on a generated name: PostgreSQL 63 bytes, MySQL 256,
 // BigQuery 300, and none on SQLite, DuckDB and Spark (SPEC.md, "JSON lists").
-// MaxIdentifierLength, which with the same constant bounds field names, and
-// so an iteration variable's own name, keeps 64 on MySQL.
+// MaxIdentifierLength, which bounds field names, keeps 64 on MySQL; an
+// iteration variable's own name meets the alias limit (TestV028LoopVariableLength).
 func TestV027LoopNameLimits(t *testing.T) {
 	env, opts := v023Env(t)
 	require.Equal(t, 64, mysql.New().MaxIdentifierLength())

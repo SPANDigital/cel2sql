@@ -68,6 +68,12 @@ var (
 	}
 )
 
+// validateLoopVariableName validates a loop variable's name as
+// validateFieldName does, against MySQL's 256-character limit on an alias.
+func validateLoopVariableName(name string) error {
+	return identsafe.ValidateFieldName(name, "MySQL", maxMySQLAliasLength, fieldNameRegexp, reservedSQLKeywords)
+}
+
 // validateFieldName validates that a field name follows MySQL naming conventions.
 func validateFieldName(name string) error {
 	return identsafe.ValidateFieldName(name, "MySQL", maxMySQLIdentifierLength, fieldNameRegexp, reservedSQLKeywords)

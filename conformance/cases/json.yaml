@@ -2984,16 +2984,29 @@
 
 - id: json/json_dyn_list_nested_exists_two_elements_conditional
   note: |-
-    Two elements compared by == inside an inner exists(), in the condition of a conditional. Row 7's labels are [null, "new"] and its tags [null, "toys"]: CEL's null == null is true, so both exists() are true, the conditional 1, and the row selected; no other row has a label among its tags. On Spark the comparison is null-safe, t <=> x; with t = x the inner exists() was NULL, and row 7 was not selected (3.5.3 and 4.3.0, with and without ANSI mode) (SPEC.md, "Comprehensions on Spark"). The other dialects compare two elements with = at the top of the inner subquery, which passes over two NULLs, and are not asserted. On OpenSearch no comprehension is translated inside another. The case has no rows, since only its Spark text is asserted and the self-check does not run Spark: CEL selects rows 7 of product, and so does the Spark text on 3.5.3 and 4.3.0, with and without ANSI mode.
+    Two elements compared by == inside an inner exists(), in the condition of a conditional. Row 7's labels are [null, "new"] and its tags [null, "toys"]: CEL's null == null is true, so both exists() are true, the conditional 1, and the row selected; no other row has a label among its tags. Two elements are compared null-safely wherever they are (SPEC.md, "NULL columns"): t IS NOT DISTINCT FROM x, t <=> x and t IS x. On Spark, with t = x the inner exists() was NULL, and row 7 was not selected (3.5.3 and 4.3.0, with and without ANSI mode) (SPEC.md, "Comprehensions on Spark"); in the WHERE of the inner subquery of the other dialects t = x passed over two NULLs and did not select row 7 either (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite 3.51, DuckDB 1.4.5, 1.5.6 and 2.0.0). On OpenSearch no comprehension is translated inside another. Before v0.28.0 only the Spark text was asserted, and the case had no rows: the other dialects were taken to compare two elements with =, which v0.27.0 made null-safe.
   cel: '(product.metadata.labels.exists(x, product.tags.exists(t, t == x)) ? 1 : 0) == 1'
   env: product
   requires: [object-types, json]
   sql:
+    postgresql: |-
+      (CASE CASE WHEN product.metadata->'labels' IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'labels') AS x WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.tags) AS t WHERE t IS NOT DISTINCT FROM x)) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    mysql: |-
+      (CASE CASE WHEN product.metadata->'$.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE (SELECT COUNT(*) FROM JSON_TABLE(product.tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t WHERE t.value <=> x.value) > 0) > 0 END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    sqlite: |-
+      (CASE CASE WHEN json_extract(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.labels')) AS x WHERE EXISTS (SELECT 1 FROM json_each(product.tags) AS t WHERE t.value IS x.value)) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    duckdb: |-
+      (CASE CASE WHEN (product.metadata->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'labels' AS VARCHAR[])) AS _t(x) WHERE EXISTS (SELECT 1 FROM UNNEST(CAST(product.tags AS VARCHAR[])) AS _t(t) WHERE t IS NOT DISTINCT FROM x)) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
+    bigquery: |-
+      (CASE CASE WHEN JSON_QUERY(product.metadata, '$.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.metadata, '$.labels'))) AS x WHERE EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t WHERE t IS NOT DISTINCT FROM x)) END WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
     spark: |-
       (CASE exists(from_json(get_json_object(product.metadata, '$.labels'), 'ARRAY<STRING>'), x -> exists(from_json(product.tags, 'ARRAY<STRING>'), t -> t <=> x)) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [7]
 
 - id: json/json_dyn_list_exists_not_equals_expression
   note: |-
@@ -5409,6 +5422,143 @@
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/loop_variable_column_alias_referenced
+  note: |-
+    The iteration variable is name, and the predicate reads nick, a variable whose column is name (column_aliases in the aliased environment). CEL sees two names, but in SQL they are one, so the iteration variable is renamed, as where two names that differ only in case are both read (SPEC.md, "JSON lists", "Column names"). Its first generated name, name_1, is the column of alt, a variable of the environment, so it is not free, and the element is name_2. Only row 1, Alice, has x among its labels. Written with the CEL name, PostgreSQL's AS name(name) made name = 'Alice' read the element, and the condition selected nothing (16 and 17); Spark's lambda variable name hides the column in the same way. Before v0.28.0 the case format had no column aliases, and no case covered them.
+  cel: |-
+    labels.exists(name, name == "x" && nick == "Alice")
+  env: aliased
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS name_2 WHERE name_2 = 'x' AND name = 'Alice')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS name_2 WHERE name_2.value = 'x' AND name = 'Alice') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(labels) AS name_2 WHERE name_2.value = 'x' AND name = 'Alice')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(name_2) WHERE name_2 = 'x' AND name = 'Alice')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS name_2 WHERE name_2 = 'x' AND name = 'Alice')
+    spark: |-
+      exists(from_json(labels, 'ARRAY<STRING>'), name_2 -> name_2 = 'x' AND name = 'Alice')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/loop_variable_column_alias_case_referenced
+  note: |-
+    As json/loop_variable_column_alias_referenced, with the iteration variable NAME. It equals the column name of nick when ASCII case is ignored, and is renamed NAME_2, past NAME_1, which is the column name_1 of alt when case is ignored (SPEC.md, "JSON lists", "Column names"). Only row 1 has x among its labels.
+  cel: |-
+    labels.exists(NAME, NAME == "x" && nick == "Alice")
+  env: aliased
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS NAME_2 WHERE NAME_2 = 'x' AND name = 'Alice')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS NAME_2 WHERE NAME_2.value = 'x' AND name = 'Alice') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(labels) AS NAME_2 WHERE NAME_2.value = 'x' AND name = 'Alice')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(NAME_2) WHERE NAME_2 = 'x' AND name = 'Alice')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS NAME_2 WHERE NAME_2 = 'x' AND name = 'Alice')
+    spark: |-
+      exists(from_json(labels, 'ARRAY<STRING>'), NAME_2 -> NAME_2 = 'x' AND name = 'Alice')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/loop_variable_column_alias_generated_name_taken
+  note: |-
+    The iteration variable name is renamed beside nick, whose column is name, and the predicate also reads alt, whose column is name_1, the first generated name. A generated name is free only if it is the column name of no variable (SPEC.md, "JSON lists"), so the element is name_2, and name_2 IS NOT DISTINCT FROM name_1 compares it with the column. Row 1's labels [x, y] hold its name_1, y; row 3's labels [z] do not hold its q. Written as name_1, the element hid the column, compared itself with itself, and selected rows 1 and 3 on PostgreSQL. The comparison of an element with a column is null-safe (SPEC.md, "NULL columns").
+  cel: |-
+    labels.exists(name, name == alt && nick != "")
+  env: aliased
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS name_2 WHERE name_2 IS NOT DISTINCT FROM name_1 AND name IS DISTINCT FROM '')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS name_2 WHERE name_2.value <=> name_1 AND NOT (name <=> '')) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(labels) AS name_2 WHERE name_2.value IS name_1 AND name IS NOT '')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(name_2) WHERE name_2 IS NOT DISTINCT FROM name_1 AND name IS DISTINCT FROM '')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS name_2 WHERE name_2 IS NOT DISTINCT FROM name_1 AND name IS DISTINCT FROM '')
+    spark: |-
+      exists(from_json(labels, 'ARRAY<STRING>'), name_2 -> name_2 <=> name_1 AND NOT (name <=> ''))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+    except:
+      mysql: |-
+        Comparing a JSON_TABLE column with name_1 fails on the fixtures' collation ("Illegal mix of collations", 8.0 and 8.4), as in comprehensions/all_literal_list_string_column. With the default collation on both sides the expected text selects row 1.
+
+- id: json/loop_variable_shadows_column_alias
+  note: |-
+    The iteration variable of a comprehension over a JSON list is name, the column of nick (column_aliases in the aliased environment), which the condition does not read. The iteration variable collides with that column on PostgreSQL, as with a variable of the same name (SPEC.md, "JSON lists", "An iteration variable with the name of a variable"), so the range names its column too, AS name(name). With AS name alone, name in the predicate found the column name of the row, and the condition selected nothing (16 and 17). The name is not renamed, since no name it equals is read inside the comprehension. The other dialects qualify the element or name it in the inner scope, which wins over the column of the row. Only row 1's labels hold x.
+  cel: |-
+    labels.exists(name, name == "x")
+  env: aliased
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS name(name) WHERE name = 'x')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS name WHERE name.value = 'x') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(labels) AS name WHERE name.value = 'x')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(name) WHERE name = 'x')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS name WHERE name = 'x')
+    spark: |-
+      exists(from_json(labels, 'ARRAY<STRING>'), name -> name = 'x')
+    opensearch: |-
+      labels = 'x'
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/loop_variable_case_past_spark_128
+  note: |-
+    As json/loop_variable_case_long_name, with iteration variables of 150 characters that differ only in case, both read in the inner predicate; only row 1's labels hold x. The inner one is renamed to its name followed by _1, 152 characters. That is past 128, the limit a library took Spark to have, and under MySQL's 256 for an alias and BigQuery's 300; Spark has no limit (3.5.3 and 4.3.0 took names of 1,000 characters), so every dialect but PostgreSQL keeps the whole name, base and suffix (SPEC.md, "Limits", "Identifier length"). On PostgreSQL the CEL names are themselves over the limit of 63 bytes, and conversion fails with invalid-field-name. OpenSearch, which translates no comprehension inside another, is not asserted. Before v0.28.0 no case had a loop variable past 128 characters.
+  cel: |-
+    ["x"].exists(LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES, doc.labels.exists(label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names, label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names == LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES))
+  env: default
+  requires: [json]
+  sql:
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY('x'), '$[*]' COLUMNS(value TEXT PATH '$')) AS LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES WHERE (SELECT COUNT(*) FROM JSON_TABLE(doc->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names_1 WHERE label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names_1.value <=> LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES.value) > 0) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_array('x')) AS LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES WHERE EXISTS (SELECT 1 FROM json_each(json_extract(doc, '$.labels')) AS label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names_1 WHERE label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names_1.value IS LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES.value))
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(['x']) AS _t(LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES) WHERE EXISTS (SELECT 1 FROM UNNEST(CAST(doc->'labels' AS VARCHAR[])) AS _t(label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names_1) WHERE label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names_1 IS NOT DISTINCT FROM LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(['x']) AS LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES WHERE EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels'))) AS label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names_1 WHERE label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names_1 IS NOT DISTINCT FROM LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES))
+    spark: |-
+      exists(array('x'), LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES -> exists(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names_1 -> label_whose_name_is_one_hundred_and_fifty_characters_long_past_the_limit_of_one_hundred_and_twenty_eight_that_a_library_took_spark_to_set_on_its_names_1 <=> LABEL_WHOSE_NAME_IS_ONE_HUNDRED_AND_FIFTY_CHARACTERS_LONG_PAST_THE_LIMIT_OF_ONE_HUNDRED_AND_TWENTY_EIGHT_THAT_A_LIBRARY_TOOK_SPARK_TO_SET_ON_ITS_NAMES))
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql]
+  unsupported:
+    opensearch: No comprehension is translated inside another there, whatever the names; json/loop_variable_case_long_name asserts the failure.
   rows:
     dataset: people
     ids: [1]

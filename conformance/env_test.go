@@ -24,6 +24,8 @@ type environment struct {
 	Variables map[string]string        `yaml:"variables"`
 	Functions []string                 `yaml:"functions"`
 	Schemas   map[string][]schemaField `yaml:"schemas"`
+	// ColumnAliases maps a variable's CEL name to the SQL name of its column.
+	ColumnAliases map[string]string `yaml:"column_aliases"`
 }
 
 type schemaField struct {
@@ -49,11 +51,12 @@ const (
 	envProduct     = "product"
 	envUnsigned    = "unsigned"
 	envRowLists    = "row-lists"
+	envAliased     = "aliased"
 )
 
 // buildEnv builds the named environment.
 //
-//   - default, unsigned: the declared variables and functions, mapped to
+//   - default, unsigned, aliased: the declared variables and functions, mapped to
 //     cel-go types.
 //   - sql-datetime: testutil.NewTimestampEnv, which SPEC.md names as the
 //     reference declaration; the variables listed in the suite are then checked
@@ -67,13 +70,16 @@ const (
 // because such a variable is one JSON column and its type alone does not say
 // so.
 //
+// An environment's column_aliases map is passed as it stands to
+// WithColumnAliases; everything else keeps the CEL names.
+//
 // stringsExt adds the CEL strings extension, for cases that require the
 // strings-ext or format capability.
 func buildEnv(name string, spec environment, stringsExt bool) (*builtEnv, error) {
 	var built builtEnv
 	var err error
 	switch name {
-	case envDefault, envUnsigned, envProduct, envRowLists:
+	case envDefault, envUnsigned, envProduct, envRowLists, envAliased:
 		opts, declErr := variableDecls(spec.Variables)
 		if declErr != nil {
 			return nil, declErr
@@ -113,6 +119,9 @@ func buildEnv(name string, spec environment, stringsExt bool) (*builtEnv, error)
 		}
 		slices.Sort(names)
 		built.opts = append(built.opts, cel2sql.WithVariables(names...))
+	}
+	if len(spec.ColumnAliases) > 0 {
+		built.opts = append(built.opts, cel2sql.WithColumnAliases(spec.ColumnAliases))
 	}
 	if jsonVars := mapVariables(spec.Variables); len(jsonVars) > 0 {
 		built.opts = append(built.opts, cel2sql.WithJSONVariables(jsonVars...))

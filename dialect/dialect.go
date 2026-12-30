@@ -901,6 +901,19 @@ type GeneratedNameLengthLimiter interface {
 	MaxGeneratedNameLength() int
 }
 
+// LoopVariableNameValidator is an optional interface for a dialect that
+// validates the name of a CEL loop variable differently from a field name.
+// A loop variable is written as a table alias, a column alias or a lambda
+// parameter, never as a table column, so its length limit is the dialect's
+// limit on an alias (conformance SPEC.md, "Identifier length"). MySQL: 256
+// characters, where ValidateFieldName keeps 64, the limit on a column name;
+// BigQuery: 300, where ValidateFieldName checks no length. A dialect without it validates loop variables with ValidateFieldName.
+type LoopVariableNameValidator interface {
+	// ValidateLoopVariableName validates name as ValidateFieldName does,
+	// but against the dialect's limit on the length of an alias.
+	ValidateLoopVariableName(name string) error
+}
+
 // NullSafeArrayMembershipDialect is an optional interface for a dialect whose
 // membership in a list literal (WriteArrayMembership) is already false for a
 // NULL element, as CEL's null in ["a"] is. Below the top of a condition the
