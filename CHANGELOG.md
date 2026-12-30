@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.24.0] - 2026-12-30
 ### Fixed
 The defects that conformance suite v0.26.0 found (its SPEC.md, "Computed list indexes", "JSON lists", "Missing keys and JSON null", "NULL columns" and "Comprehensions on Spark"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
 - **Loop variables that differ only in case.** In `["x"].exists(Y, doc.labels.exists(y, y == Y))` PostgreSQL (`AS y(y)`), SQLite, DuckDB, Spark and BigQuery fold `y` and `Y` into one name, so the predicate compared the element with itself. An iteration variable that equals, ignoring ASCII case, a name read inside its comprehension (an outer iteration variable or a variable of the environment) takes the first free generated name, `y_1`, `y_2`, ..., on every dialect: `jsonb_array_elements_text(doc->'labels') AS y_1`.
