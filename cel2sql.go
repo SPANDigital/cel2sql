@@ -379,6 +379,7 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 
 	root := un.foldEmptyLists(checkedExpr.Expr)
 	un.collectFreeNames(root)
+	un.renameFoldedLoopVars(root)
 	un.nextAtTop = true
 	if err := un.visitRoot(root); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
@@ -472,6 +473,7 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 
 	root := un.foldEmptyLists(checkedExpr.Expr)
 	un.collectFreeNames(root)
+	un.renameFoldedLoopVars(root)
 	un.nextAtTop = true
 	if err := un.visitRoot(root); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
