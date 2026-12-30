@@ -4372,3 +4372,606 @@
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
+
+- id: json/json_null_two_values_not_equals
+  note: |-
+    != of two JSON values, each of which may be JSON null or missing. product.pair holds {a: widget, b: widget}, {a: widget, b: gadget}, {a: null, b: null}, {a: null}, {a: null, b: thing}, {a: gadget, b: null} and {b: x} on rows 1 to 7. In CEL a missing key fails, and a JSON null is null: null != null is false, and null != "thing" true. So rows 2, 5 and 6 are selected; row 3 is not, and CEL fails on rows 4 and 7. The JSON null test of a value compared with a constant, CASE WHEN <JSON type> = 'null' THEN TRUE ELSE <comparison> END, selected row 3, both null, and row 4, where b is missing, and missed row 6, where b alone is null. Where both operands may be null, the nulls are compared before the values: CASE WHEN <a is null> OR <b is null> THEN NOT (<a is null> AND <b is null>) ELSE a != b END, with each JSON type test NULL for a missing key (SPEC.md, "Missing keys and JSON null"). On Spark the test is schema_of_variant(...) = 'VOID', which is NULL for a missing key, where is_variant_null(...) is false. OpenSearch does not index a JSON null, and conversion must fail.
+  cel: product.pair.a != product.pair.b
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(product.pair->'a') = 'null' OR jsonb_typeof(product.pair->'b') = 'null' THEN NOT (jsonb_typeof(product.pair->'a') = 'null' AND jsonb_typeof(product.pair->'b') = 'null') ELSE product.pair->>'a' != product.pair->>'b' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.pair->'$.a') = 'NULL' OR JSON_TYPE(product.pair->'$.b') = 'NULL' THEN NOT (JSON_TYPE(product.pair->'$.a') = 'NULL' AND JSON_TYPE(product.pair->'$.b') = 'NULL') ELSE product.pair->>'$.a' != product.pair->>'$.b' END
+    sqlite: |-
+      CASE WHEN json_type(product.pair, '$.a') = 'null' OR json_type(product.pair, '$.b') = 'null' THEN NOT (json_type(product.pair, '$.a') = 'null' AND json_type(product.pair, '$.b') = 'null') ELSE json_extract(product.pair, '$.a') != json_extract(product.pair, '$.b') END
+    duckdb: |-
+      CASE WHEN json_type(product.pair->'a') = 'NULL' OR json_type(product.pair->'b') = 'NULL' THEN NOT (json_type(product.pair->'a') = 'NULL' AND json_type(product.pair->'b') = 'NULL') ELSE (product.pair->>'a') != (product.pair->>'b') END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' OR JSON_TYPE(JSON_QUERY(product.pair, '$.b')) = 'null' THEN NOT (JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' AND JSON_TYPE(JSON_QUERY(product.pair, '$.b')) = 'null') ELSE JSON_VALUE(product.pair, '$.a') != JSON_VALUE(product.pair, '$.b') END
+    spark: |-
+      CASE WHEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' OR schema_of_variant(variant_get(parse_json(product.pair), '$.b')) = 'VOID' THEN NOT (schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' AND schema_of_variant(variant_get(parse_json(product.pair), '$.b')) = 'VOID') ELSE get_json_object(product.pair, '$.a') != get_json_object(product.pair, '$.b') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 5, 6]
+
+- id: json/json_null_two_values_equals
+  note: |-
+    As json/json_null_two_values_not_equals, by == at the top. CEL's null == null is true, so row 3, whose a and b are both JSON null, is selected with row 1, whose a and b are both widget. a->>'a' = a->>'b' is NULL on row 3 and missed it, even at the top, so == of two values that may be null takes the same form wherever it is: CASE WHEN <a is null> OR <b is null> THEN <a is null> AND <b is null> ELSE a = b END (SPEC.md, "Missing keys and JSON null"). Row 4, null beside a missing key, is NULL, as CEL fails there. OpenSearch does not index a JSON null.
+  cel: product.pair.a == product.pair.b
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(product.pair->'a') = 'null' OR jsonb_typeof(product.pair->'b') = 'null' THEN jsonb_typeof(product.pair->'a') = 'null' AND jsonb_typeof(product.pair->'b') = 'null' ELSE product.pair->>'a' = product.pair->>'b' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.pair->'$.a') = 'NULL' OR JSON_TYPE(product.pair->'$.b') = 'NULL' THEN JSON_TYPE(product.pair->'$.a') = 'NULL' AND JSON_TYPE(product.pair->'$.b') = 'NULL' ELSE product.pair->>'$.a' = product.pair->>'$.b' END
+    sqlite: |-
+      CASE WHEN json_type(product.pair, '$.a') = 'null' OR json_type(product.pair, '$.b') = 'null' THEN json_type(product.pair, '$.a') = 'null' AND json_type(product.pair, '$.b') = 'null' ELSE json_extract(product.pair, '$.a') = json_extract(product.pair, '$.b') END
+    duckdb: |-
+      CASE WHEN json_type(product.pair->'a') = 'NULL' OR json_type(product.pair->'b') = 'NULL' THEN json_type(product.pair->'a') = 'NULL' AND json_type(product.pair->'b') = 'NULL' ELSE (product.pair->>'a') = (product.pair->>'b') END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' OR JSON_TYPE(JSON_QUERY(product.pair, '$.b')) = 'null' THEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' AND JSON_TYPE(JSON_QUERY(product.pair, '$.b')) = 'null' ELSE JSON_VALUE(product.pair, '$.a') = JSON_VALUE(product.pair, '$.b') END
+    spark: |-
+      CASE WHEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' OR schema_of_variant(variant_get(parse_json(product.pair), '$.b')) = 'VOID' THEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' AND schema_of_variant(variant_get(parse_json(product.pair), '$.b')) = 'VOID' ELSE get_json_object(product.pair, '$.a') = get_json_object(product.pair, '$.b') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 3]
+
+- id: json/json_null_two_values_equals_negated
+  note: 'As json/json_null_two_values_equals, under !. Rows 2, 5 and 6 are selected: their a and b differ, one of them null on rows 5 and 6. Row 3, both null, is equal in CEL and not selected; on row 4 b is missing, and on row 7 a, so CEL fails and the form is NULL there, under NOT too. The JSON null test of a value compared with a constant gave FALSE for row 3 and row 4 alike, and NOT selected both. OpenSearch does not index a JSON null.'
+  cel: '!(product.pair.a == product.pair.b)'
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(product.pair->'a') = 'null' OR jsonb_typeof(product.pair->'b') = 'null' THEN jsonb_typeof(product.pair->'a') = 'null' AND jsonb_typeof(product.pair->'b') = 'null' ELSE product.pair->>'a' = product.pair->>'b' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(product.pair->'$.a') = 'NULL' OR JSON_TYPE(product.pair->'$.b') = 'NULL' THEN JSON_TYPE(product.pair->'$.a') = 'NULL' AND JSON_TYPE(product.pair->'$.b') = 'NULL' ELSE product.pair->>'$.a' = product.pair->>'$.b' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(product.pair, '$.a') = 'null' OR json_type(product.pair, '$.b') = 'null' THEN json_type(product.pair, '$.a') = 'null' AND json_type(product.pair, '$.b') = 'null' ELSE json_extract(product.pair, '$.a') = json_extract(product.pair, '$.b') END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(product.pair->'a') = 'NULL' OR json_type(product.pair->'b') = 'NULL' THEN json_type(product.pair->'a') = 'NULL' AND json_type(product.pair->'b') = 'NULL' ELSE (product.pair->>'a') = (product.pair->>'b') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' OR JSON_TYPE(JSON_QUERY(product.pair, '$.b')) = 'null' THEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' AND JSON_TYPE(JSON_QUERY(product.pair, '$.b')) = 'null' ELSE JSON_VALUE(product.pair, '$.a') = JSON_VALUE(product.pair, '$.b') END)
+    spark: |-
+      NOT (CASE WHEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' OR schema_of_variant(variant_get(parse_json(product.pair), '$.b')) = 'VOID' THEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' AND schema_of_variant(variant_get(parse_json(product.pair), '$.b')) = 'VOID' ELSE get_json_object(product.pair, '$.a') = get_json_object(product.pair, '$.b') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 5, 6]
+
+- id: json/json_null_two_values_equals_conditional
+  note: |-
+    As json/json_null_two_values_equals, as the condition of a conditional, where NULL is CEL's error and FALSE its false. Rows 1 and 3 are same; rows 2, 5 and 6 different; CEL fails on rows 4 and 7, where one key is missing, and the CASE on a NULL condition gives NULL. OpenSearch does not index a JSON null.
+  cel: |-
+    (product.pair.a == product.pair.b ? "same" : "different") == "same"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      (CASE CASE WHEN jsonb_typeof(product.pair->'a') = 'null' OR jsonb_typeof(product.pair->'b') = 'null' THEN jsonb_typeof(product.pair->'a') = 'null' AND jsonb_typeof(product.pair->'b') = 'null' ELSE product.pair->>'a' = product.pair->>'b' END WHEN TRUE THEN 'same' WHEN FALSE THEN 'different' END) = 'same'
+    mysql: |-
+      (CASE CASE WHEN JSON_TYPE(product.pair->'$.a') = 'NULL' OR JSON_TYPE(product.pair->'$.b') = 'NULL' THEN JSON_TYPE(product.pair->'$.a') = 'NULL' AND JSON_TYPE(product.pair->'$.b') = 'NULL' ELSE product.pair->>'$.a' = product.pair->>'$.b' END WHEN TRUE THEN 'same' WHEN FALSE THEN 'different' END) = 'same'
+    sqlite: |-
+      (CASE CASE WHEN json_type(product.pair, '$.a') = 'null' OR json_type(product.pair, '$.b') = 'null' THEN json_type(product.pair, '$.a') = 'null' AND json_type(product.pair, '$.b') = 'null' ELSE json_extract(product.pair, '$.a') = json_extract(product.pair, '$.b') END WHEN TRUE THEN 'same' WHEN FALSE THEN 'different' END) = 'same'
+    duckdb: |-
+      (CASE CASE WHEN json_type(product.pair->'a') = 'NULL' OR json_type(product.pair->'b') = 'NULL' THEN json_type(product.pair->'a') = 'NULL' AND json_type(product.pair->'b') = 'NULL' ELSE (product.pair->>'a') = (product.pair->>'b') END WHEN TRUE THEN 'same' WHEN FALSE THEN 'different' END) = 'same'
+    bigquery: |-
+      (CASE CASE WHEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' OR JSON_TYPE(JSON_QUERY(product.pair, '$.b')) = 'null' THEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' AND JSON_TYPE(JSON_QUERY(product.pair, '$.b')) = 'null' ELSE JSON_VALUE(product.pair, '$.a') = JSON_VALUE(product.pair, '$.b') END WHEN TRUE THEN 'same' WHEN FALSE THEN 'different' END) = 'same'
+    spark: |-
+      (CASE CASE WHEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' OR schema_of_variant(variant_get(parse_json(product.pair), '$.b')) = 'VOID' THEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' AND schema_of_variant(variant_get(parse_json(product.pair), '$.b')) = 'VOID' ELSE get_json_object(product.pair, '$.a') = get_json_object(product.pair, '$.b') END WHEN TRUE THEN 'same' WHEN FALSE THEN 'different' END) = 'same'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 3]
+
+- id: json/json_null_value_column_not_equals
+  note: |-
+    != of a JSON value and a column, each of which may be null. product.slug is widget, gadget and thing on rows 1 to 3 and NULL elsewhere; a NULL column is CEL's null and is never missing, and its null test is slug IS NULL. product.pair.a is widget, widget, null, null, null and gadget on rows 1 to 6, and missing on row 7. Row 3's null != "thing" and row 6's "gadget" != null are true, and row 2's widget and gadget differ; on rows 4 and 5 both are null, which are equal; on row 7 a is missing and CEL fails. The JSON null test alone selected rows 4 and 5, and missed row 6, where a->>'a' != NULL is NULL. OpenSearch does not index a JSON null.
+  cel: product.pair.a != product.slug
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(product.pair->'a') = 'null' OR product.slug IS NULL THEN NOT (jsonb_typeof(product.pair->'a') = 'null' AND product.slug IS NULL) ELSE product.pair->>'a' != product.slug END
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.pair->'$.a') = 'NULL' OR product.slug IS NULL THEN NOT (JSON_TYPE(product.pair->'$.a') = 'NULL' AND product.slug IS NULL) ELSE product.pair->>'$.a' != product.slug END
+    sqlite: |-
+      CASE WHEN json_type(product.pair, '$.a') = 'null' OR product.slug IS NULL THEN NOT (json_type(product.pair, '$.a') = 'null' AND product.slug IS NULL) ELSE json_extract(product.pair, '$.a') != product.slug END
+    duckdb: |-
+      CASE WHEN json_type(product.pair->'a') = 'NULL' OR product.slug IS NULL THEN NOT (json_type(product.pair->'a') = 'NULL' AND product.slug IS NULL) ELSE (product.pair->>'a') != product.slug END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' OR product.slug IS NULL THEN NOT (JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' AND product.slug IS NULL) ELSE JSON_VALUE(product.pair, '$.a') != product.slug END
+    spark: |-
+      CASE WHEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' OR product.slug IS NULL THEN NOT (schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' AND product.slug IS NULL) ELSE get_json_object(product.pair, '$.a') != product.slug END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3, 6]
+
+- id: json/json_null_value_column_equals
+  note: |-
+    As json/json_null_value_column_not_equals, by == at the top. Row 1's a and slug are both widget; on rows 4 and 5 a is JSON null and slug NULL, CEL's null == null, and both are selected. The plain comparison, and the JSON null test alone, missed them. Row 7, a missing beside a NULL slug, is NULL. OpenSearch does not index a JSON null.
+  cel: product.pair.a == product.slug
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(product.pair->'a') = 'null' OR product.slug IS NULL THEN jsonb_typeof(product.pair->'a') = 'null' AND product.slug IS NULL ELSE product.pair->>'a' = product.slug END
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.pair->'$.a') = 'NULL' OR product.slug IS NULL THEN JSON_TYPE(product.pair->'$.a') = 'NULL' AND product.slug IS NULL ELSE product.pair->>'$.a' = product.slug END
+    sqlite: |-
+      CASE WHEN json_type(product.pair, '$.a') = 'null' OR product.slug IS NULL THEN json_type(product.pair, '$.a') = 'null' AND product.slug IS NULL ELSE json_extract(product.pair, '$.a') = product.slug END
+    duckdb: |-
+      CASE WHEN json_type(product.pair->'a') = 'NULL' OR product.slug IS NULL THEN json_type(product.pair->'a') = 'NULL' AND product.slug IS NULL ELSE (product.pair->>'a') = product.slug END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' OR product.slug IS NULL THEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' AND product.slug IS NULL ELSE JSON_VALUE(product.pair, '$.a') = product.slug END
+    spark: |-
+      CASE WHEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' OR product.slug IS NULL THEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' AND product.slug IS NULL ELSE get_json_object(product.pair, '$.a') = product.slug END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 4, 5]
+
+- id: json/json_null_value_column_equals_negated
+  note: 'As json/json_null_value_column_equals, under !. Rows 2, 3 and 6 are selected. Row 7, where a is missing and slug NULL, is NULL under NOT too: the THEN branch is NULL AND TRUE there, not FALSE. OpenSearch does not index a JSON null.'
+  cel: '!(product.pair.a == product.slug)'
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(product.pair->'a') = 'null' OR product.slug IS NULL THEN jsonb_typeof(product.pair->'a') = 'null' AND product.slug IS NULL ELSE product.pair->>'a' = product.slug END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(product.pair->'$.a') = 'NULL' OR product.slug IS NULL THEN JSON_TYPE(product.pair->'$.a') = 'NULL' AND product.slug IS NULL ELSE product.pair->>'$.a' = product.slug END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(product.pair, '$.a') = 'null' OR product.slug IS NULL THEN json_type(product.pair, '$.a') = 'null' AND product.slug IS NULL ELSE json_extract(product.pair, '$.a') = product.slug END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(product.pair->'a') = 'NULL' OR product.slug IS NULL THEN json_type(product.pair->'a') = 'NULL' AND product.slug IS NULL ELSE (product.pair->>'a') = product.slug END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' OR product.slug IS NULL THEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' AND product.slug IS NULL ELSE JSON_VALUE(product.pair, '$.a') = product.slug END)
+    spark: |-
+      NOT (CASE WHEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' OR product.slug IS NULL THEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' AND product.slug IS NULL ELSE get_json_object(product.pair, '$.a') = product.slug END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3, 6]
+
+- id: json/json_null_jsonb_json_not_equals
+  note: '!= of two JSON values in two columns, one jsonb and one json on PostgreSQL, whose type functions are jsonb_typeof and json_typeof. product.attributes.size is L and M on rows 1 and 2, JSON null on row 4 and missing elsewhere. Rows 1 and 2 differ from widget; on row 4 both are null and equal; on rows 3, 5 and 6 a is null or a value beside a missing size, and CEL fails. The JSON null test of one operand alone gave TRUE on rows 3, 4 and 5. OpenSearch does not index a JSON null.'
+  cel: product.pair.a != product.attributes.size
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(product.pair->'a') = 'null' OR json_typeof(product.attributes->'size') = 'null' THEN NOT (jsonb_typeof(product.pair->'a') = 'null' AND json_typeof(product.attributes->'size') = 'null') ELSE product.pair->>'a' != product.attributes->>'size' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.pair->'$.a') = 'NULL' OR JSON_TYPE(product.attributes->'$.size') = 'NULL' THEN NOT (JSON_TYPE(product.pair->'$.a') = 'NULL' AND JSON_TYPE(product.attributes->'$.size') = 'NULL') ELSE product.pair->>'$.a' != product.attributes->>'$.size' END
+    sqlite: |-
+      CASE WHEN json_type(product.pair, '$.a') = 'null' OR json_type(product.attributes, '$.size') = 'null' THEN NOT (json_type(product.pair, '$.a') = 'null' AND json_type(product.attributes, '$.size') = 'null') ELSE json_extract(product.pair, '$.a') != json_extract(product.attributes, '$.size') END
+    duckdb: |-
+      CASE WHEN json_type(product.pair->'a') = 'NULL' OR json_type(product.attributes->'size') = 'NULL' THEN NOT (json_type(product.pair->'a') = 'NULL' AND json_type(product.attributes->'size') = 'NULL') ELSE (product.pair->>'a') != (product.attributes->>'size') END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' OR JSON_TYPE(JSON_QUERY(product.attributes, '$.size')) = 'null' THEN NOT (JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' AND JSON_TYPE(JSON_QUERY(product.attributes, '$.size')) = 'null') ELSE JSON_VALUE(product.pair, '$.a') != JSON_VALUE(product.attributes, '$.size') END
+    spark: |-
+      CASE WHEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' OR schema_of_variant(variant_get(parse_json(product.attributes), '$.size')) = 'VOID' THEN NOT (schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' AND schema_of_variant(variant_get(parse_json(product.attributes), '$.size')) = 'VOID') ELSE get_json_object(product.pair, '$.a') != get_json_object(product.attributes, '$.size') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2]
+
+- id: json/json_null_jsonb_json_equals
+  note: |-
+    As json/json_null_jsonb_json_not_equals, by == at the top. Only row 4 is selected, where both are JSON null: CEL's null == null. OpenSearch does not index a JSON null.
+  cel: product.pair.a == product.attributes.size
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(product.pair->'a') = 'null' OR json_typeof(product.attributes->'size') = 'null' THEN jsonb_typeof(product.pair->'a') = 'null' AND json_typeof(product.attributes->'size') = 'null' ELSE product.pair->>'a' = product.attributes->>'size' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.pair->'$.a') = 'NULL' OR JSON_TYPE(product.attributes->'$.size') = 'NULL' THEN JSON_TYPE(product.pair->'$.a') = 'NULL' AND JSON_TYPE(product.attributes->'$.size') = 'NULL' ELSE product.pair->>'$.a' = product.attributes->>'$.size' END
+    sqlite: |-
+      CASE WHEN json_type(product.pair, '$.a') = 'null' OR json_type(product.attributes, '$.size') = 'null' THEN json_type(product.pair, '$.a') = 'null' AND json_type(product.attributes, '$.size') = 'null' ELSE json_extract(product.pair, '$.a') = json_extract(product.attributes, '$.size') END
+    duckdb: |-
+      CASE WHEN json_type(product.pair->'a') = 'NULL' OR json_type(product.attributes->'size') = 'NULL' THEN json_type(product.pair->'a') = 'NULL' AND json_type(product.attributes->'size') = 'NULL' ELSE (product.pair->>'a') = (product.attributes->>'size') END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' OR JSON_TYPE(JSON_QUERY(product.attributes, '$.size')) = 'null' THEN JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' AND JSON_TYPE(JSON_QUERY(product.attributes, '$.size')) = 'null' ELSE JSON_VALUE(product.pair, '$.a') = JSON_VALUE(product.attributes, '$.size') END
+    spark: |-
+      CASE WHEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' OR schema_of_variant(variant_get(parse_json(product.attributes), '$.size')) = 'VOID' THEN schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' AND schema_of_variant(variant_get(parse_json(product.attributes), '$.size')) = 'VOID' ELSE get_json_object(product.pair, '$.a') = get_json_object(product.attributes, '$.size') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [4]
+
+- id: json/json_null_element_field_column_exists
+  note: |-
+    exists() over a list of objects whose predicate compares a field of the element with a column, each of which may be null. product.attributes.variants is [{color: blue}], [{color: red}], [{color: null}] and [{color: Red}] on rows 1, 2, 4 and 5, and missing elsewhere; slug is NULL on rows 4 and 5. Row 4's color is JSON null and its slug NULL, and CEL's null == null is true, so row 4 is selected; v->>'color' = product.slug, and the JSON null test of a value compared with a constant, CASE WHEN json_typeof(v->'color') = 'null' THEN FALSE ..., both missed it. The field of the element is tested as a field of a column is, with the iteration variable in place of the column (SPEC.md, "Missing keys and JSON null"). OpenSearch has no exists() whose predicate compares with a column.
+  cel: product.attributes.variants.exists(v, v.color == product.slug)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM json_array_elements(product.attributes->'variants') AS v WHERE CASE WHEN json_typeof(v->'color') = 'null' OR product.slug IS NULL THEN json_typeof(v->'color') = 'null' AND product.slug IS NULL ELSE v->>'color' = product.slug END)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.attributes->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE CASE WHEN JSON_TYPE(v.value->'$.color') = 'NULL' OR product.slug IS NULL THEN JSON_TYPE(v.value->'$.color') = 'NULL' AND product.slug IS NULL ELSE v.value->>'$.color' = product.slug END) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.attributes, '$.variants')) AS v WHERE CASE WHEN json_type(v.value, '$.color') = 'null' OR product.slug IS NULL THEN json_type(v.value, '$.color') = 'null' AND product.slug IS NULL ELSE json_extract(v.value, '$.color') = product.slug END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.attributes->'variants' AS JSON[])) AS _t(v) WHERE CASE WHEN json_type(v->'color') = 'NULL' OR product.slug IS NULL THEN json_type(v->'color') = 'NULL' AND product.slug IS NULL ELSE (v->>'color') = product.slug END)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE CASE WHEN JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' OR product.slug IS NULL THEN JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' AND product.slug IS NULL ELSE JSON_VALUE(v, '$.color') = product.slug END)
+    spark: |-
+      exists(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>'), v -> CASE WHEN schema_of_variant(variant_get(parse_json(v), '$.color')) = 'VOID' OR product.slug IS NULL THEN schema_of_variant(variant_get(parse_json(v), '$.color')) = 'VOID' AND product.slug IS NULL ELSE get_json_object(v, '$.color') = product.slug END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [4]
+
+- id: json/json_null_element_field_column_exists_negated
+  note: |-
+    As json/json_null_element_field_column_exists, under !, where exists() is TRUE IN (SELECT <predicate> ...) inside the guard of the list (SPEC.md, "Missing keys and JSON null"). Rows 1, 2 and 5 are selected: no variant's color equals the slug, row 5's Red beside a NULL slug being CEL's "Red" == null, false. Row 4's null == null is true, and it is not selected; the JSON null test alone made it FALSE and selected it, and made row 5 NULL and missed it. Rows 3, 6 and 7 have no variants, and CEL fails. OpenSearch has no exists() whose predicate compares with a column.
+  cel: '!product.attributes.variants.exists(v, v.color == product.slug)'
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN product.attributes->'variants' IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_typeof(v->'color') = 'null' OR product.slug IS NULL THEN json_typeof(v->'color') = 'null' AND product.slug IS NULL ELSE v->>'color' = product.slug END FROM json_array_elements(product.attributes->'variants') AS v) END)
+    mysql: |-
+      NOT (CASE WHEN product.attributes->'$.variants' IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(v.value->'$.color') = 'NULL' OR product.slug IS NULL THEN JSON_TYPE(v.value->'$.color') = 'NULL' AND product.slug IS NULL ELSE v.value->>'$.color' = product.slug END FROM JSON_TABLE(product.attributes->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v) END)
+    sqlite: |-
+      NOT (CASE WHEN json_extract(product.attributes, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(v.value, '$.color') = 'null' OR product.slug IS NULL THEN json_type(v.value, '$.color') = 'null' AND product.slug IS NULL ELSE json_extract(v.value, '$.color') = product.slug END FROM json_each(json_extract(product.attributes, '$.variants')) AS v) END)
+    duckdb: |-
+      NOT (CASE WHEN (product.attributes->'variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(v->'color') = 'NULL' OR product.slug IS NULL THEN json_type(v->'color') = 'NULL' AND product.slug IS NULL ELSE (v->>'color') = product.slug END FROM UNNEST(CAST(product.attributes->'variants' AS JSON[])) AS _t(v)) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(product.attributes, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' OR product.slug IS NULL THEN JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' AND product.slug IS NULL ELSE JSON_VALUE(v, '$.color') = product.slug END FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v) END)
+    spark: |-
+      NOT exists(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>'), v -> CASE WHEN schema_of_variant(variant_get(parse_json(v), '$.color')) = 'VOID' OR product.slug IS NULL THEN schema_of_variant(variant_get(parse_json(v), '$.color')) = 'VOID' AND product.slug IS NULL ELSE get_json_object(v, '$.color') = product.slug END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 5]
+
+- id: json/json_null_element_field_column_not_equals_exists
+  note: |-
+    As json/json_null_element_field_column_exists, by != at the top. Rows 1, 2 and 5 are selected; row 4's null != null is false, where the JSON null test alone gave TRUE and selected it. OpenSearch has no exists() whose predicate compares with a column.
+  cel: product.attributes.variants.exists(v, v.color != product.slug)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM json_array_elements(product.attributes->'variants') AS v WHERE CASE WHEN json_typeof(v->'color') = 'null' OR product.slug IS NULL THEN NOT (json_typeof(v->'color') = 'null' AND product.slug IS NULL) ELSE v->>'color' != product.slug END)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.attributes->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE CASE WHEN JSON_TYPE(v.value->'$.color') = 'NULL' OR product.slug IS NULL THEN NOT (JSON_TYPE(v.value->'$.color') = 'NULL' AND product.slug IS NULL) ELSE v.value->>'$.color' != product.slug END) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.attributes, '$.variants')) AS v WHERE CASE WHEN json_type(v.value, '$.color') = 'null' OR product.slug IS NULL THEN NOT (json_type(v.value, '$.color') = 'null' AND product.slug IS NULL) ELSE json_extract(v.value, '$.color') != product.slug END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.attributes->'variants' AS JSON[])) AS _t(v) WHERE CASE WHEN json_type(v->'color') = 'NULL' OR product.slug IS NULL THEN NOT (json_type(v->'color') = 'NULL' AND product.slug IS NULL) ELSE (v->>'color') != product.slug END)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v WHERE CASE WHEN JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' OR product.slug IS NULL THEN NOT (JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' AND product.slug IS NULL) ELSE JSON_VALUE(v, '$.color') != product.slug END)
+    spark: |-
+      exists(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>'), v -> CASE WHEN schema_of_variant(variant_get(parse_json(v), '$.color')) = 'VOID' OR product.slug IS NULL THEN NOT (schema_of_variant(variant_get(parse_json(v), '$.color')) = 'VOID' AND product.slug IS NULL) ELSE get_json_object(v, '$.color') != product.slug END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 5]
+
+- id: json/json_null_element_field_json_exists_negated
+  note: |-
+    ! of exists() whose predicate compares a field of the element with a field of a JSON column, both of which may be JSON null. Row 4's variant color and pair.a are both JSON null, equal in CEL, so exists() is true and row 4 is not selected. Row 5's Red beside a JSON null a is false, and its negation true. Rows 1 and 2 are selected too; rows 3, 6 and 7 have no variants. The JSON null test of the element alone selected row 4 and missed row 5. OpenSearch has no exists() whose predicate compares two fields.
+  cel: '!product.attributes.variants.exists(v, v.color == product.pair.a)'
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN product.attributes->'variants' IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_typeof(v->'color') = 'null' OR jsonb_typeof(product.pair->'a') = 'null' THEN json_typeof(v->'color') = 'null' AND jsonb_typeof(product.pair->'a') = 'null' ELSE v->>'color' = product.pair->>'a' END FROM json_array_elements(product.attributes->'variants') AS v) END)
+    mysql: |-
+      NOT (CASE WHEN product.attributes->'$.variants' IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(v.value->'$.color') = 'NULL' OR JSON_TYPE(product.pair->'$.a') = 'NULL' THEN JSON_TYPE(v.value->'$.color') = 'NULL' AND JSON_TYPE(product.pair->'$.a') = 'NULL' ELSE v.value->>'$.color' = product.pair->>'$.a' END FROM JSON_TABLE(product.attributes->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v) END)
+    sqlite: |-
+      NOT (CASE WHEN json_extract(product.attributes, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(v.value, '$.color') = 'null' OR json_type(product.pair, '$.a') = 'null' THEN json_type(v.value, '$.color') = 'null' AND json_type(product.pair, '$.a') = 'null' ELSE json_extract(v.value, '$.color') = json_extract(product.pair, '$.a') END FROM json_each(json_extract(product.attributes, '$.variants')) AS v) END)
+    duckdb: |-
+      NOT (CASE WHEN (product.attributes->'variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(v->'color') = 'NULL' OR json_type(product.pair->'a') = 'NULL' THEN json_type(v->'color') = 'NULL' AND json_type(product.pair->'a') = 'NULL' ELSE (v->>'color') = (product.pair->>'a') END FROM UNNEST(CAST(product.attributes->'variants' AS JSON[])) AS _t(v)) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(product.attributes, '$.variants') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' OR JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' THEN JSON_TYPE(JSON_QUERY(v, '$.color')) = 'null' AND JSON_TYPE(JSON_QUERY(product.pair, '$.a')) = 'null' ELSE JSON_VALUE(v, '$.color') = JSON_VALUE(product.pair, '$.a') END FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.attributes, '$.variants'))) AS v) END)
+    spark: |-
+      NOT exists(from_json(get_json_object(product.attributes, '$.variants'), 'ARRAY<STRING>'), v -> CASE WHEN schema_of_variant(variant_get(parse_json(v), '$.color')) = 'VOID' OR schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' THEN schema_of_variant(variant_get(parse_json(v), '$.color')) = 'VOID' AND schema_of_variant(variant_get(parse_json(product.pair), '$.a')) = 'VOID' ELSE get_json_object(v, '$.color') = get_json_object(product.pair, '$.a') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 5]
+
+- id: json/json_null_value_missing_key_not_equals
+  note: |-
+    != of a JSON value that may be JSON null and a value that cannot be null but may fail: page.title, a value of a map variable, is missing on rows 2 and 4. slots is [null], [null, x], [x, null] and [y] on rows 1 to 4. Row 1's null != "home" is true and row 3's x differs from about; on row 2 the element is null and the title missing, and on row 4 the title is missing, so CEL fails on both. The JSON null test, CASE WHEN <JSON type> = 'null' THEN TRUE ..., gave TRUE on row 2. Beside such an operand the null branch is taken only where the operand is not NULL: CASE WHEN <JSON type> = 'null' AND page->>'title' IS NOT NULL THEN TRUE ELSE <comparison> END (SPEC.md, "Missing keys and JSON null"). OpenSearch has no list index.
+  cel: slots[0] != page.title
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(slots->0) = 'null' AND page->>'title' IS NOT NULL THEN TRUE ELSE slots->>0 != page->>'title' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(slots->'$[0]') = 'NULL' AND page->>'$.title' IS NOT NULL THEN TRUE ELSE slots->>'$[0]' != page->>'$.title' END
+    sqlite: |-
+      CASE WHEN json_type(slots, '$[0]') = 'null' AND json_extract(page, '$.title') IS NOT NULL THEN TRUE ELSE json_extract(slots, '$[0]') != json_extract(page, '$.title') END
+    duckdb: |-
+      CASE WHEN json_type(slots->0) = 'NULL' AND (page->>'title') IS NOT NULL THEN TRUE ELSE (slots->>0) != (page->>'title') END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(slots, '$[0]')) = 'null' AND JSON_VALUE(page, '$.title') IS NOT NULL THEN TRUE ELSE JSON_VALUE(slots, '$[0]') != JSON_VALUE(page, '$.title') END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(slots), '$[0]')) AND get_json_object(page, '$.title') IS NOT NULL THEN TRUE ELSE get_json_object(slots, '$[0]') != get_json_object(page, '$.title') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: json/json_null_value_missing_key_equals_negated
+  note: |-
+    As json/json_null_value_missing_key_not_equals, by == under !. Row 1's null == "home" is false, and its negation true; row 3's x and about differ. On row 2 the title is missing, and CEL fails: the JSON null test alone gave FALSE there, and NOT selected it. OpenSearch has no list index.
+  cel: '!(slots[0] == page.title)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(slots->0) = 'null' AND page->>'title' IS NOT NULL THEN FALSE ELSE slots->>0 = page->>'title' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(slots->'$[0]') = 'NULL' AND page->>'$.title' IS NOT NULL THEN FALSE ELSE slots->>'$[0]' = page->>'$.title' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(slots, '$[0]') = 'null' AND json_extract(page, '$.title') IS NOT NULL THEN FALSE ELSE json_extract(slots, '$[0]') = json_extract(page, '$.title') END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(slots->0) = 'NULL' AND (page->>'title') IS NOT NULL THEN FALSE ELSE (slots->>0) = (page->>'title') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(slots, '$[0]')) = 'null' AND JSON_VALUE(page, '$.title') IS NOT NULL THEN FALSE ELSE JSON_VALUE(slots, '$[0]') = JSON_VALUE(page, '$.title') END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(slots), '$[0]')) AND get_json_object(page, '$.title') IS NOT NULL THEN FALSE ELSE get_json_object(slots, '$[0]') = get_json_object(page, '$.title') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: json/json_null_nested_not_equals
+  note: |-
+    != of a JSON value two keys into a JSON column. Row 5's specs.color is JSON null, CEL's null, and null != "red" is true; row 2's is blue. Rows 3, 4, 6 and 7 have no specs, and CEL fails on the missing key. The JSON null test applies to a value however many keys deep it is: the value is read as JSON with every step, product.metadata->'specs'->'color', and a missing key at any step gives a NULL type, the ELSE and NULL (SPEC.md, "Missing keys and JSON null"). On SQLite the outermost json_extract becomes json_type, on DuckDB the chain is parenthesized as a function argument, and on Spark variant_get takes the whole path. A library tested the last key only when it was one step from the column, and product.metadata->'specs'->>'color' != 'red' missed row 5. OpenSearch does not index a JSON null.
+  cel: |-
+    product.metadata.specs.color != "red"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(product.metadata->'specs'->'color') = 'null' THEN TRUE ELSE product.metadata->'specs'->>'color' != 'red' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.metadata->'$.specs.color') = 'NULL' THEN TRUE ELSE product.metadata->>'$.specs.color' != 'red' END
+    sqlite: |-
+      CASE WHEN json_type(json_extract(product.metadata, '$.specs'), '$.color') = 'null' THEN TRUE ELSE json_extract(json_extract(product.metadata, '$.specs'), '$.color') != 'red' END
+    duckdb: |-
+      CASE WHEN json_type((product.metadata->'specs'->'color')) = 'NULL' THEN TRUE ELSE (product.metadata->'specs'->>'color') != 'red' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.color')) = 'null' THEN TRUE ELSE JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') != 'red' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.specs.color')) THEN TRUE ELSE get_json_object(get_json_object(product.metadata, '$.specs'), '$.color') != 'red' END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 5]
+
+- id: json/json_null_nested_equals_negated
+  note: |-
+    As json/json_null_nested_not_equals, by == under !. Row 5's null == "red" is false, and its negation true; the plain comparison is NULL there, and NOT of it missed row 5. Row 2's blue is selected too; rows without specs are NULL. OpenSearch does not index a JSON null.
+  cel: |-
+    !(product.metadata.specs.color == "red")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(product.metadata->'specs'->'color') = 'null' THEN FALSE ELSE product.metadata->'specs'->>'color' = 'red' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(product.metadata->'$.specs.color') = 'NULL' THEN FALSE ELSE product.metadata->>'$.specs.color' = 'red' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(json_extract(product.metadata, '$.specs'), '$.color') = 'null' THEN FALSE ELSE json_extract(json_extract(product.metadata, '$.specs'), '$.color') = 'red' END)
+    duckdb: |-
+      NOT (CASE WHEN json_type((product.metadata->'specs'->'color')) = 'NULL' THEN FALSE ELSE (product.metadata->'specs'->>'color') = 'red' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.color')) = 'null' THEN FALSE ELSE JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') = 'red' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.specs.color')) THEN FALSE ELSE get_json_object(get_json_object(product.metadata, '$.specs'), '$.color') = 'red' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 5]
+
+- id: json/json_null_nested_not_equals_negated
+  note: |-
+    As json/json_null_nested_not_equals, under !. Only row 1, whose color is red, is selected. Row 5's null != "red" is true, and its negation false; rows without specs stay NULL under NOT, the missing intermediate key giving a NULL type. OpenSearch does not index a JSON null.
+  cel: |-
+    !(product.metadata.specs.color != "red")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(product.metadata->'specs'->'color') = 'null' THEN TRUE ELSE product.metadata->'specs'->>'color' != 'red' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(product.metadata->'$.specs.color') = 'NULL' THEN TRUE ELSE product.metadata->>'$.specs.color' != 'red' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(json_extract(product.metadata, '$.specs'), '$.color') = 'null' THEN TRUE ELSE json_extract(json_extract(product.metadata, '$.specs'), '$.color') != 'red' END)
+    duckdb: |-
+      NOT (CASE WHEN json_type((product.metadata->'specs'->'color')) = 'NULL' THEN TRUE ELSE (product.metadata->'specs'->>'color') != 'red' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.color')) = 'null' THEN TRUE ELSE JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') != 'red' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.specs.color')) THEN TRUE ELSE get_json_object(get_json_object(product.metadata, '$.specs'), '$.color') != 'red' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: json/json_dyn_variable_map_exists_one_null_list
+  note: |-
+    exists_one() over map() of a JSON list held in a variable of type dyn, at the top. labels is [x, y], [] and [z] on rows 1 to 3 and NULL elsewhere, where CEL fails on map() of null. The subquery of map() gives no rows there, so the mapped list is empty and the COUNT(*) 0, which is FALSE: at the top that selects the same rows as CEL's error, and exists_one() keeps its form unguarded, as over the list itself (SPEC.md, "NULL list columns"). Only row 1 holds x once. Spark's transform() and filter() of a NULL array are NULL. OpenSearch translates no exists_one().
+  cel: |-
+    labels.map(x, x).exists_one(y, y == "x")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (SELECT COUNT(*) FROM UNNEST(ARRAY(SELECT x FROM jsonb_array_elements_text(labels) AS x)) AS y WHERE y = 'x') = 1
+    mysql: |-
+      (SELECT COUNT(*) FROM (SELECT x.value AS value FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS x) AS y WHERE y.value = 'x') = 1
+    sqlite: |-
+      (SELECT COUNT(*) FROM json_each((SELECT json_group_array(x.value) FROM json_each(labels) AS x)) AS y WHERE y.value = 'x') = 1
+    duckdb: |-
+      (SELECT COUNT(*) FROM UNNEST(ARRAY(SELECT x FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(x))) AS _t(y) WHERE y = 'x') = 1
+    bigquery: |-
+      (SELECT COUNT(*) FROM UNNEST(ARRAY(SELECT x FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS x)) AS y WHERE y = 'x') = 1
+    spark: |-
+      array_size(filter(transform(from_json(labels, 'ARRAY<STRING>'), x -> x), y -> y = 'x')) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/json_dyn_variable_map_exists_one_negated_null_list
+  note: |-
+    As json/json_dyn_variable_map_exists_one_null_list, under !. The COUNT(*) over the empty mapped list of a NULL labels is 0, and NOT (0 = 1) selected rows 4 to 29, where CEL fails. Away from the top exists_one() over map() is guarded by the NULL test of the list map() reads, CASE WHEN labels IS NOT NULL THEN ... END, as exists() is (SPEC.md, "NULL list columns"; json/json_dyn_variable_map_exists_negated_null_list). Rows 2 and 3 are selected. Spark's array_size() of a NULL array is NULL, and needs no guard. OpenSearch translates no exists_one().
+  cel: |-
+    !labels.map(x, x).exists_one(y, y == "x")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(ARRAY(SELECT x FROM jsonb_array_elements_text(labels) AS x)) AS y WHERE y = 'x') = 1 END)
+    mysql: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN (SELECT COUNT(*) FROM (SELECT x.value AS value FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS x) AS y WHERE y.value = 'x') = 1 END)
+    sqlite: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN (SELECT COUNT(*) FROM json_each((SELECT json_group_array(x.value) FROM json_each(labels) AS x)) AS y WHERE y.value = 'x') = 1 END)
+    duckdb: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(ARRAY(SELECT x FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(x))) AS _t(y) WHERE y = 'x') = 1 END)
+    bigquery: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(ARRAY(SELECT x FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS x)) AS y WHERE y = 'x') = 1 END)
+    spark: |-
+      NOT (array_size(filter(transform(from_json(labels, 'ARRAY<STRING>'), x -> x), y -> y = 'x')) = 1)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: json/json_dyn_variable_map_filter_exists_one_negated_null_list
+  note: |-
+    As json/json_dyn_variable_map_exists_one_negated_null_list, over filter() of map(). The NULL test of filter() and of map() is the test of labels, and the exists_one() is guarded by it. Row 1's filtered labels are [x], so exists_one() is true there; rows 2 and 3 are selected, and CEL fails on rows 4 to 29. OpenSearch translates no exists_one().
+  cel: |-
+    !labels.map(x, x).filter(y, y != "y").exists_one(z, z == "x")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(ARRAY(SELECT y FROM UNNEST(ARRAY(SELECT x FROM jsonb_array_elements_text(labels) AS x)) AS y WHERE y IS DISTINCT FROM 'y')) AS z WHERE z = 'x') = 1 END)
+    mysql: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN (SELECT COUNT(*) FROM (SELECT y.value AS value FROM (SELECT x.value AS value FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS x) AS y WHERE NOT (y.value <=> 'y')) AS z WHERE z.value = 'x') = 1 END)
+    sqlite: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN (SELECT COUNT(*) FROM json_each((SELECT json_group_array(y.value) FROM json_each((SELECT json_group_array(x.value) FROM json_each(labels) AS x)) AS y WHERE y.value IS NOT 'y')) AS z WHERE z.value = 'x') = 1 END)
+    duckdb: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(ARRAY(SELECT y FROM UNNEST(ARRAY(SELECT x FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(x))) AS _t(y) WHERE y IS DISTINCT FROM 'y')) AS _t(z) WHERE z = 'x') = 1 END)
+    bigquery: |-
+      NOT (CASE WHEN labels IS NOT NULL THEN (SELECT COUNT(*) FROM UNNEST(ARRAY(SELECT y FROM UNNEST(ARRAY(SELECT x FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS x)) AS y WHERE y IS DISTINCT FROM 'y')) AS z WHERE z = 'x') = 1 END)
+    spark: |-
+      NOT (array_size(filter(filter(transform(from_json(labels, 'ARRAY<STRING>'), x -> x), y -> NOT (y <=> 'y')), z -> z = 'x')) = 1)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: json/nested_loop_variable_reused_case
+  note: |-
+    As json/nested_loop_variable_reused_exists, with the outer iteration variable spelled X and the inner x. In CEL they are two names, and x is the inner element. PostgreSQL folds an unquoted name to lower case, so the column X of the outer range, UNNEST(ARRAY['outer']) AS X, is x to it, and with AS x alone the inner predicate x = 'z' found it, 'outer', and selected nothing (16 and 17). Collisions of SQL names are found without regard to ASCII case, and the inner range names its column, AS x(x) (SPEC.md, "JSON lists"). The other dialects qualify the element or name it in the inner scope; Spark, whose lambda names ignore case too, takes the innermost. Only row 3's labels hold z. OpenSearch translates no comprehension inside another.
+  cel: |-
+    ["outer"].exists(X, labels.exists(x, x == "z"))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY['outer']) AS X WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS x(x) WHERE x = 'z'))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY('outer'), '$[*]' COLUMNS(value TEXT PATH '$')) AS X WHERE (SELECT COUNT(*) FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value = 'z') > 0) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_array('outer')) AS X WHERE EXISTS (SELECT 1 FROM json_each(labels) AS x WHERE x.value = 'z'))
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(['outer']) AS _t(X) WHERE EXISTS (SELECT 1 FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(x) WHERE x = 'z'))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(['outer']) AS X WHERE EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS x WHERE x = 'z'))
+    spark: |-
+      exists(array('outer'), X -> exists(from_json(labels, 'ARRAY<STRING>'), x -> x = 'z'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: json/loop_variable_shadows_variable_case
+  note: |-
+    The iteration variable of a comprehension over a JSON list is AGE, and the environment has a variable age. CEL names are case-sensitive, and AGE is the element. PostgreSQL folds both to age, so with AS AGE alone AGE in the predicate found the int column age of the row, and AGE = 'x' failed ("invalid input syntax for type bigint", 16 and 17). The name collides with the variable when compared without regard to ASCII case, and the range names its column, AS AGE(AGE) (SPEC.md, "JSON lists"). The other dialects qualify the element or name it in the inner scope, which wins over the column of the row. Only row 1's labels hold x.
+  cel: |-
+    labels.exists(AGE, AGE == "x")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS AGE(AGE) WHERE AGE = 'x')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS AGE WHERE AGE.value = 'x') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(labels) AS AGE WHERE AGE.value = 'x')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(AGE) WHERE AGE = 'x')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS AGE WHERE AGE = 'x')
+    spark: |-
+      exists(from_json(labels, 'ARRAY<STRING>'), AGE -> AGE = 'x')
+    opensearch: |-
+      labels = 'x'
+  rows:
+    dataset: people
+    ids: [1]

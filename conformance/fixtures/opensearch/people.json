@@ -2,6 +2,9 @@
   "mappings": {
     "dynamic": "strict",
     "properties": {
+      "__RESULT__": {
+        "type": "keyword"
+      },
       "active": {
         "type": "boolean"
       },

@@ -215,9 +215,12 @@ func (con *converter) writeHigherOrderStrictFilter(hw dialect.HigherOrderCompreh
 // is not taken: filter(filter(...)) keeps __result__ at both levels
 // (conformance SPEC.md, "Comprehensions on Spark").
 func (con *converter) strictFilterAccumulator(iterRange *exprpb.Expr, info *ComprehensionInfo) (string, error) {
-	taken := map[string]bool{info.IterVar: true}
+	// Spark resolves lambda parameters and columns without regard to case,
+	// so names are compared ASCII case-insensitively (conformance SPEC.md,
+	// "Comprehensions on Spark").
+	taken := map[string]bool{asciiLower(info.IterVar): true}
 	for name := range con.iterVars {
-		taken[name] = true
+		taken[asciiLower(name)] = true
 	}
 	for _, e := range []*exprpb.Expr{iterRange, info.Predicate} {
 		names, err := con.accumulatorNamesIn(e)
@@ -225,7 +228,7 @@ func (con *converter) strictFilterAccumulator(iterRange *exprpb.Expr, info *Comp
 			return "", err
 		}
 		for _, name := range names {
-			taken[name] = true
+			taken[asciiLower(name)] = true
 		}
 	}
 	name := "__result__"
@@ -236,10 +239,11 @@ func (con *converter) strictFilterAccumulator(iterRange *exprpb.Expr, info *Comp
 }
 
 // isAccumulatorLikeName reports whether name has the form of the accumulator
-// of a strict filter(), __result__ or __result_<n>__, which are the only
-// names strictFilterAccumulator needs to know are taken.
+// of a strict filter(), __result__ or __result_<n>__, ASCII letters compared
+// without regard to case, which are the only names strictFilterAccumulator
+// needs to know are taken.
 func isAccumulatorLikeName(name string) bool {
-	rest, ok := strings.CutPrefix(name, "__result")
+	rest, ok := strings.CutPrefix(asciiLower(name), "__result")
 	if !ok {
 		return false
 	}

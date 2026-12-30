@@ -30,9 +30,10 @@ var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
 
 // Optional interfaces the converter checks for.
 var (
-	_ dialect.NumericCastWriter    = (*Dialect)(nil)
-	_ dialect.StringPositionWriter = (*Dialect)(nil)
-	_ dialect.JSONNullTestWriter   = (*Dialect)(nil)
+	_ dialect.NumericCastWriter          = (*Dialect)(nil)
+	_ dialect.StringPositionWriter       = (*Dialect)(nil)
+	_ dialect.JSONNullTestWriter         = (*Dialect)(nil)
+	_ dialect.JSONNullTestNullForMissing = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -813,6 +814,11 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 	fmt.Fprintf(w, "[%d]')) = 'null'", index)
 	return nil
 }
+
+// JSONNullTestIsNullForMissing reports true: the JSON type of a missing key
+// is NULL, so the JSON-null test is NULL there. It implements
+// dialect.JSONNullTestNullForMissing.
+func (d *Dialect) JSONNullTestIsNullForMissing() bool { return true }
 
 // WriteJSONNullTest writes JSON_TYPE(JSON_QUERY(base, '$.k')) = 'null', one
 // JSON_QUERY for each field of the path. It implements

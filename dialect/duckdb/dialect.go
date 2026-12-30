@@ -36,6 +36,7 @@ var (
 	_ dialect.RegexMatchExprWriter           = (*Dialect)(nil)
 	_ dialect.JSONArraySourceWriter          = (*Dialect)(nil)
 	_ dialect.JSONNullTestWriter             = (*Dialect)(nil)
+	_ dialect.JSONNullTestNullForMissing     = (*Dialect)(nil)
 	_ dialect.SplitLengthWriter              = (*Dialect)(nil)
 )
 
@@ -878,6 +879,11 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 	fmt.Fprintf(w, "->%d) = 'NULL'", index)
 	return nil
 }
+
+// JSONNullTestIsNullForMissing reports true: the JSON type of a missing key
+// is NULL, so the JSON-null test is NULL there. It implements
+// dialect.JSONNullTestNullForMissing.
+func (d *Dialect) JSONNullTestIsNullForMissing() bool { return true }
 
 // WriteJSONNullTest writes json_type(base->'k') = 'NULL', the access read as
 // JSON as WriteJSONPathAccess writes it, so a path of more than one field is

@@ -32,9 +32,9 @@ const (
 	bigQueryDataset   = "testdataset"
 )
 
-// setupBigQueryContainer starts a BigQuery emulator container and returns a client.
-// Returns nil container and client if the emulator cannot start (e.g., on arm64).
-func setupBigQueryContainer(ctx context.Context, t *testing.T) (*tcbigquery.Container, *bigquery.Client) {
+// setupBigQueryContainer starts a BigQuery emulator container and returns a
+// client for it. Both are released by t.Cleanup when the test ends.
+func setupBigQueryContainer(ctx context.Context, t *testing.T) *bigquery.Client {
 	t.Helper()
 
 	container, err := tcbigquery.Run(ctx,
@@ -43,6 +43,15 @@ func setupBigQueryContainer(ctx context.Context, t *testing.T) (*tcbigquery.Cont
 		tcbigquery.WithDataYAML(bytes.NewReader(bigQuerySeedYAML)),
 		testcontainers.WithImagePlatform("linux/amd64"),
 	)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that exited, where the
+	// test is skipped or fails below, and on any failure path of the test.
+	// TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
+		}
+	})
 	if err != nil {
 		// The BigQuery emulator only provides amd64 images. On arm64 (Apple Silicon),
 		// it crashes under QEMU emulation due to Go runtime lfstack.push issues.
@@ -61,13 +70,15 @@ func setupBigQueryContainer(ctx context.Context, t *testing.T) (*tcbigquery.Cont
 
 	client, err := bigquery.NewClient(ctx, container.ProjectID(), opts...)
 	if err != nil {
-		if termErr := container.Terminate(ctx); termErr != nil {
-			t.Logf("failed to terminate container: %v", termErr)
-		}
 		t.Fatalf("Failed to create BigQuery client: %v", err)
 	}
+	t.Cleanup(func() {
+		if closeErr := client.Close(); closeErr != nil {
+			t.Logf("failed to close client: %v", closeErr)
+		}
+	})
 
-	return container, client
+	return client
 }
 
 // bigQueryCount executes a count query and returns the result.
@@ -101,15 +112,7 @@ func TestBigQueryOperatorsIntegration(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, client := setupBigQueryContainer(ctx, t)
-	defer func() {
-		if closeErr := client.Close(); closeErr != nil {
-			t.Logf("failed to close client: %v", closeErr)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
-		}
-	}()
+	client := setupBigQueryContainer(ctx, t)
 
 	env, err := cel.NewEnv(
 		cel.Variable("id", cel.IntType),
@@ -353,15 +356,7 @@ func TestBigQueryJSONIntegration(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, client := setupBigQueryContainer(ctx, t)
-	defer func() {
-		if closeErr := client.Close(); closeErr != nil {
-			t.Logf("failed to close client: %v", closeErr)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
-		}
-	}()
+	client := setupBigQueryContainer(ctx, t)
 
 	// Set up CEL environment with schema for JSON detection
 	productSchema := pg.NewSchema([]pg.FieldSchema{

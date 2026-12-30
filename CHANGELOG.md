@@ -1,6 +1,21 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+The defects that conformance suite v0.25.0 found (its SPEC.md, "Missing keys and JSON null", "JSON lists", "Comprehensions on Spark" and "Environments"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
+- **A JSON null beside another value that can be null.** Where both operands of `==` or `!=` can be null, a `dyn` JSON value (which may also be missing) or a column, the comparison is `CASE WHEN Na OR Nb THEN Na AND Nb ELSE a = b END` (`NOT (Na AND Nb)` and `!=` for `!=`), wherever it is, the top included. `product.pair.a != product.pair.b` was `CASE WHEN jsonb_typeof(product.pair->'a') = 'null' THEN TRUE ELSE ... END`, true for two JSON nulls and for a JSON null beside a missing key, and NULL for a value beside a JSON null; a plain `==` at the top missed two nulls. On Spark the null test is `schema_of_variant(variant_get(parse_json(x), '$.k')) = 'VOID'`, which needs Spark 4.0 or later (as `is_variant_null()` already did). This covers a field of an element (`v.color == product.slug`) too; a Spark element beside such a value takes neither `<=>` nor a failure test.
+- **A JSON null beside an operand that may fail.** Beside a value of a `map<K,V>` variable, arithmetic, a call or an index, the JSON-null branch requires that operand: `slots[0] != page.title` is `CASE WHEN jsonb_typeof(slots->0) = 'null' AND page->>'title' IS NOT NULL THEN TRUE ELSE ... END`; it was true where the page has no title and CEL fails.
+- **PostgreSQL: names that differ only in case collide.** `["outer"].exists(X, labels.exists(x, x == "z"))` and `labels.exists(AGE, AGE == "x")` named only the row, `AS x` and `AS AGE`, and PostgreSQL folded them to the outer column `x` and the int column `age`; they are `AS x(x)` and `AS AGE(AGE)`.
+- **Spark `filter()` accumulator names compare without regard to case.** Beside the iteration variable or a column `__RESULT__` the accumulator was `__result__`, the same name to Spark (duplicate lambda arguments, or a hidden column); it is `__result_1__`.
+
+### Changed
+- **BEHAVIOUR CHANGE: SQL text changes users may notice**: the comparisons above. **Who is affected:** callers comparing the SQL text.
+- **BEHAVIOUR CHANGE: newly rejected** (`ErrUnsupportedDialectFeature`) on OpenSearch: `==` at the top of a `dyn` JSON value and a column or another `dyn` value, which converted before. **Who is affected:** OpenSearch callers with such existing queries, which now fail to convert.
+- Without `WithVariables`, a PostgreSQL alias collides only with the names the expression uses and its loop variables; the names of the schemas given to `WithSchemas`, and `WithJSONVariables` names the expression does not use, no longer count, so the SQL depends only on the expression and the schemas it reads.
+- New optional dialect interfaces `dialect.JSONValueNullTestWriter` (Spark) and `dialect.JSONNullTestNullForMissing` (PostgreSQL, MySQL, SQLite, DuckDB, BigQuery). The form for two values that can be null is written only on a dialect that implements one of them; a third-party dialect whose `JSONNullTestWriter` may be FALSE for a missing key keeps the earlier form. Go API compatible: no existing interface or function changed.
+- With `WithVariables`, the SQL name (`WithColumnAliases`) of a declared variable is taken by a PostgreSQL alias whether or not the expression uses the variable.
+- BigQuery integration tests terminate their emulator containers in `t.Cleanup`, also where the emulator fails to start and the test is skipped; they were left behind stopped.
+- **Conformance suite updated to v0.25.0**: 590 cases. `conformance/gaps.yaml` is empty.
 
 ## [4.22.0] - 2026-12-29
 ### Fixed

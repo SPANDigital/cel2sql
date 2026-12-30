@@ -122,7 +122,12 @@ func WithJSONVariables(vars ...string) ConvertOption {
 // would find the column x of the table (conformance SPEC.md, "JSON lists").
 // Name every variable here so that this holds for a variable the expression
 // does not use elsewhere too. The names of a cel.Env are those of its
-// Variables().
+// Variables(). Names are compared without regard to ASCII case, as
+// PostgreSQL folds an unquoted name to lower case. Without this option only
+// the names the expression itself uses, and its iteration variables, are
+// known; the schemas given to WithSchemas and the names given to
+// WithJSONVariables are not read for names
+// (conformance SPEC.md, "Environments", Variable names).
 //
 // Example:
 //
@@ -545,6 +550,10 @@ type converter struct {
 	// literal fails ConvertParameterized as it fails Convert (conformance
 	// SPEC.md, "Limits").
 	boundLen int
+	// plainComparison makes the next writeCallBinary write == and != with
+	// the plain operators, never null-safe: it is the ELSE of
+	// writeTwoNullableComparison, where no operand is null.
+	plainComparison bool
 	// textOperands marks, by expression id, the operands whose type is dyn
 	// that are beside a string, as an operand of a concatenation or of a
 	// comparison, and so are read as text.
@@ -552,6 +561,12 @@ type converter struct {
 	// freeNames are the variables of the environment the expression names
 	// (collectFreeNames).
 	freeNames map[string]bool
+	// foldedEnvNames holds, by their ASCII lower case, the names
+	// isEnvironmentName knows; it is built on first use.
+	foldedEnvNames map[string]bool
+	// foldedIterVars counts the names bound in iterVars by their ASCII lower
+	// case (setIterVarBinding).
+	foldedIterVars map[string]int
 	// outerBindings holds, for each iteration variable name, what it meant
 	// before each comprehension around the one being written bound it
 	// (inOuterScope).
@@ -1023,15 +1038,35 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 	whole := con.exprIsWhole
 	top := con.exprAtTop
 	if value, ok := con.jsonNullTestOperand(expr); ok {
+		fun := expr.GetCallExpr().GetFunction()
+		// The other operand of == or !=, which is not null.
+		var other *exprpb.Expr
+		if fun == operators.Equals || fun == operators.NotEquals {
+			args := expr.GetCallExpr().GetArgs()
+			other = args[0]
+			if other == value {
+				other = args[1]
+			}
+			if con.canBeNull(other) {
+				if con.writesTwoNullableForm() {
+					return con.writeTwoNullableComparison(expr, top)
+				}
+				// A dialect whose JSON-null test may be FALSE for a
+				// missing key keeps the form from before.
+				other = nil
+			} else if !con.mayFail(other) {
+				other = nil
+			}
+		}
 		then, test := "", false
-		switch fun := expr.GetCallExpr().GetFunction(); {
+		switch {
 		case fun == operators.NotEquals:
 			then, test = "TRUE", true
 		case !top:
 			then, test = "FALSE", true
 		}
 		if test {
-			return con.writeJSONNullTested(value, then, func() error {
+			return con.writeJSONNullTestedBeside(value, other, then, func() error {
 				return con.writeCallBinary(expr, false, top)
 			})
 		}
@@ -1043,6 +1078,9 @@ func (con *converter) visitCallBinary(expr *exprpb.Expr) error {
 // whole of a condition or of a parenthesized group, and top whether it is at
 // the top of the condition (converter.nextAtTop).
 func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error {
+	// Read before any operand is visited.
+	plain := con.plainComparison
+	con.plainComparison = false
 	c := expr.GetCallExpr()
 	fun := c.GetFunction()
 	args := c.GetArgs()
@@ -1294,7 +1332,9 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		// A column compared with a literal, a parameter or a column: !=
 		// wherever it is and == below the top are null-safe (SPEC.md,
 		// "NULL columns").
-		if (fun == operators.NotEquals || !top || searchQuery) && con.isNullSafeComparison(lhs, rhs) {
+		// Not in the ELSE of writeTwoNullableComparison, where no operand
+		// is null.
+		if !plain && (fun == operators.NotEquals || !top || searchQuery) && con.isNullSafeComparison(lhs, rhs) {
 			if done, err := con.writeNullSafeComparison(fun, lhs, rhs, lhsParen, rhsParen); done || err != nil {
 				return err
 			}
@@ -3933,7 +3973,10 @@ func (con *converter) writeJSONArraySource(isJSONB, asText bool, writeArray func
 	// The range is written in the scope around the comprehension
 	// (inOuterScope), so iterVars says whether an enclosing comprehension
 	// binds the name: an outer element is a name the alias collides with too.
-	if n, ok := con.dialect.(dialect.JSONSourceColumnNamer); ok && n.NamesJSONSourceColumn() && (con.isEnvironmentName(iterVar) || con.iterVars[iterVar]) {
+	// Names are compared without regard to ASCII case: PostgreSQL folds an
+	// unquoted name to lower case (conformance SPEC.md, "JSON lists").
+	if n, ok := con.dialect.(dialect.JSONSourceColumnNamer); ok && n.NamesJSONSourceColumn() &&
+		(con.isEnvironmentName(iterVar) || con.foldedIterVars[asciiLower(iterVar)] > 0) {
 		con.str.WriteString("(")
 		con.str.WriteString(iterVar)
 		con.str.WriteString(")")
@@ -3942,27 +3985,55 @@ func (con *converter) writeJSONArraySource(isJSONB, asText bool, writeArray func
 }
 
 // isEnvironmentName reports whether name is known to be a name an outer
-// reference may be written with: a variable of the environment
-// (WithVariables), a JSON variable (WithJSONVariables), a table of the
-// schemas (WithSchemas), the SQL name of a column alias (WithColumnAliases),
-// or a variable the expression names outside any comprehension that binds
-// it. The converter is not given the environment, so a variable the
-// expression does not name and no option declares is not known.
+// reference may be written with, ASCII letters compared without regard to
+// case (PostgreSQL folds an unquoted name to lower case): a variable of the
+// environment (WithVariables) and, where those are named, a JSON variable
+// (WithJSONVariables); or a variable the expression names outside any
+// comprehension that binds it, or the SQL name it is written with
+// (WithColumnAliases). The converter is not
+// given the environment, so where the caller names no variables only the
+// expression's own names are known, never every field of the schemas
+// (conformance SPEC.md, "Environments", Variable names).
 func (con *converter) isEnvironmentName(name string) bool {
-	if con.jsonVars[name] || con.envVars[name] {
-		return true
-	}
-	if _, ok := con.schemas[name]; ok {
-		return true
-	}
-	// A column alias (WithColumnAliases) is the SQL name a variable is
-	// written as, so an outer reference may be written with it.
-	for _, target := range con.columnAlias {
-		if target == name {
-			return true
+	if con.foldedEnvNames == nil {
+		con.foldedEnvNames = map[string]bool{}
+		names := []map[string]bool{con.envVars, con.freeNames}
+		// The JSON variables count where the caller names the variables;
+		// without that, only those the expression uses (freeNames).
+		if len(con.envVars) > 0 {
+			names = append(names, con.jsonVars)
+		}
+		for _, names := range names {
+			for n := range names {
+				con.foldedEnvNames[asciiLower(n)] = true
+			}
+		}
+		// A column alias of a variable the expression names, or of one
+		// named to WithVariables, is the SQL name that variable is written
+		// with, a column of the table.
+		for n, target := range con.columnAlias {
+			if con.freeNames[n] || con.envVars[n] {
+				con.foldedEnvNames[asciiLower(target)] = true
+			}
 		}
 	}
-	return con.freeNames[name]
+	return con.foldedEnvNames[asciiLower(name)]
+}
+
+// asciiLower returns s with the ASCII letters A to Z made lower case, and
+// every other byte as it is.
+func asciiLower(s string) string {
+	i := strings.IndexFunc(s, func(r rune) bool { return 'A' <= r && r <= 'Z' })
+	if i < 0 {
+		return s
+	}
+	b := []byte(s)
+	for ; i < len(b); i++ {
+		if 'A' <= b[i] && b[i] <= 'Z' {
+			b[i] += 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 // collectFreeNames records in converter.freeNames every identifier of expr
@@ -4135,6 +4206,17 @@ func (con *converter) setIterVarBinding(name string, b iterVarBinding) {
 			m[name] = v
 		} else {
 			delete(m, name)
+		}
+	}
+	// foldedIterVars counts the bound names by their ASCII lower case.
+	if was := con.iterVars[name]; was != b.bound {
+		if con.foldedIterVars == nil {
+			con.foldedIterVars = map[string]int{}
+		}
+		if b.bound {
+			con.foldedIterVars[asciiLower(name)]++
+		} else {
+			con.foldedIterVars[asciiLower(name)]--
 		}
 	}
 	set(con.iterVars, true)

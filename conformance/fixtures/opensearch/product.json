@@ -124,6 +124,17 @@
       "notes": {
         "type": "keyword"
       },
+      "pair": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "keyword"
+          },
+          "b": {
+            "type": "keyword"
+          }
+        }
+      },
       "parts": {
         "type": "nested",
         "properties": {

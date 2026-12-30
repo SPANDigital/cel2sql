@@ -153,8 +153,9 @@ func TestTypeProvider_Close(_ *testing.T) {
 	provider.Close()
 }
 
-// setupBigQueryContainer starts a BigQuery emulator container and returns a client.
-func setupBigQueryContainer(ctx context.Context, t *testing.T) (*tcbigquery.Container, *bq.Client) {
+// setupBigQueryContainer starts a BigQuery emulator container and returns a
+// client for it. Both are released by t.Cleanup when the test ends.
+func setupBigQueryContainer(ctx context.Context, t *testing.T) *bq.Client {
 	t.Helper()
 
 	container, err := tcbigquery.Run(ctx,
@@ -163,6 +164,15 @@ func setupBigQueryContainer(ctx context.Context, t *testing.T) (*tcbigquery.Cont
 		tcbigquery.WithDataYAML(bytes.NewReader(providerSeedYAML)),
 		testcontainers.WithImagePlatform("linux/amd64"),
 	)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that exited, where the
+	// test is skipped or fails below, and on any failure path of the test.
+	// TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
+		}
+	})
 	if err != nil {
 		if runtime.GOARCH == "arm64" || strings.Contains(err.Error(), "no image found") || strings.Contains(err.Error(), "container exited") {
 			t.Skipf("Skipping BigQuery integration test: emulator not available on %s/%s: %v", runtime.GOOS, runtime.GOARCH, err)
@@ -179,13 +189,15 @@ func setupBigQueryContainer(ctx context.Context, t *testing.T) (*tcbigquery.Cont
 
 	client, err := bq.NewClient(ctx, container.ProjectID(), opts...)
 	if err != nil {
-		if termErr := container.Terminate(ctx); termErr != nil {
-			t.Logf("failed to terminate container: %v", termErr)
-		}
 		t.Fatalf("Failed to create BigQuery client: %v", err)
 	}
+	t.Cleanup(func() {
+		if closeErr := client.Close(); closeErr != nil {
+			t.Logf("failed to close client: %v", closeErr)
+		}
+	})
 
-	return container, client
+	return client
 }
 
 func TestLoadTableSchema_Integration(t *testing.T) {
@@ -194,15 +206,7 @@ func TestLoadTableSchema_Integration(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, client := setupBigQueryContainer(ctx, t)
-	defer func() {
-		if closeErr := client.Close(); closeErr != nil {
-			t.Logf("failed to close client: %v", closeErr)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
-		}
-	}()
+	client := setupBigQueryContainer(ctx, t)
 
 	provider, err := bigquery.NewTypeProviderWithClient(ctx, client, testDataset)
 	require.NoError(t, err)
@@ -255,15 +259,7 @@ func TestLoadTableSchema_NonexistentTable(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, client := setupBigQueryContainer(ctx, t)
-	defer func() {
-		if closeErr := client.Close(); closeErr != nil {
-			t.Logf("failed to close client: %v", closeErr)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
-		}
-	}()
+	client := setupBigQueryContainer(ctx, t)
 
 	provider, err := bigquery.NewTypeProviderWithClient(ctx, client, testDataset)
 	require.NoError(t, err)

@@ -37,6 +37,7 @@ var (
 	_ dialect.JSONTypeWriter                      = (*Dialect)(nil)
 	_ dialect.SubstringBoundWriter                = (*Dialect)(nil)
 	_ dialect.JSONNullTestWriter                  = (*Dialect)(nil)
+	_ dialect.JSONNullTestNullForMissing          = (*Dialect)(nil)
 	_ dialect.SplitLengthWriter                   = (*Dialect)(nil)
 )
 
@@ -894,6 +895,11 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, isJSONB bool, write
 	fmt.Fprintf(w, "->%d) = 'null'", index)
 	return nil
 }
+
+// JSONNullTestIsNullForMissing reports true: the JSON type of a missing key
+// is NULL, so the JSON-null test is NULL there. It implements
+// dialect.JSONNullTestNullForMissing.
+func (d *Dialect) JSONNullTestIsNullForMissing() bool { return true }
 
 // WriteJSONNullTest writes jsonb_typeof(base->'a'->'b') = 'null', with
 // json_typeof for a json value, whose jsonb functions do not exist. It
