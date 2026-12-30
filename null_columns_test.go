@@ -29,11 +29,10 @@ import (
 func TestNullSafeComparisonOfColumns(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`name != pattern`: {
-			postgres.New():   {sql: "name IS DISTINCT FROM pattern"},
-			mysql.New():      {sql: "NOT (name <=> pattern)"},
-			sqlite.New():     {sql: "name IS NOT pattern"},
-			spark.New():      {sql: "NOT (name <=> pattern)"},
-			opensearch.New(): {sql: "NOT name = pattern"},
+			postgres.New(): {sql: "name IS DISTINCT FROM pattern"},
+			mysql.New():    {sql: "NOT (name <=> pattern)"},
+			sqlite.New():   {sql: "name IS NOT pattern"},
+			spark.New():    {sql: "NOT (name <=> pattern)"},
 		},
 		`!(name == pattern)`: {
 			postgres.New(): {sql: "NOT (name IS NOT DISTINCT FROM pattern)"},
@@ -52,6 +51,33 @@ func TestNullSafeComparisonOfColumns(t *testing.T) {
 		`doc.brand != "Acme"`: {
 			postgres.New(): {sql: "CASE WHEN jsonb_typeof(doc->'brand') = 'null' THEN TRUE ELSE doc->>'brand' != 'Acme' END"},
 		},
+	})
+}
+
+// On OpenSearch two columns compared by == or != have no form, wherever the
+// comparison is: NOT name = pattern selects a document with neither field.
+// An operand that is not a column, or a literal, keeps its form.
+func TestSearchQueryRefusesTwoColumns(t *testing.T) {
+	env := fixesEnv(t)
+	for _, expr := range []string{
+		`name != pattern`,
+		`name == pattern`,
+		`!(name == pattern)`,
+		`age > 1 && name == pattern`,
+		`(name == pattern ? 1 : 0) == 1`,
+	} {
+		t.Run(expr, func(t *testing.T) {
+			ast, issues := env.Compile(expr)
+			require.NoError(t, issues.Err())
+			_, err := cel2sql.Convert(ast, append(fixesOpts, cel2sql.WithDialect(opensearch.New()))...)
+			require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
+			_, err = cel2sql.ConvertParameterized(ast, append(fixesOpts, cel2sql.WithDialect(opensearch.New()))...)
+			require.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
+		})
+	}
+	runFixes(t, env, fixesOpts, map[string]map[dialect.Dialect]fixWant{
+		`name != "x"`:    {opensearch.New(): {sql: "NOT name = 'x'"}},
+		`age + 1 != age`: {opensearch.New(): {sql: "age + 1 != age"}},
 	})
 }
 

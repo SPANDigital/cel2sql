@@ -17,14 +17,6 @@
 #
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
-- id: basic/inequality_two_null_columns
-  dialects: [opensearch]
-  reason: >-
-    OpenSearch converts == / != of two nullable columns (NOT name = mark selects row 29, which has neither field); the suite pins unsupported-dialect-feature (SPEC.md "NULL columns"). OpenSearch not run.
-- id: basic/equality_two_null_columns_negated
-  dialects: [opensearch]
-  reason: >-
-    OpenSearch converts == / != of two nullable columns (NOT name = mark selects row 29, which has neither field); the suite pins unsupported-dialect-feature (SPEC.md "NULL columns"). OpenSearch not run.
 - id: json/json_nested_access
   dialects: [sqlite]
   reason: >-
