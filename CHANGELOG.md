@@ -1,6 +1,17 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+The defects that conformance suite v0.27.0 found (its SPEC.md, "NULL columns", "Comprehensions on Spark" and "JSON lists"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
+- **`==` of two columns is null-safe at the top too.** `name == mark` was `name = mark`, which misses the row where both are NULL, where CEL's `null == null` is true; it is `name IS NOT DISTINCT FROM mark` (`<=>` on MySQL and Spark, `IS` on SQLite). The same holds for a column against an element and for two elements, in the `WHERE` of `exists()`, the `exists_one()` count, `filter()` predicates and Spark lambdas: `t IS NOT DISTINCT FROM product.slug`. A column compared with a literal or a parameter keeps `=` at the top. OpenSearch keeps refusing two columns.
+- **Spark `filter()` is the strict `aggregate()` whenever its predicate can be NULL where CEL fails**, and `exists_one()` takes the `forall()` guard by the same rule. Plain `filter()` is kept only for a boolean literal, `==`/`!=` of literals, parameters, columns or elements, and `!`/`&&`/`||` of those. A bare boolean column, an ordering comparison (`t > "s"`), an operand that may fail (`page.title == "home"`) and the JSON-null test beside a constant dropped the failing element and could select the row.
+- **Generated loop names follow the suite's identifier limits**: MySQL 256 characters (an alias), no limit on Spark; PostgreSQL 63 and BigQuery 300 as before.
+
+### Changed
+- **BEHAVIOUR CHANGE: SQL text changes users may notice**: the forms above. **Who is affected:** callers comparing the SQL text.
+- Spark's `MaxIdentifierLength()` returns 0 (no limit), as SPEC states; it was 128. MySQL's stays 64, the field-name limit; the new optional interface `dialect.GeneratedNameLengthLimiter` (MySQL: 256) gives the limit on a generated name where it differs. Go API compatible: no existing interface or function signature changed.
+- Tests: every testcontainers test terminates the container returned by `Run` even when `Run` fails, and the `pg` package's container tests skip under `-short`.
+- **Conformance suite updated to v0.27.0**: 613 cases. `conformance/gaps.yaml` is empty.
 
 ## [4.24.0] - 2026-12-30
 ### Fixed
