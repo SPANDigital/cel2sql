@@ -125,6 +125,9 @@ func (con *converter) writeJSONNullTestedBeside(value, other *exprpb.Expr, then 
 		return err
 	}
 	if other != nil {
+		// The form is NULL where other fails or the key is missing: a
+		// predicate that holds it can fail (a Spark filter() is strict).
+		con.failureTests++
 		con.str.WriteString(" AND ")
 		if err := con.visitMaybeNested(other, isComplexOperatorWithRespectTo(operators.Equals, other) || con.bindsLooserThanIsNull(other) ||
 			con.jsonAccessOperandNeedsParens(other)); err != nil {
@@ -244,6 +247,10 @@ func (con *converter) writeTwoNullableComparison(expr *exprpb.Expr, top bool) er
 		return con.writeNullTest(b)
 	}
 	negate := expr.GetCallExpr().GetFunction() == operators.NotEquals
+	// The form is NULL where a key is missing: a predicate that holds it can
+	// fail (a Spark filter() is strict; conformance SPEC.md, "Comprehensions
+	// on Spark").
+	con.failureTests++
 	con.str.WriteString("CASE WHEN ")
 	if err := writeTests(" OR "); err != nil {
 		return err

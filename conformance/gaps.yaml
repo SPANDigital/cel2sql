@@ -61,14 +61,6 @@
   dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
-- id: json/json_null_filter_element_vs_dyn_value
-  dialects: [spark]
-  reason: >-
-    A Spark filter() whose predicate holds the two-values JSON-null form, or the JSON-null form beside an operand that may fail, is a plain filter(), which drops the failing element and selects the row; the suite pins the single-pass aggregate() (SPEC.md "Comprehensions on Spark"). Spark text only (not run).
-- id: json/json_null_filter_value_vs_missing_key
-  dialects: [spark]
-  reason: >-
-    A Spark filter() whose predicate holds the two-values JSON-null form, or the JSON-null form beside an operand that may fail, is a plain filter(), which drops the failing element and selects the row; the suite pins the single-pass aggregate() (SPEC.md "Comprehensions on Spark"). Spark text only (not run).
 - id: json/nested_loop_variable_case_referenced
   dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
   reason: >-

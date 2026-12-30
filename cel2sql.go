@@ -654,7 +654,10 @@ type converter struct {
 	// an expression references (accumulatorRefsIn).
 	accumulatorNames map[int64][]accumulatorRef
 	// failureTests counts the failure tests written (null_safe_elements.go),
-	// so that a Spark filter() can tell whether its predicate has one.
+	// and the JSON-null forms that are NULL where a key is missing (the
+	// two-values form and the form beside an operand that may fail,
+	// missing_keys.go), so that a Spark filter() can tell whether its
+	// predicate can fail.
 	failureTests int
 	// foldIterVars counts, by name, the iteration variables of the
 	// comprehensions foldEmptyLists is inside.
