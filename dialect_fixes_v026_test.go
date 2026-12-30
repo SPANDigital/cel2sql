@@ -41,7 +41,7 @@ func TestV026LoopNamesFoldedTogether(t *testing.T) {
 		{`["a"].exists(y, labels.exists(Y, Y == "b"))`, opts, postgres.New(), `EXISTS (SELECT 1 FROM UNNEST(ARRAY['a']) AS y WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS Y(Y) WHERE Y = 'b'))`},
 		// y_1 is an iteration variable of the expression, and Y_2 folds to a
 		// name generated earlier.
-		{`["a"].exists(Y, ["q"].exists(y_1, labels.exists(y, y == Y) && labels.exists(y, y == Y)))`, opts, postgres.New(), `EXISTS (SELECT 1 FROM UNNEST(ARRAY['a']) AS Y WHERE EXISTS (SELECT 1 FROM UNNEST(ARRAY['q']) AS y_1 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS y_2 WHERE y_2 = Y) AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS y_3 WHERE y_3 = Y)))`},
+		{`["a"].exists(Y, ["q"].exists(y_1, labels.exists(y, y == Y) && labels.exists(y, y == Y)))`, opts, postgres.New(), `EXISTS (SELECT 1 FROM UNNEST(ARRAY['a']) AS Y WHERE EXISTS (SELECT 1 FROM UNNEST(ARRAY['q']) AS y_1 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS y_2 WHERE y_2 IS NOT DISTINCT FROM Y) AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS y_3 WHERE y_3 IS NOT DISTINCT FROM Y)))`},
 		// The SQL name of a variable read inside, its column alias, counts.
 		{`labels.exists(years, years == "x" || age > 1)`, aliased, postgres.New(), `EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS years_1 WHERE years_1 = 'x' OR Years > 1)`},
 		// A generated name that is the SQL name of a variable is taken.
@@ -177,7 +177,7 @@ func TestV026LoopNameFitsIdentifierLimit(t *testing.T) {
 	require.NoError(t, err)
 	want := strings.Repeat("a", limit-2) + "_2"
 	require.Len(t, want, limit)
-	require.Contains(t, got, " AS "+want+" WHERE "+want+" = "+outer)
+	require.Contains(t, got, " AS "+want+" WHERE "+want+" IS NOT DISTINCT FROM "+outer)
 }
 
 // Many siblings renamed alike take successive suffixes, each found once.
@@ -193,7 +193,7 @@ func TestV026LoopNameManySiblings(t *testing.T) {
 	got, err := cel2sql.Convert(ast, append(opts, cel2sql.WithMaxOutputLength(1<<20))...)
 	require.NoError(t, err)
 	for i := 1; i <= n; i++ {
-		require.Contains(t, got, fmt.Sprintf(" AS y_%d WHERE y_%d = Y", i, i))
+		require.Contains(t, got, fmt.Sprintf(" AS y_%d WHERE y_%d IS NOT DISTINCT FROM Y", i, i))
 	}
 	require.NotContains(t, got, fmt.Sprintf("y_%d ", n+1))
 }

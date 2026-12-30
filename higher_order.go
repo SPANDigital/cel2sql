@@ -1,6 +1,7 @@
 package cel2sql
 
 import (
+	"cel.dev/cel-go/common/operators"
 	"fmt"
 	"slices"
 	"strings"
@@ -86,10 +87,13 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 	case ComprehensionAll:
 		return true, call(dialect.HigherOrderForall, writeList, condition(info.Predicate, false))()
 	case ComprehensionFilter:
-		readsObjectFields := usesFieldsOf(info.Predicate, info.IterVar) && con.iterRangeYieldsJSON(iterRange, true)
+		// strict: the predicate reads a field of an element of a list of
+		// JSON objects, or can be NULL where CEL fails.
+		strict := usesFieldsOf(info.Predicate, info.IterVar) && con.iterRangeYieldsJSON(iterRange, true) ||
+			con.predicateMayBeNull(info.Predicate)
 		if sw, ok := con.dialect.(dialect.HigherOrderStrictFilterWriter); ok {
 			if elemTypeKnown {
-				return true, con.writeHigherOrderStrictFilter(hw, sw, comprehension, info, elemType, writeList, condition(info.Predicate, true), readsObjectFields)
+				return true, con.writeHigherOrderStrictFilter(hw, sw, comprehension, info, elemType, writeList, condition(info.Predicate, true), strict)
 			}
 		}
 		// Only the failure tests of this filter's predicate count, not those
@@ -110,7 +114,7 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 				con.str.WriteString(") IS NOT NULL")
 				return nil
 			}),
-			readsObjectFields)
+			strict)
 	case ComprehensionMap:
 		list := writeList
 		if info.Filter != nil {
@@ -136,7 +140,10 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 		con.str.WriteString(" = 1")
 		return nil
 	}
-	if form.anyOf {
+	// Counted only where the predicate is not NULL on any element, where it
+	// reads a field of a JSON object or can otherwise be NULL where CEL fails
+	// (predicateMayBeNull): filter() drops an element on which it is NULL.
+	if form.anyOf || con.predicateMayBeNull(info.Predicate) {
 		// The forall() is NULL for a NULL list, and so is the CASE: it needs
 		// no guard of its own.
 		con.str.WriteString("CASE WHEN ")
@@ -164,13 +171,13 @@ func (con *converter) visitHigherOrderComprehension(hw dialect.HigherOrderCompre
 
 // writeHigherOrderStrictFilter writes l.filter(x, p) on a dialect.HigherOrderStrictFilterWriter.
 // The list and the predicate are each written once, before the form is
-// chosen: filter(L, x -> p) where p cannot fail, and the dialect's strict
-// filter where p has a failure test or reads a field of an element of a list
-// of JSON objects (readsObjectFields), since filter() drops an element on
-// which p is NULL, where CEL fails (conformance SPEC.md, "Comprehensions on
-// Spark").
+// chosen: filter(L, x -> p) where p cannot be NULL where CEL fails, and the
+// dialect's strict filter where p has a failure test, reads a field of an
+// element of a list of JSON objects, or otherwise can be NULL where CEL fails
+// (strict, predicateMayBeNull), since filter() drops an element on which p is
+// NULL, where CEL fails (conformance SPEC.md, "Comprehensions on Spark").
 func (con *converter) writeHigherOrderStrictFilter(hw dialect.HigherOrderComprehensionWriter, sw dialect.HigherOrderStrictFilterWriter,
-	comprehension *exprpb.Expr_Comprehension, info *ComprehensionInfo, elemType string, writeList, writePredicate func() error, readsObjectFields bool) error {
+	comprehension *exprpb.Expr_Comprehension, info *ComprehensionInfo, elemType string, writeList, writePredicate func() error, strict bool) error {
 	list, err := con.capture(writeList)
 	if err != nil {
 		return err
@@ -188,7 +195,7 @@ func (con *converter) writeHigherOrderStrictFilter(hw dialect.HigherOrderCompreh
 			return nil
 		}
 	}
-	if !readsObjectFields && con.failureTests == before {
+	if !strict && con.failureTests == before {
 		return hw.WriteHigherOrderFunction(&con.str, dialect.HigherOrderFilter, writeString(list), info.IterVar, writeString(predicate))
 	}
 	aw, ok := sw.(dialect.HigherOrderStrictFilterAccumulatorWriter)
@@ -441,8 +448,9 @@ func (con *converter) higherOrderElemType(iterRange *exprpb.Expr) (string, bool)
 // writeHigherOrderFilter writes filter(L, x -> p), which writeFilter writes,
 // on a dialect that is not a dialect.HigherOrderStrictFilterWriter.
 // filter() drops an element on which p is NULL, where CEL's filter() fails.
-// So where p has a failure test (null_safe_elements.go), or reads a field of
-// an element of a list of JSON objects (readsObjectFields), the filter is
+// So where p has a failure test (null_safe_elements.go), reads a field of an
+// element of a list of JSON objects, or otherwise can be NULL where CEL fails
+// (strict, predicateMayBeNull), the filter is
 // taken only where p is not NULL on any element, as exists_one() is:
 // CASE WHEN forall(L, x -> (p) IS NOT NULL) THEN filter(L, x -> p) END, which
 // writeForall writes the forall() of (conformance SPEC.md, "Comprehensions on
@@ -451,12 +459,12 @@ func (con *converter) higherOrderElemType(iterRange *exprpb.Expr) (string, bool)
 // written: the filter is written first, and again inside the CASE when it
 // has one. predicateTests counts the failure tests written in the predicate
 // itself, not in the list it filters.
-func (con *converter) writeHigherOrderFilter(writeFilter func() error, predicateTests *int, writeForall func() error, readsObjectFields bool) error {
+func (con *converter) writeHigherOrderFilter(writeFilter func() error, predicateTests *int, writeForall func() error, strict bool) error {
 	start, params, paramCount := con.str.Len(), len(con.parameters), con.paramCount
 	if err := writeFilter(); err != nil {
 		return err
 	}
-	if !readsObjectFields && *predicateTests == 0 {
+	if !strict && *predicateTests == 0 {
 		return nil
 	}
 	// Write it again, guarded: drop what was written and bound.
@@ -498,4 +506,62 @@ func (con *converter) writeHigherOrderList(hw dialect.HigherOrderComprehensionWr
 // NULL, a CASE. exists() and forall() need none of their own.
 func higherOrderNotOperandIsCase(info *ComprehensionInfo) bool {
 	return info.Type == ComprehensionExistsOne
+}
+
+// predicateMayBeNull reports whether the predicate p of a higher-order
+// filter() or exists_one() can be NULL where CEL fails, so that the plain
+// filter(), which drops an element on which p is NULL, could select a row
+// where CEL fails (conformance SPEC.md, "Comprehensions on Spark", A
+// predicate that can be NULL where CEL fails). p cannot be NULL there only
+// where it is built of
+//
+//   - a boolean literal;
+//   - == or != whose operands are each a literal (null included), which a
+//     parameterized conversion binds, a column (a variable, or a field of a
+//     row-typed variable) or an element (an iteration variable);
+//   - !, && and || of these.
+//
+// Everything else can: a bare boolean column (CEL fails on a null
+// predicate), an ordering comparison, an operand that may fail, and every
+// JSON-null form. The rule depends on the form, not the data. The AST's depth
+// has been checked (checkASTDepth), and each node is looked at once.
+func (con *converter) predicateMayBeNull(p *exprpb.Expr) bool {
+	return !con.predicateCannotBeNull(p)
+}
+
+func (con *converter) predicateCannotBeNull(p *exprpb.Expr) bool {
+	if c := p.GetConstExpr(); c != nil {
+		return isBoolLiteral(p)
+	}
+	call := p.GetCallExpr()
+	if call == nil || call.GetTarget() != nil {
+		return false
+	}
+	args := call.GetArgs()
+	switch call.GetFunction() {
+	case operators.LogicalNot:
+		return len(args) == 1 && con.predicateCannotBeNull(args[0])
+	case operators.LogicalAnd, operators.LogicalOr:
+		for _, a := range args {
+			if !con.predicateCannotBeNull(a) {
+				return false
+			}
+		}
+		return len(args) > 0
+	case operators.Equals, operators.NotEquals:
+		return len(args) == 2 && con.isPlainComparisonOperand(args[0]) && con.isPlainComparisonOperand(args[1])
+	}
+	return false
+}
+
+// isPlainComparisonOperand reports whether e, an operand of == or != in a
+// predicate, is a literal, a column or an element (predicateMayBeNull).
+func (con *converter) isPlainComparisonOperand(e *exprpb.Expr) bool {
+	if e.GetConstExpr() != nil {
+		return true
+	}
+	if ident := e.GetIdentExpr(); ident != nil && con.iterVars[ident.GetName()] {
+		return true
+	}
+	return con.isNullableColumn(e)
 }

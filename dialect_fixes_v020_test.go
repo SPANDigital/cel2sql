@@ -65,7 +65,7 @@ func TestListLengthsOfNullLists(t *testing.T) {
 			spark.New(): {sql: `NOT (array_size(filter(tags, x -> x = 'a')) = 1 AND age > 1)`},
 		},
 		`!["a", "b"].exists_one(x, x == name)`: {
-			spark.New(): {sql: `NOT (array_size(filter(array('a', 'b'), x -> x = name)) = 1)`},
+			spark.New(): {sql: `NOT (array_size(filter(array('a', 'b'), x -> x <=> name)) = 1)`},
 		},
 		`size(tags.map(x, x + "!").filter(y, y != "a!")) == 0`: {
 			postgres.New(): {sql: `CASE WHEN tags IS NOT NULL THEN COALESCE(ARRAY_LENGTH(ARRAY(SELECT y FROM UNNEST(ARRAY(SELECT x || '!' FROM UNNEST(tags) AS x)) AS y WHERE y IS DISTINCT FROM 'a!'), 1), 0) END = 0`},
@@ -239,8 +239,8 @@ func TestExistsOneAsComparisonOperand(t *testing.T) {
 			spark.New(): {sql: `(array_size(filter(tags, x -> x = 'a')) = 1) != active`},
 		},
 		`["a", "b"].exists_one(x, x == name) == active`: {
-			postgres.New(): {sql: `((SELECT COUNT(*) FROM UNNEST(ARRAY['a', 'b']) AS x WHERE x = name) = 1) = active`},
-			spark.New():    {sql: `(array_size(filter(array('a', 'b'), x -> x = name)) = 1) = active`},
+			postgres.New(): {sql: `((SELECT COUNT(*) FROM UNNEST(ARRAY['a', 'b']) AS x WHERE x IS NOT DISTINCT FROM name) = 1) = active`},
+			spark.New():    {sql: `(array_size(filter(array('a', 'b'), x -> x <=> name)) = 1) = active`},
 		},
 		// Under AND it needs none.
 		`tags.exists_one(x, x == "a") && active`: {

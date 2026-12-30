@@ -5,6 +5,8 @@ import (
 
 	"cel.dev/cel-go/common/operators"
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
+
+	"github.com/spandigital/cel2sql/v4/dialect"
 )
 
 // This file holds the rule of conformance SPEC.md, "JSON lists", Two names
@@ -160,7 +162,7 @@ func (con *converter) renameFoldedLoopVars(root *exprpb.Expr) {
 	// siblings renamed alike take linear time; the names below it are taken.
 	generated := map[string]bool{} // folded
 	last := map[string]int{}       // folded base -> last suffix
-	maxLen := con.dialect.MaxIdentifierLength()
+	maxLen := con.maxGeneratedNameLength()
 	names := make([]string, len(comps))
 	for i, c := range comps {
 		if !c.rename {
@@ -173,6 +175,10 @@ func (con *converter) renameFoldedLoopVars(root *exprpb.Expr) {
 			if !iterNames[folded] && !generated[folded] && !con.isEnvironmentName(name) {
 				names[i] = name
 				generated[folded] = true
+				if con.generatedLoopNames == nil {
+					con.generatedLoopNames = map[string]bool{}
+				}
+				con.generatedLoopNames[name] = true
 				last[key] = n
 				break
 			}
@@ -219,6 +225,17 @@ func (con *converter) renameFoldedLoopVars(root *exprpb.Expr) {
 		}
 	}
 	rename(root)
+}
+
+// maxGeneratedNameLength returns the dialect's limit on the length of a
+// generated name, 0 for none (conformance SPEC.md, "JSON lists"): PostgreSQL
+// 63 bytes, MySQL 256 characters (dialect.GeneratedNameLengthLimiter),
+// BigQuery 300, and none on SQLite, DuckDB and Spark.
+func (con *converter) maxGeneratedNameLength() int {
+	if l, ok := con.dialect.(dialect.GeneratedNameLengthLimiter); ok {
+		return l.MaxGeneratedNameLength()
+	}
+	return con.dialect.MaxIdentifierLength()
 }
 
 // generatedLoopName returns base_n, the base shortened where that is longer

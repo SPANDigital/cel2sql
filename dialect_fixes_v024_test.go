@@ -98,7 +98,7 @@ func TestV024Forms(t *testing.T) {
 		// The constant JSON-null form keeps a plain filter() (no case covers
 		// it; SPEC.md, "Comprehensions on Spark").
 		`size(labels.filter(x, doc.title != "a")) == 1`: {
-			spark.New(): {sql: "array_size(filter(from_json(labels, 'ARRAY<STRING>'), x -> CASE WHEN is_variant_null(variant_get(parse_json(doc), '$.title')) THEN TRUE ELSE get_json_object(doc, '$.title') != 'a' END)) = 1"},
+			spark.New(): {sql: "array_size(aggregate(from_json(labels, 'ARRAY<STRING>'), slice(from_json(labels, 'ARRAY<STRING>'), 1, 0), (__result__, x) -> CASE CASE WHEN is_variant_null(variant_get(parse_json(doc), '$.title')) THEN TRUE ELSE get_json_object(doc, '$.title') != 'a' END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 1"},
 		},
 	})
 }

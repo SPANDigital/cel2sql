@@ -772,6 +772,17 @@ func (d *Dialect) MaxIdentifierLength() int {
 	return maxMySQLIdentifierLength
 }
 
+// maxMySQLAliasLength is MySQL's documented limit on the length of an
+// alias, 256 characters.
+const maxMySQLAliasLength = 256
+
+// MaxGeneratedNameLength returns 256, MySQL's limit on an alias, which a
+// generated loop variable name is; MaxIdentifierLength keeps 64, the limit
+// on a column name (dialect.GeneratedNameLengthLimiter).
+func (d *Dialect) MaxGeneratedNameLength() int {
+	return maxMySQLAliasLength
+}
+
 // ValidateFieldName validates a field name against MySQL naming rules.
 func (d *Dialect) ValidateFieldName(name string) error {
 	return validateFieldName(name)

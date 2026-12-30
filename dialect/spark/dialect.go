@@ -746,9 +746,11 @@ func (d *Dialect) WriteStructClose(w *strings.Builder) {
 
 // --- Validation ---
 
-// MaxIdentifierLength returns 128 for Spark (Hive-derived limit).
+// MaxIdentifierLength returns 0: Spark has no limit on the length of an
+// identifier (3.5.3 and 4.3.0 accept names of 1,000 characters; conformance
+// SPEC.md, "JSON lists"). Before v4.25.0 it returned 128.
 func (d *Dialect) MaxIdentifierLength() int {
-	return 128
+	return 0
 }
 
 // ValidateFieldName validates a field name against Spark naming rules.

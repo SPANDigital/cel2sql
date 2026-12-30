@@ -890,6 +890,17 @@ type NullSafeComparisonWriter interface {
 	WriteNullSafeComparison(w *strings.Builder, negate bool, writeLHS, writeRHS func() error) error
 }
 
+// GeneratedNameLengthLimiter is an optional interface for a dialect whose
+// limit on the length of a name the converter generates for a loop variable,
+// an alias, differs from MaxIdentifierLength, which also bounds field names.
+// MySQL: 256 characters for an alias, where a column name has 64. A
+// generated name longer than the limit has its base truncated to leave room
+// for its suffix (conformance SPEC.md, "JSON lists").
+type GeneratedNameLengthLimiter interface {
+	// MaxGeneratedNameLength returns the limit, 0 for none.
+	MaxGeneratedNameLength() int
+}
+
 // NullSafeArrayMembershipDialect is an optional interface for a dialect whose
 // membership in a list literal (WriteArrayMembership) is already false for a
 // NULL element, as CEL's null in ["a"] is. Below the top of a condition the
