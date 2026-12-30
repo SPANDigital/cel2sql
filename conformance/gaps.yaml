@@ -26,47 +26,47 @@
   reason: >-
     OpenSearch converts == / != of two nullable columns (NOT name = mark selects row 29, which has neither field); the suite pins unsupported-dialect-feature (SPEC.md "NULL columns"). OpenSearch not run.
 - id: json/json_nested_access
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
 - id: json/json_nested_access_right_of_and
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
 - id: json/json_dyn_nested_list_membership
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
 - id: json/json_dyn_nested_list_membership_json_column
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
 - id: json/json_array_objects_nested_path
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
 - id: json/json_dyn_list_objects_nested_path
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
 - id: json/json_dyn_nested_list_membership_negated
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
 - id: json/json_dyn_nested_list_size
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
 - id: json/json_null_nested_not_equals
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
 - id: json/json_null_nested_equals_negated
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
 - id: json/json_null_nested_not_equals_negated
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls (json_extract(json_extract(x, '$.a'), '$.b'), nested get_json_object), which read a JSON string's text as JSON; the suite pins one path argument (SPEC.md "JSON lists", "Missing keys and JSON null"). Text-only: same rows on SQLite 3.51 (modernc); Spark not run.
 - id: json/json_null_filter_element_vs_dyn_value
@@ -90,11 +90,11 @@
   reason: >-
     An iteration variable that equals, ignoring case, a name referenced inside its comprehension keeps its name, so PostgreSQL (AS y(y)), SQLite, DuckDB and Spark fold the two names into one; the suite pins the first free generated name y_1, y_2, ... (SPEC.md "Two names that differ only in case, both read"). Real: PostgreSQL 17 fails (operator does not exist: text > integer) and DuckDB 2.0.1 fails (Cannot compare VARCHAR and INTEGER_LITERAL); SQLite 3.51 selects the right rows. MySQL 8.4 selects the right rows (aliases case-sensitive), BigQuery and Spark text only.
 - id: json/json_null_nested_under_string
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls, which read the JSON string in product.attributes.memo as JSON; the suite pins one path argument. Real on SQLite: selected ids [1 2 3 6 7], want [1 2 7]; Spark text only (not run).
 - id: json/json_nested_access_under_string
-  dialects: [sqlite, spark]
+  dialects: [sqlite]
   reason: >-
     SQLite and Spark read a path of several keys with nested calls, which read the JSON string in product.attributes.memo as JSON; the suite pins one path argument. Real on SQLite: selected ids [1 2 3 7], want [1 2 7]; Spark text only (not run).
 - id: json/json_null_element_vs_value_exists_negated
