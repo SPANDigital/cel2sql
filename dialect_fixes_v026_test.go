@@ -1,6 +1,7 @@
 package cel2sql_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -60,8 +61,9 @@ func TestV026LoopNamesFoldedTogether(t *testing.T) {
 }
 
 // Over a list of scalars whose predicate compares the element with a dyn
-// value, exists() below the top is TRUE IN (SELECT p ...) and all() is
-// FALSE NOT IN (SELECT p ...), wherever it is (SPEC.md, "Missing keys and
+// value, exists() below the top is TRUE IN (SELECT p ...), all() is
+// FALSE NOT IN (SELECT p ...) and exists_one() the NULL-preserving scalar
+// subquery, wherever they are (SPEC.md, "Missing keys and
 // JSON null", Elements that lack a field).
 func TestV026ElementBesideDynValue(t *testing.T) {
 	env, opts := v024Env(t)
@@ -90,9 +92,11 @@ func TestV026ElementBesideDynValue(t *testing.T) {
 		`!labels.exists(x, x == "a")`: {
 			postgres.New(): {sql: `NOT (CASE WHEN labels IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS x WHERE x = 'a') END)`},
 		},
-		// exists_one() keeps its form.
-		`labels.exists_one(x, x == doc.brand)`: {
-			postgres.New(): {sql: `(SELECT COUNT(*) FROM jsonb_array_elements_text(labels) AS x WHERE CASE WHEN x IS NULL OR jsonb_typeof(doc->'brand') = 'null' THEN x IS NULL AND jsonb_typeof(doc->'brand') = 'null' ELSE x = doc->>'brand' END) = 1`},
+		// exists_one() takes the scalar subquery that keeps the NULL of a
+		// missing value, wherever it is; on Spark with the forall() guard.
+		`!labels.exists_one(x, x == doc.brand)`: {
+			postgres.New(): {sql: `NOT (CASE WHEN labels IS NOT NULL THEN (SELECT CASE WHEN COUNT(*) = COUNT(CASE WHEN x IS NULL OR jsonb_typeof(doc->'brand') = 'null' THEN x IS NULL AND jsonb_typeof(doc->'brand') = 'null' ELSE x = doc->>'brand' END) THEN COUNT(CASE WHEN CASE WHEN x IS NULL OR jsonb_typeof(doc->'brand') = 'null' THEN x IS NULL AND jsonb_typeof(doc->'brand') = 'null' ELSE x = doc->>'brand' END THEN 1 END) = 1 END FROM jsonb_array_elements_text(labels) AS x) END)`},
+			spark.New():    {sql: `NOT (CASE WHEN forall(from_json(labels, 'ARRAY<STRING>'), x -> (CASE WHEN x IS NULL OR schema_of_variant(variant_get(parse_json(doc), '$.brand')) = 'VOID' THEN x IS NULL AND schema_of_variant(variant_get(parse_json(doc), '$.brand')) = 'VOID' ELSE x = get_json_object(doc, '$.brand') END) IS NOT NULL) THEN array_size(filter(from_json(labels, 'ARRAY<STRING>'), x -> CASE WHEN x IS NULL OR schema_of_variant(variant_get(parse_json(doc), '$.brand')) = 'VOID' THEN x IS NULL AND schema_of_variant(variant_get(parse_json(doc), '$.brand')) = 'VOID' ELSE x = get_json_object(doc, '$.brand') END)) = 1 END)`},
 		},
 	})
 }
@@ -143,4 +147,53 @@ func TestV026JSONNullTestOptInIsNotInherited(t *testing.T) {
 	// The built-in still answers the old marker, for callers that ask it.
 	_, ok := any(falseForMissing{postgres.New()}).(dialect.JSONNullTestNullForMissing)
 	require.True(t, ok)
+}
+
+// A column alias that equals an iteration variable exactly is a name read
+// inside the comprehension and bound outside it.
+func TestV026LoopNameExactColumnAlias(t *testing.T) {
+	env, opts := v023Env(t)
+	aliased := append(append([]cel2sql.ConvertOption{}, opts...), cel2sql.WithColumnAliases(map[string]string{"age": "years"}))
+	ast, issues := env.Compile(`labels.exists(years, years == "x" || age > 1)`)
+	require.NoError(t, issues.Err())
+	got, err := cel2sql.Convert(ast, aliased...)
+	require.NoError(t, err)
+	require.Equal(t, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS years_1 WHERE years_1 = 'x' OR years > 1)`, got)
+}
+
+// A generated name fits the dialect's identifier limit: the base is
+// shortened to leave room for the suffix, and the shortened name is checked
+// for collisions as any other.
+func TestV026LoopNameFitsIdentifierLimit(t *testing.T) {
+	env, opts := v023Env(t)
+	limit := postgres.New().MaxIdentifierLength()
+	inner := strings.Repeat("a", limit-1)
+	outer := strings.ToUpper(inner)
+	taken := strings.Repeat("a", limit-2) + "_1"
+	expr := `["x"].exists(` + outer + `, ["q"].exists(` + taken + `, labels.exists(` + inner + `, ` + inner + ` == ` + outer + `)))`
+	ast, issues := env.Compile(expr)
+	require.NoError(t, issues.Err())
+	got, err := cel2sql.Convert(ast, opts...)
+	require.NoError(t, err)
+	want := strings.Repeat("a", limit-2) + "_2"
+	require.Len(t, want, limit)
+	require.Contains(t, got, " AS "+want+" WHERE "+want+" = "+outer)
+}
+
+// Many siblings renamed alike take successive suffixes, each found once.
+func TestV026LoopNameManySiblings(t *testing.T) {
+	env, opts := v023Env(t)
+	const n = 200
+	parts := make([]string, n)
+	for i := range parts {
+		parts[i] = `labels.exists(y, y == Y)`
+	}
+	ast, issues := env.Compile(`["x"].exists(Y, [` + strings.Join(parts, ", ") + `].exists(b, b))`)
+	require.NoError(t, issues.Err())
+	got, err := cel2sql.Convert(ast, append(opts, cel2sql.WithMaxOutputLength(1<<20))...)
+	require.NoError(t, err)
+	for i := 1; i <= n; i++ {
+		require.Contains(t, got, fmt.Sprintf(" AS y_%d WHERE y_%d = Y", i, i))
+	}
+	require.NotContains(t, got, fmt.Sprintf("y_%d ", n+1))
 }

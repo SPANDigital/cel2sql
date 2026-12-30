@@ -61,8 +61,8 @@ func (con *converter) renameFoldedLoopVars(root *exprpb.Expr) {
 	nesting := 0
 
 	// mark marks the open comprehensions whose iteration variable folds to
-	// ref, and is not ref, nested deeper than level: those inside which ref
-	// is read, bound outside them.
+	// ref, nested deeper than level: those inside which ref is read, bound
+	// outside them.
 	mark := func(ref string, level int) {
 		stack := open[asciiLower(ref)]
 		for i := len(stack) - 1; i >= 0; i-- {
@@ -70,7 +70,10 @@ func (con *converter) renameFoldedLoopVars(root *exprpb.Expr) {
 			if c.level <= level {
 				break
 			}
-			if c.iterVar != ref && !c.rename {
+			// One whose iteration variable is ref itself is marked too: the
+			// level check has left out a reference bound by it, so ref is
+			// bound outside it (a column alias may equal it exactly).
+			if !c.rename {
 				c.rename = true
 				found = true
 			}
@@ -152,19 +155,25 @@ func (con *converter) renameFoldedLoopVars(root *exprpb.Expr) {
 		return
 	}
 
-	// The generated names, in the order the comprehensions begin.
+	// The generated names, in the order the comprehensions begin. last keeps
+	// the last suffix given to each base name, ASCII-folded, so that many
+	// siblings renamed alike take linear time; the names below it are taken.
 	generated := map[string]bool{} // folded
+	last := map[string]int{}       // folded base -> last suffix
+	maxLen := con.dialect.MaxIdentifierLength()
 	names := make([]string, len(comps))
 	for i, c := range comps {
 		if !c.rename {
 			continue
 		}
-		for n := 1; ; n++ {
-			name := c.iterVar + "_" + strconv.Itoa(n)
+		key := asciiLower(c.iterVar)
+		for n := last[key] + 1; ; n++ {
+			name := generatedLoopName(c.iterVar, n, maxLen)
 			folded := asciiLower(name)
 			if !iterNames[folded] && !generated[folded] && !con.isEnvironmentName(name) {
 				names[i] = name
 				generated[folded] = true
+				last[key] = n
 				break
 			}
 		}
@@ -210,6 +219,24 @@ func (con *converter) renameFoldedLoopVars(root *exprpb.Expr) {
 		}
 	}
 	rename(root)
+}
+
+// generatedLoopName returns base_n, the base shortened where that is longer
+// than maxLen bytes (no limit where maxLen is 0 or less), so that the suffix
+// fits: an identifier past the dialect's limit is refused. A CEL identifier
+// is ASCII, so the base is cut at a byte.
+func generatedLoopName(base string, n, maxLen int) string {
+	suffix := "_" + strconv.Itoa(n)
+	if maxLen > 0 && len(base)+len(suffix) > maxLen {
+		keep := maxLen - len(suffix)
+		if keep < 1 {
+			keep = 1
+		}
+		if keep < len(base) {
+			base = base[:keep]
+		}
+	}
+	return base + suffix
 }
 
 // forEachChild calls f on each direct child of e that is not a
