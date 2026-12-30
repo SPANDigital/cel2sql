@@ -140,7 +140,7 @@ func TestTypeProvider_Close(_ *testing.T) {
 }
 
 // setupMySQLContainer starts a MySQL 8 container and returns a database connection.
-func setupMySQLContainer(ctx context.Context, t *testing.T) (*tcmysql.MySQLContainer, *sql.DB) {
+func setupMySQLContainer(ctx context.Context, t *testing.T) *sql.DB {
 	t.Helper()
 
 	container, err := tcmysql.Run(ctx, "mysql:8.4",
@@ -171,7 +171,7 @@ func setupMySQLContainer(ctx context.Context, t *testing.T) (*tcmysql.MySQLConta
 	err = db.Ping()
 	require.NoError(t, err, "Failed to ping MySQL database")
 
-	return container, db
+	return db
 }
 
 func TestLoadTableSchema_Integration(t *testing.T) {
@@ -180,7 +180,7 @@ func TestLoadTableSchema_Integration(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	_, db := setupMySQLContainer(ctx, t)
+	db := setupMySQLContainer(ctx, t)
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Logf("failed to close db: %v", closeErr)
@@ -266,7 +266,7 @@ func TestLoadTableSchema_NonexistentTable(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	_, db := setupMySQLContainer(ctx, t)
+	db := setupMySQLContainer(ctx, t)
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Logf("failed to close db: %v", closeErr)

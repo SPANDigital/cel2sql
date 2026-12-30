@@ -18,7 +18,7 @@ import (
 )
 
 // setupMySQLContainer starts a MySQL 8.4 container and returns a database connection.
-func setupMySQLContainer(ctx context.Context, t *testing.T) (testcontainers.Container, *sql.DB) {
+func setupMySQLContainer(ctx context.Context, t *testing.T) *sql.DB {
 	t.Helper()
 
 	container, err := tcmysql.Run(ctx, "mysql:8.4",
@@ -50,7 +50,7 @@ func setupMySQLContainer(ctx context.Context, t *testing.T) (testcontainers.Cont
 	err = db.Ping()
 	require.NoError(t, err, "Failed to ping MySQL database")
 
-	return container, db
+	return db
 }
 
 // TestMySQLOperatorsIntegration validates operator conversions against a real MySQL database.
@@ -60,7 +60,7 @@ func TestMySQLOperatorsIntegration(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	_, db := setupMySQLContainer(ctx, t)
+	db := setupMySQLContainer(ctx, t)
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Logf("failed to close db: %v", closeErr)
@@ -335,7 +335,7 @@ func TestMySQLJSONIntegration(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	_, db := setupMySQLContainer(ctx, t)
+	db := setupMySQLContainer(ctx, t)
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Logf("failed to close db: %v", closeErr)

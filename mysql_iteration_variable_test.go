@@ -27,7 +27,7 @@ func TestMySQLComprehensionRunsAgainstMySQL(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	_, db := setupMySQLContainer(ctx, t)
+	db := setupMySQLContainer(ctx, t)
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Logf("failed to close db: %v", closeErr)
