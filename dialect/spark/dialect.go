@@ -11,6 +11,7 @@ import (
 
 var (
 	_ dialect.JSONNullTestWriter               = (*Dialect)(nil)
+	_ dialect.JSONPathAccessWriter             = (*Dialect)(nil)
 	_ dialect.JSONValueNullTestWriter          = (*Dialect)(nil)
 	_ dialect.JSONListMembershipNullPropagator = (*Dialect)(nil)
 	_ dialect.HigherOrderComprehensionWriter   = (*Dialect)(nil)
@@ -318,6 +319,26 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	}
 	w.WriteString(", '$.")
 	w.WriteString(escapeJSONFieldName(fieldName))
+	w.WriteString("')")
+	return nil
+}
+
+// WriteJSONPathAccess writes get_json_object(base, '$.a.b'), a path of
+// several fields as one path argument. It implements
+// dialect.JSONPathAccessWriter. The nested
+// get_json_object(get_json_object(base, '$.a'), '$.b') reads the text of a
+// JSON string at a as JSON, where CEL cannot select a field of a string
+// (conformance SPEC.md, "JSON lists").
+func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, _ bool) error {
+	w.WriteString("get_json_object(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString(", '$")
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
 	w.WriteString("')")
 	return nil
 }

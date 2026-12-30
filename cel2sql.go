@@ -379,6 +379,7 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 
 	root := un.foldEmptyLists(checkedExpr.Expr)
 	un.collectFreeNames(root)
+	un.renameFoldedLoopVars(root)
 	un.nextAtTop = true
 	if err := un.visitRoot(root); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
@@ -472,6 +473,7 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 
 	root := un.foldEmptyLists(checkedExpr.Expr)
 	un.collectFreeNames(root)
+	un.renameFoldedLoopVars(root)
 	un.nextAtTop = true
 	if err := un.visitRoot(root); err != nil {
 		options.logger.Error("conversion failed", slog.Any("error", err))
@@ -567,6 +569,10 @@ type converter struct {
 	// foldedIterVars counts the names bound in iterVars by their ASCII lower
 	// case (setIterVarBinding).
 	foldedIterVars map[string]int
+	// elementComparisons holds, by the id of a comprehension, the operands
+	// compared by == or != with its iteration variable (recorded by
+	// renameFoldedLoopVars).
+	elementComparisons map[int64][]*exprpb.Expr
 	// outerBindings holds, for each iteration variable name, what it meant
 	// before each comprehension around the one being written bound it
 	// (inOuterScope).
@@ -654,7 +660,10 @@ type converter struct {
 	// an expression references (accumulatorRefsIn).
 	accumulatorNames map[int64][]accumulatorRef
 	// failureTests counts the failure tests written (null_safe_elements.go),
-	// so that a Spark filter() can tell whether its predicate has one.
+	// and the JSON-null forms that are NULL where a key is missing (the
+	// two-values form and the form beside an operand that may fail,
+	// missing_keys.go), so that a Spark filter() can tell whether its
+	// predicate can fail.
 	failureTests int
 	// foldIterVars counts, by name, the iteration variables of the
 	// comprehensions foldEmptyLists is inside.
@@ -1112,6 +1121,15 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 	}
 	con.markTimestampComparisonOperands(fun, lhs, rhs, lhsType, rhsType)
 	searchQuery := con.searchQuery()
+	// On a search-query dialect two columns compared by == or != have no
+	// form, wherever the comparison is: NOT a = b selects a document with
+	// neither field, where CEL's null != null is false, and a = b misses it,
+	// where null == null is true (conformance SPEC.md, "NULL columns").
+	if searchQuery && (fun == operators.Equals || fun == operators.NotEquals) &&
+		con.isNullableColumn(lhs) && con.isNullableColumn(rhs) {
+		return fmt.Errorf("%w: %s of two columns on a search-query dialect (a missing field on either side cannot be told from a value)",
+			ErrUnsupportedDialectFeature, fun)
+	}
 	// An operand of AND or OR is at the top where the operator is.
 	logical := fun == operators.LogicalAnd || fun == operators.LogicalOr
 	if searchQuery && !logical {

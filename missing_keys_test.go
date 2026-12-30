@@ -24,9 +24,9 @@ import (
 // the same expressions on the engines.
 
 // A dyn JSON value two keys into the document is tested for JSON null with
-// the whole path read as JSON: on SQLite the outermost json_extract becomes
-// json_type, on DuckDB the chain is parenthesized, on BigQuery each key is a
-// JSON_QUERY.
+// the whole path read as JSON: on SQLite and Spark the path is one argument
+// (a nested read would read a JSON string's text as JSON), on DuckDB the chain
+// is parenthesized, on BigQuery each key is a JSON_QUERY.
 func TestJSONNullTestOfANestedPath(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`doc.specs.color != "red"`: {
@@ -35,13 +35,13 @@ func TestJSONNullTestOfANestedPath(t *testing.T) {
 				params: "CASE WHEN jsonb_typeof(doc->'specs'->'color') = 'null' THEN TRUE ELSE doc->'specs'->>'color' != $1 END",
 			},
 			mysql.New():  {sql: "CASE WHEN JSON_TYPE(doc->'$.specs.color') = 'NULL' THEN TRUE ELSE doc->>'$.specs.color' != 'red' END"},
-			sqlite.New(): {sql: "CASE WHEN json_type(json_extract(doc, '$.specs'), '$.color') = 'null' THEN TRUE ELSE json_extract(json_extract(doc, '$.specs'), '$.color') != 'red' END"},
+			sqlite.New(): {sql: "CASE WHEN json_type(doc, '$.specs.color') = 'null' THEN TRUE ELSE json_extract(doc, '$.specs.color') != 'red' END"},
 			duckdb.New(): {sql: "CASE WHEN json_type((doc->'specs'->'color')) = 'NULL' THEN TRUE ELSE (doc->'specs'->>'color') != 'red' END"},
 			bigquery.New(): {
 				sql: "CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(doc, '$.specs'), '$.color')) = 'null' THEN TRUE ELSE JSON_VALUE(JSON_QUERY(doc, '$.specs'), '$.color') != 'red' END",
 			},
 			spark.New(): {
-				sql: "CASE WHEN is_variant_null(variant_get(parse_json(doc), '$.specs.color')) THEN TRUE ELSE get_json_object(get_json_object(doc, '$.specs'), '$.color') != 'red' END",
+				sql: "CASE WHEN is_variant_null(variant_get(parse_json(doc), '$.specs.color')) THEN TRUE ELSE get_json_object(doc, '$.specs.color') != 'red' END",
 			},
 		},
 		// An index of a JSON variable is a dyn value as a selection is.

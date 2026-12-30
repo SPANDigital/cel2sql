@@ -122,8 +122,9 @@ func TestV025VariablesFallback(t *testing.T) {
 		// With WithVariables, the SQL name of a declared variable is taken
 		// whether or not the expression uses it.
 		{`doc.labels.exists(full_name, full_name == "x")`, append(append([]cel2sql.ConvertOption{}, aliased...), cel2sql.WithVariables("name")), `EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS full_name(full_name) WHERE full_name = 'x')`},
-		// An enclosing iteration variable is, in any case.
-		{`["a"].exists(Y, doc.labels.exists(y, y == Y))`, opts, `EXISTS (SELECT 1 FROM UNNEST(ARRAY['a']) AS Y WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS y(y) WHERE y = Y))`},
+		// An enclosing iteration variable it reads takes the inner one a
+		// generated name, which collides with nothing (v0.26.0).
+		{`["a"].exists(Y, doc.labels.exists(y, y == Y))`, opts, `EXISTS (SELECT 1 FROM UNNEST(ARRAY['a']) AS Y WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS y_1 WHERE y_1 = Y))`},
 		// Once its comprehension ends, it is not.
 		{`["a"].exists(Y, Y == "a") && doc.labels.exists(y, y == "x")`, opts, `EXISTS (SELECT 1 FROM UNNEST(ARRAY['a']) AS Y WHERE Y = 'a') AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS y WHERE y = 'x')`},
 	} {

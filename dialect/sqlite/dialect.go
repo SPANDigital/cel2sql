@@ -35,11 +35,13 @@ var _ dialect.DurationPrecisionDialect = (*Dialect)(nil)
 
 // Optional interfaces the converter checks for.
 var (
-	_ dialect.ListConcatWriter           = (*Dialect)(nil)
-	_ dialect.StringPositionWriter       = (*Dialect)(nil)
-	_ dialect.StringReverseWriter        = (*Dialect)(nil)
-	_ dialect.JSONNullTestWriter         = (*Dialect)(nil)
-	_ dialect.JSONNullTestNullForMissing = (*Dialect)(nil)
+	_ dialect.ListConcatWriter             = (*Dialect)(nil)
+	_ dialect.StringPositionWriter         = (*Dialect)(nil)
+	_ dialect.StringReverseWriter          = (*Dialect)(nil)
+	_ dialect.JSONNullTestWriter           = (*Dialect)(nil)
+	_ dialect.JSONNullTestNullForMissing   = (*Dialect)(nil)
+	_ dialect.JSONNullTestNullForMissingOf = (*Dialect)(nil)
+	_ dialect.JSONPathAccessWriter         = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -425,6 +427,31 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	w.WriteString(escaped)
 	w.WriteString("')")
 	return nil
+}
+
+// WriteJSONPathAccess writes json_extract(base, '$.a.b'), a path of several
+// fields as one path argument. It implements dialect.JSONPathAccessWriter.
+// The nested json_extract(json_extract(base, '$.a'), '$.b') passes the text
+// of a JSON string at a to the outer call, which reads it as JSON, where CEL
+// cannot select a field of a string (conformance SPEC.md, "JSON lists").
+func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, _ bool) error {
+	w.WriteString("json_extract(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	writeJSONPath(w, path)
+	w.WriteString(")")
+	return nil
+}
+
+// writeJSONPath writes ", '$.a.b'", the path argument of path.
+func writeJSONPath(w *strings.Builder, path []string) {
+	w.WriteString(", '$")
+	for _, field := range path {
+		w.WriteString(".")
+		w.WriteString(escapeJSONFieldName(field))
+	}
+	w.WriteString("'")
 }
 
 // WriteJSONListIndex writes json_extract(base, '$.a[n]'): the index is a step of the
@@ -954,9 +981,16 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 // dialect.JSONNullTestNullForMissing.
 func (d *Dialect) JSONNullTestIsNullForMissing() bool { return true }
 
-// WriteJSONNullTest writes json_type(base, '$.k') = 'null', the outermost
-// json_extract of the access being json_type: for a path of more than one
-// field, json_type(json_extract(base, '$.a'), '$.b') = 'null'. It implements
+// JSONNullTestIsNullForMissingOf reports true for a dialect of this type only:
+// a type that embeds it may override the JSON-null test. It implements
+// dialect.JSONNullTestNullForMissingOf.
+func (d *Dialect) JSONNullTestIsNullForMissingOf(of dialect.Dialect) bool {
+	_, ok := of.(*Dialect)
+	return ok
+}
+
+// WriteJSONNullTest writes json_type(base, '$.a.b') = 'null', the path as
+// one argument, as the value is read (WriteJSONPathAccess). It implements
 // dialect.JSONNullTestWriter. json_extract gives SQL NULL for a JSON null and
 // for a missing key alike; json_type is 'null' for the one and NULL for the
 // other (conformance SPEC.md, "Missing keys and JSON null").
@@ -964,18 +998,12 @@ func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func()
 	if len(path) == 0 {
 		return fmt.Errorf("%w: a JSON null test needs a path", dialect.ErrUnsupportedFeature)
 	}
-	inner := writeBase
-	for _, field := range path[:len(path)-1] {
-		prev, field := inner, field
-		inner = func() error { return d.WriteJSONFieldAccess(w, prev, field, false) }
-	}
 	w.WriteString("json_type(")
-	if err := inner(); err != nil {
+	if err := writeBase(); err != nil {
 		return err
 	}
-	w.WriteString(", '$.")
-	w.WriteString(escapeJSONFieldName(path[len(path)-1]))
-	w.WriteString("') = 'null'")
+	writeJSONPath(w, path)
+	w.WriteString(") = 'null'")
 	return nil
 }
 

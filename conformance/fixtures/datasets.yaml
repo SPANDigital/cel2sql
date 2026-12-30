@@ -240,6 +240,11 @@ people:
 # accumulator of a filter() on Spark is: [sale], [] and [x] on rows 1 to 3,
 # NULL elsewhere.
 #
+# `memo` under `attributes` is a JSON string whose text is itself JSON, on rows
+# 3 and 6 only: '{"leaf": "y"}' and '{"leaf": null}'. In CEL it is a string,
+# and selecting `leaf` from it fails; a JSON function given the text of the
+# string reads it as an object.
+#
 # `pair` is a JSON object whose keys `a` and `b` are compared with each other,
 # with `slug` and with `attributes.size`, each of which may be JSON null,
 # missing or a value: {a: widget, b: widget}, {a: widget, b: gadget},
@@ -279,7 +284,7 @@ product:
         tags: [toys],
         items: [{ sku: { code: null }, qty: 4 }], parts: [{ sku: { code: null }, qty: 4 }], keywords: [old], aliases: [new], notes: [], sizes: [],
         codes: [], slug: gadget, __result__: [], pair: { a: widget, b: gadget } }
-    - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: {}, tags: [], items: [], parts: [], keywords: [], aliases: [], notes: [x], sizes: [L],
+    - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: { memo: '{"leaf": "y"}' }, tags: [], items: [], parts: [], keywords: [], aliases: [], notes: [x], sizes: [L],
         codes: [3], slug: thing, __result__: [x], pair: { a: null, b: null } }
     # The key is present and its value is JSON null. The labels contain "new"
     # as text, but not as an element.
@@ -292,7 +297,7 @@ product:
         items: [{ sku: {}, qty: 9 }], parts: [{ sku: {}, qty: 9 }], keywords: [], aliases: [], pair: { a: null, b: thing } }
     # One item over 5 and one with no qty: CEL's exists() is true, and its
     # exists_one() and all() fail.
-    - { id: 6, name: Mixed, price: 4.0, metadata: {}, attributes: {}, tags: [],
+    - { id: 6, name: Mixed, price: 4.0, metadata: {}, attributes: { memo: '{"leaf": null}' }, tags: [],
         items: [{ qty: 7 }, { other: 2 }], parts: [{ qty: 7 }, { other: 2 }], keywords: [], aliases: [], pair: { a: gadget, b: null } }
     # JSON lists that hold a JSON null as an element, which is CEL's null:
     # null == "new" is false and null != "new" true.

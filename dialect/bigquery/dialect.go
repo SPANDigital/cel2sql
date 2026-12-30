@@ -30,10 +30,11 @@ var _ dialect.RegexMatchExprWriter = (*Dialect)(nil)
 
 // Optional interfaces the converter checks for.
 var (
-	_ dialect.NumericCastWriter          = (*Dialect)(nil)
-	_ dialect.StringPositionWriter       = (*Dialect)(nil)
-	_ dialect.JSONNullTestWriter         = (*Dialect)(nil)
-	_ dialect.JSONNullTestNullForMissing = (*Dialect)(nil)
+	_ dialect.NumericCastWriter            = (*Dialect)(nil)
+	_ dialect.StringPositionWriter         = (*Dialect)(nil)
+	_ dialect.JSONNullTestWriter           = (*Dialect)(nil)
+	_ dialect.JSONNullTestNullForMissing   = (*Dialect)(nil)
+	_ dialect.JSONNullTestNullForMissingOf = (*Dialect)(nil)
 )
 
 // Name returns the dialect name.
@@ -262,12 +263,12 @@ func (d *Dialect) WriteArrayLength(w *strings.Builder, _ int, writeExpr func() e
 	return nil
 }
 
-// WriteListIndex writes BigQuery 0-indexed array access using OFFSET.
+// WriteListIndex writes BigQuery 0-indexed array access using SAFE_OFFSET (NULL past the end, where CEL fails on that row only).
 func (d *Dialect) WriteListIndex(w *strings.Builder, writeArray func() error, writeIndex func() error) error {
 	if err := writeArray(); err != nil {
 		return err
 	}
-	w.WriteString("[OFFSET(")
+	w.WriteString("[SAFE_OFFSET(")
 	if err := writeIndex(); err != nil {
 		return err
 	}
@@ -275,12 +276,12 @@ func (d *Dialect) WriteListIndex(w *strings.Builder, writeArray func() error, wr
 	return nil
 }
 
-// WriteListIndexConst writes BigQuery constant array index access using OFFSET.
+// WriteListIndexConst writes BigQuery constant array index access using SAFE_OFFSET (NULL past the end, where CEL fails on that row only).
 func (d *Dialect) WriteListIndexConst(w *strings.Builder, writeArray func() error, index int64) error {
 	if err := writeArray(); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "[OFFSET(%d)]", index)
+	fmt.Fprintf(w, "[SAFE_OFFSET(%d)]", index)
 	return nil
 }
 
@@ -819,6 +820,14 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 // is NULL, so the JSON-null test is NULL there. It implements
 // dialect.JSONNullTestNullForMissing.
 func (d *Dialect) JSONNullTestIsNullForMissing() bool { return true }
+
+// JSONNullTestIsNullForMissingOf reports true for a dialect of this type only:
+// a type that embeds it may override the JSON-null test. It implements
+// dialect.JSONNullTestNullForMissingOf.
+func (d *Dialect) JSONNullTestIsNullForMissingOf(of dialect.Dialect) bool {
+	_, ok := of.(*Dialect)
+	return ok
+}
 
 // WriteJSONNullTest writes JSON_TYPE(JSON_QUERY(base, '$.k')) = 'null', one
 // JSON_QUERY for each field of the path. It implements

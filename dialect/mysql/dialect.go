@@ -42,6 +42,7 @@ var (
 	_ dialect.JSONValueMembershipWriter        = (*Dialect)(nil)
 	_ dialect.JSONNullTestWriter               = (*Dialect)(nil)
 	_ dialect.JSONNullTestNullForMissing       = (*Dialect)(nil)
+	_ dialect.JSONNullTestNullForMissingOf     = (*Dialect)(nil)
 	_ dialect.JSONListMembershipNullPropagator = (*Dialect)(nil)
 	_ dialect.AnyOfComparisonWriter            = (*Dialect)(nil)
 )
@@ -899,6 +900,14 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 // is NULL, so the JSON-null test is NULL there. It implements
 // dialect.JSONNullTestNullForMissing.
 func (d *Dialect) JSONNullTestIsNullForMissing() bool { return true }
+
+// JSONNullTestIsNullForMissingOf reports true for a dialect of this type only:
+// a type that embeds it may override the JSON-null test. It implements
+// dialect.JSONNullTestNullForMissingOf.
+func (d *Dialect) JSONNullTestIsNullForMissingOf(of dialect.Dialect) bool {
+	_, ok := of.(*Dialect)
+	return ok
+}
 
 // WriteJSONNullTest writes JSON_TYPE(base->'$.a.b') = 'NULL'. It implements
 // dialect.JSONNullTestWriter. ->> gives the text null for a JSON null, which

@@ -90,10 +90,15 @@ func TestV024Forms(t *testing.T) {
 			spark.New(): {sql: `array_size(aggregate(from_json(labels, 'ARRAY<STRING>'), slice(from_json(labels, 'ARRAY<STRING>'), 1, 0), (__result__, x) -> CASE CASE WHEN concat(get_json_object(doc, '$.title'), '!') IS NOT NULL THEN NOT (x <=> concat(get_json_object(doc, '$.title'), '!')) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 1`},
 		},
 		// An element beside a dyn JSON value takes the form for two values
-		// that can be null, which has no failure test, so filter() stays
-		// plain (SPEC.md, "Missing keys and JSON null", v0.25.0).
+		// that can be null, which is NULL where the key is missing, so the
+		// filter() is strict (SPEC.md, "Comprehensions on Spark", v0.26.0).
 		`size(labels.filter(x, x != doc.title)) == 1`: {
-			spark.New(): {sql: `array_size(filter(from_json(labels, 'ARRAY<STRING>'), x -> CASE WHEN x IS NULL OR schema_of_variant(variant_get(parse_json(doc), '$.title')) = 'VOID' THEN NOT (x IS NULL AND schema_of_variant(variant_get(parse_json(doc), '$.title')) = 'VOID') ELSE x != get_json_object(doc, '$.title') END)) = 1`},
+			spark.New(): {sql: "array_size(aggregate(from_json(labels, 'ARRAY<STRING>'), slice(from_json(labels, 'ARRAY<STRING>'), 1, 0), (__result__, x) -> CASE CASE WHEN x IS NULL OR schema_of_variant(variant_get(parse_json(doc), '$.title')) = 'VOID' THEN NOT (x IS NULL AND schema_of_variant(variant_get(parse_json(doc), '$.title')) = 'VOID') ELSE x != get_json_object(doc, '$.title') END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 1"},
+		},
+		// The constant JSON-null form keeps a plain filter() (no case covers
+		// it; SPEC.md, "Comprehensions on Spark").
+		`size(labels.filter(x, doc.title != "a")) == 1`: {
+			spark.New(): {sql: "array_size(filter(from_json(labels, 'ARRAY<STRING>'), x -> CASE WHEN is_variant_null(variant_get(parse_json(doc), '$.title')) THEN TRUE ELSE get_json_object(doc, '$.title') != 'a' END)) = 1"},
 		},
 	})
 }

@@ -125,6 +125,9 @@ func (con *converter) writeJSONNullTestedBeside(value, other *exprpb.Expr, then 
 		return err
 	}
 	if other != nil {
+		// The form is NULL where other fails or the key is missing: a
+		// predicate that holds it can fail (a Spark filter() is strict).
+		con.failureTests++
 		con.str.WriteString(" AND ")
 		if err := con.visitMaybeNested(other, isComplexOperatorWithRespectTo(operators.Equals, other) || con.bindsLooserThanIsNull(other) ||
 			con.jsonAccessOperandNeedsParens(other)); err != nil {
@@ -172,9 +175,9 @@ func (con *converter) writeJSONNullTest(value *exprpb.Expr, valueTest bool) erro
 
 // writesTwoNullableForm reports whether the dialect writes the form for two
 // values that can be null: its null tests are NULL for a missing key
-// (dialect.JSONValueNullTestWriter, or dialect.JSONNullTestNullForMissing
-// returning true). A search-query dialect, which cannot test a JSON null,
-// reports true, and writeTwoNullableComparison refuses the comparison. Any
+// (dialect.JSONValueNullTestWriter, or dialect.JSONNullTestNullForMissingOf,
+// or else dialect.JSONNullTestNullForMissing, returning true). A
+// search-query dialect, which cannot test a JSON null, reports true, and writeTwoNullableComparison refuses the comparison. Any
 // other dialect keeps the form from before: a JSON-null test that is FALSE
 // for a missing key would make a null beside a missing key compare.
 func (con *converter) writesTwoNullableForm() bool {
@@ -183,6 +186,11 @@ func (con *converter) writesTwoNullableForm() bool {
 	}
 	if _, ok := con.dialect.(dialect.JSONValueNullTestWriter); ok {
 		return true
+	}
+	// Asked of the dialect itself, so that a type embedding a built-in
+	// dialect does not inherit the built-in's answer.
+	if m, ok := con.dialect.(dialect.JSONNullTestNullForMissingOf); ok {
+		return m.JSONNullTestIsNullForMissingOf(con.dialect)
 	}
 	m, ok := con.dialect.(dialect.JSONNullTestNullForMissing)
 	return ok && m.JSONNullTestIsNullForMissing()
@@ -244,6 +252,10 @@ func (con *converter) writeTwoNullableComparison(expr *exprpb.Expr, top bool) er
 		return con.writeNullTest(b)
 	}
 	negate := expr.GetCallExpr().GetFunction() == operators.NotEquals
+	// The form is NULL where a key is missing: a predicate that holds it can
+	// fail (a Spark filter() is strict; conformance SPEC.md, "Comprehensions
+	// on Spark").
+	con.failureTests++
 	con.str.WriteString("CASE WHEN ")
 	if err := writeTests(" OR "); err != nil {
 		return err
@@ -440,7 +452,9 @@ type comprehensionForm struct {
 	// concatenation").
 	builtGuard bool
 	// anyOf: the range is a list of JSON objects and the predicate reads a
-	// field of the element, which is NULL where the element lacks it. exists()
+	// field of the element, which is NULL where the element lacks it, or a
+	// list of scalars whose predicate compares the element with a dyn JSON
+	// value (comparesElementWithDynValue). exists()
 	// is then TRUE IN (SELECT <predicate> FROM <elements>) and all()
 	// FALSE NOT IN (...), SQL's own any-of, which is NULL where no element
 	// decides and one is NULL, as CEL's fails. exists_one() is
@@ -482,9 +496,29 @@ func (con *converter) comprehensionFormOf(expr *exprpb.Expr, info *Comprehension
 		guard:       guardHere && con.isJSONListAccess(iterRange),
 		columnGuard: guardHere && con.guardsListColumn(iterRange, false),
 		builtGuard:  guardHere && iterRange.GetComprehensionExpr() != nil && con.hasListNullTest(iterRange),
-		anyOf: info.Predicate != nil && usesFieldsOf(info.Predicate, info.IterVar) &&
-			con.iterRangeYieldsJSON(iterRange, objectUse),
+		anyOf: info.Predicate != nil && (usesFieldsOf(info.Predicate, info.IterVar) &&
+			con.iterRangeYieldsJSON(iterRange, objectUse) ||
+			!objectUse && con.comparesElementWithDynValue(expr)),
 	}
+}
+
+// comparesElementWithDynValue reports whether the predicate of the
+// comprehension expr, over a list of scalars, compares the element by == or
+// != with a dyn JSON value: the form for two values that can be null is NULL
+// where the value is missing, which EXISTS (... WHERE p) passes over and
+// NOT EXISTS (... WHERE NOT (p)) counts as true, and COUNT(*) ... WHERE p
+// passes over. Such an exists() below the top, an all() and an exists_one()
+// are written as an any-of, as over a list of objects
+// (conformance SPEC.md, "Missing keys and JSON null", Elements that lack a
+// field). It is called in the scope around the comprehension, and looks at
+// the comparisons recorded for it (converter.elementComparisons).
+func (con *converter) comparesElementWithDynValue(expr *exprpb.Expr) bool {
+	for _, other := range con.elementComparisons[expr.GetId()] {
+		if con.isDynJSONValue(other) {
+			return true
+		}
+	}
+	return false
 }
 
 // writeComprehensionGuarded writes what write writes, guarded as form says:
