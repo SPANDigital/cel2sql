@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.25.0] - 2026-12-30
 ### Fixed
 The defects that conformance suite v0.27.0 found (its SPEC.md, "NULL columns", "Comprehensions on Spark" and "JSON lists"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
 - **`==` of two columns is null-safe at the top too.** `name == mark` was `name = mark`, which misses the row where both are NULL, where CEL's `null == null` is true; it is `name IS NOT DISTINCT FROM mark` (`<=>` on MySQL and Spark, `IS` on SQLite). The same holds for a column against an element and for two elements, in the `WHERE` of `exists()`, the `exists_one()` count, `filter()` predicates and Spark lambdas: `t IS NOT DISTINCT FROM product.slug`. A column compared with a literal or a parameter keeps `=` at the top. OpenSearch keeps refusing two columns.
