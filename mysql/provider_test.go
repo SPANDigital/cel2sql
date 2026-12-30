@@ -148,6 +148,14 @@ func setupMySQLContainer(ctx context.Context, t *testing.T) (*tcmysql.MySQLConta
 		tcmysql.WithUsername("testuser"),
 		tcmysql.WithPassword("testpass"),
 	)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
+		}
+	})
 	require.NoError(t, err, "Failed to start MySQL container")
 
 	host, err := container.Host(ctx)
@@ -172,13 +180,10 @@ func TestLoadTableSchema_Integration(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupMySQLContainer(ctx, t)
+	_, db := setupMySQLContainer(ctx, t)
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Logf("failed to close db: %v", closeErr)
-		}
-		if err := testcontainers.TerminateContainer(container); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 
@@ -261,13 +266,10 @@ func TestLoadTableSchema_NonexistentTable(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupMySQLContainer(ctx, t)
+	_, db := setupMySQLContainer(ctx, t)
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Logf("failed to close db: %v", closeErr)
-		}
-		if err := testcontainers.TerminateContainer(container); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 

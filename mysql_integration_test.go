@@ -26,6 +26,14 @@ func setupMySQLContainer(ctx context.Context, t *testing.T) (testcontainers.Cont
 		tcmysql.WithUsername("testuser"),
 		tcmysql.WithPassword("testpass"),
 	)
+	// Terminate (stop and remove) the container when the test ends, also
+	// where Run returned an error with a container that was created but
+	// not started. TerminateContainer does nothing for a nil container.
+	t.Cleanup(func() {
+		if termErr := testcontainers.TerminateContainer(container); termErr != nil {
+			t.Logf("failed to terminate container: %v", termErr)
+		}
+	})
 	require.NoError(t, err, "Failed to start MySQL container")
 
 	// Get connection string
@@ -52,13 +60,10 @@ func TestMySQLOperatorsIntegration(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupMySQLContainer(ctx, t)
+	_, db := setupMySQLContainer(ctx, t)
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Logf("failed to close db: %v", closeErr)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 
@@ -330,13 +335,10 @@ func TestMySQLJSONIntegration(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	container, db := setupMySQLContainer(ctx, t)
+	_, db := setupMySQLContainer(ctx, t)
 	defer func() {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Logf("failed to close db: %v", closeErr)
-		}
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
 		}
 	}()
 
