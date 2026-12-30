@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.26.0] - 2026-12-30
 ### Fixed
 The defect that conformance suite v0.28.0 found (its SPEC.md, "Identifier length"), confirmed by running the generated SQL on MySQL 8.0 and 8.4:
 - **A loop variable meets the dialect's limit on an alias, not on a column name.** On MySQL `string_list.exists(x, x == "b")` with a 100-character `x` failed with `ErrInvalidFieldName` ("exceeds MySQL maximum identifier length of 64 characters"); a loop variable is a table alias, a `JSON_TABLE` alias or a lambda parameter, never a table column, so MySQL checks it against 256 characters. BigQuery now checks a loop variable against its 300-character alias limit (it checked none). PostgreSQL keeps 63 bytes, and refuses a longer CEL loop variable, which it would truncate. Field and column names keep their checks, MySQL's 64 included.
