@@ -388,7 +388,7 @@
 
 - id: strings/split_limit_rest
   note: |-
-    The last piece holds the rest of the string: "run test now".split(" ", 2) is ["run", "test now"]. Taking the first two pieces of the whole split, (regexp_split_to_array(name, '***=' || ' '))[1:2], gives "test" and selects nothing. The delimiter is bound once for each time it is written; the limit, which decides the form, is never a parameter, so Spark, which writes the delimiter once, binds other values and is not asserted under params (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string"). From v0.22.0 the Spark text is get(L, i), which is NULL for an index past the end with and without ANSI mode; L[i] fails the whole query there with ANSI mode (INVALID_ARRAY_INDEX, 3.5.3 and 4.3.0). The rows are the same (SPEC.md, "Computed list indexes").
+    The last piece holds the rest of the string: "run test now".split(" ", 2) is ["run", "test now"]. Taking the first two pieces of the whole split, (regexp_split_to_array(name, '***=' || ' '))[1:2], gives "test" and selects nothing. The delimiter is bound once for each time it is written; the limit, which decides the form, is never a parameter, so Spark, which writes the delimiter once, binds other values and is not asserted under params (SPEC.md, "Splitting a string"). Before v0.16.0 the split was STRING_TO_ARRAY(s, d) on PostgreSQL, which gives no elements for an empty string and does not split at an empty delimiter; it is regexp_split_to_array(s, '***=' || d) (SPEC.md, "Splitting a string"). From v0.22.0 the Spark text is get(L, i), which is NULL for an index past the end with and without ANSI mode; L[i] fails the whole query there with ANSI mode (INVALID_ARRAY_INDEX, 3.5.3 and 4.3.0). The rows are the same (SPEC.md, "Computed list indexes"). Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: |-
     name.split(" ", 2)[1] == "test now"
   env: default
@@ -399,7 +399,7 @@
     duckdb: |-
       (CASE WHEN array_length(STRING_SPLIT(name, ' ')) > 2 THEN STRING_SPLIT(name, ' ')[1:1] || [array_to_string(STRING_SPLIT(name, ' ')[2:], ' ')] ELSE STRING_SPLIT(name, ' ') END)[2] = 'test now'
     bigquery: |-
-      (CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END)[OFFSET(1)] = 'test now'
+      (CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END)[SAFE_OFFSET(1)] = 'test now'
     spark: |-
       get(split(name, ' ', 2), 1) = 'test now'
   params:
@@ -407,7 +407,7 @@
       postgresql: |-
         (CASE WHEN CARDINALITY(regexp_split_to_array(name, '***=' || $1)) > 2 THEN (regexp_split_to_array(name, '***=' || $2))[1:1] || ARRAY_TO_STRING((regexp_split_to_array(name, '***=' || $3))[2:], $4) ELSE regexp_split_to_array(name, '***=' || $5) END)[2] = $6
       duckdb: (CASE WHEN array_length(STRING_SPLIT(name, $1)) > 2 THEN STRING_SPLIT(name, $2)[1:1] || [array_to_string(STRING_SPLIT(name, $3)[2:], $4)] ELSE STRING_SPLIT(name, $5) END)[2] = $6
-      bigquery: (CASE WHEN ARRAY_LENGTH(SPLIT(name, @p1)) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, @p2), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, @p3), 1, -1), @p4)]) ELSE SPLIT(name, @p5) END)[OFFSET(1)] = @p6
+      bigquery: (CASE WHEN ARRAY_LENGTH(SPLIT(name, @p1)) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, @p2), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, @p3), 1, -1), @p4)]) ELSE SPLIT(name, @p5) END)[SAFE_OFFSET(1)] = @p6
     values:
       - string: " "
       - string: " "
@@ -1238,7 +1238,8 @@
     ids: [1]
 
 - id: strings/split_index_concat_column
-  note: An element of split() is a string, so its + with a string column is a concatenation. No name holds a comma, so the first piece is the whole name; only row 1 is Alice. MySQL and SQLite cannot split a string (strings/split_size), and OpenSearch has no list index.
+  note: |-
+    An element of split() is a string, so its + with a string column is a concatenation. No name holds a comma, so the first piece is the whole name; only row 1 is Alice. MySQL and SQLite cannot split a string (strings/split_size), and OpenSearch has no list index. Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: |-
     name.split(",")[0] + name == "AliceAlice"
   env: default
@@ -1249,7 +1250,7 @@
     duckdb: |-
       STRING_SPLIT(name, ',')[1] || name = 'AliceAlice'
     bigquery: |-
-      SPLIT(name, ',')[OFFSET(0)] || name = 'AliceAlice'
+      SPLIT(name, ',')[SAFE_OFFSET(0)] || name = 'AliceAlice'
     spark: |-
       concat(get(split(name, ','), 0), name) = 'AliceAlice'
   error:

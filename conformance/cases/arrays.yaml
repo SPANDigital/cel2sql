@@ -1,12 +1,12 @@
 - id: arrays/list_index_literal
   note: |-
-    PostgreSQL subscripts a column directly but an ARRAY[...] constructor only in parentheses. From v0.22.0 the Spark text is get(L, i), which is NULL for an index past the end with and without ANSI mode; L[i] fails the whole query there with ANSI mode (INVALID_ARRAY_INDEX, 3.5.3 and 4.3.0). The rows are the same (SPEC.md, "Computed list indexes").
+    PostgreSQL subscripts a column directly but an ARRAY[...] constructor only in parentheses. From v0.22.0 the Spark text is get(L, i), which is NULL for an index past the end with and without ANSI mode; L[i] fails the whole query there with ANSI mode (INVALID_ARRAY_INDEX, 3.5.3 and 4.3.0). The rows are the same (SPEC.md, "Computed list indexes"). Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: '[1, 2, 3][0] == 1'
   env: default
   sql:
     postgresql: (ARRAY[1, 2, 3])[1] = 1
     duckdb: '[1, 2, 3][1] = 1'
-    bigquery: '[1, 2, 3][OFFSET(0)] = 1'
+    bigquery: '[1, 2, 3][SAFE_OFFSET(0)] = 1'
     spark: get(array(1, 2, 3), 0) = 1
   error:
     dialects: [opensearch]
@@ -16,7 +16,7 @@
 
 - id: arrays/list_var_index
   note: |-
-    A row whose list is empty has no element 0. CEL fails there and SQL gives NULL; either way the row is not selected. From v0.22.0 the Spark text is get(L, i), which is NULL for an index past the end with and without ANSI mode; L[i] fails the whole query there with ANSI mode (INVALID_ARRAY_INDEX, 3.5.3 and 4.3.0). The rows are the same (SPEC.md, "Computed list indexes"). Before v0.23.0 MySQL and SQLite were not asserted. On MySQL an element of a list of strings is read as text, string_list->>'$[0]', as a JSON key is: JSON_EXTRACT(string_list, '$[0]') = 'a' selects the same rows, but its value is the JSON string with its quotes, which a concatenation keeps (arrays/list_index_concat_column; SPEC.md, "Indexes into lists of strings on MySQL").
+    A row whose list is empty has no element 0. CEL fails there and SQL gives NULL; either way the row is not selected. From v0.22.0 the Spark text is get(L, i), which is NULL for an index past the end with and without ANSI mode; L[i] fails the whole query there with ANSI mode (INVALID_ARRAY_INDEX, 3.5.3 and 4.3.0). The rows are the same (SPEC.md, "Computed list indexes"). Before v0.23.0 MySQL and SQLite were not asserted. On MySQL an element of a list of strings is read as text, string_list->>'$[0]', as a JSON key is: JSON_EXTRACT(string_list, '$[0]') = 'a' selects the same rows, but its value is the JSON string with its quotes, which a concatenation keeps (arrays/list_index_concat_column; SPEC.md, "Indexes into lists of strings on MySQL"). Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: |-
     string_list[0] == "a"
   env: default
@@ -30,7 +30,7 @@
     duckdb: |-
       string_list[1] = 'a'
     bigquery: |-
-      string_list[OFFSET(0)] = 'a'
+      string_list[SAFE_OFFSET(0)] = 'a'
     spark: |-
       get(string_list, 0) = 'a'
   error:
@@ -179,7 +179,7 @@
 
 - id: arrays/list_index_computed
   note: |-
-    An index that is an expression. Row 3 has one element, so the index is 2 and the element 30. Rows with two elements index past the end, where CEL fails and SQL gives NULL; row 28's list is NULL. On SQLite || binds more tightly than + and -, so the index is in parentheses inside the path: '$[' || json_array_length(string_list) + 1 || ']' is ('$[' || ...) + (1 || ']'), a number, and json_extract fails ("bad JSON path"). The other dialects take the index as an operand of their own: PostgreSQL and DuckDB add 1 to it inside the subscript, and MySQL passes it to CONCAT (SPEC.md, "Computed list indexes"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns"). From v0.22.0 the Spark text is get(L, i), which is NULL for an index past the end with and without ANSI mode; L[i] fails the whole query there with ANSI mode (INVALID_ARRAY_INDEX, 3.5.3 and 4.3.0). The rows are the same (SPEC.md, "Computed list indexes").
+    An index that is an expression. Row 3 has one element, so the index is 2 and the element 30. Rows with two elements index past the end, where CEL fails and SQL gives NULL; row 28's list is NULL. On SQLite || binds more tightly than + and -, so the index is in parentheses inside the path: '$[' || json_array_length(string_list) + 1 || ']' is ('$[' || ...) + (1 || ']'), a number, and json_extract fails ("bad JSON path"). The other dialects take the index as an operand of their own: PostgreSQL and DuckDB add 1 to it inside the subscript, and MySQL passes it to CONCAT (SPEC.md, "Computed list indexes"). Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns"). From v0.22.0 the Spark text is get(L, i), which is NULL for an index past the end with and without ANSI mode; L[i] fails the whole query there with ANSI mode (INVALID_ARRAY_INDEX, 3.5.3 and 4.3.0). The rows are the same (SPEC.md, "Computed list indexes"). Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: '[10, 20, 30][size(string_list) + 1] == 30'
   env: default
   sql:
@@ -189,7 +189,7 @@
     sqlite: |-
       json_extract(json_array(10, 20, 30), '$[' || (json_array_length(string_list) + 1) || ']') = 30
     duckdb: '[10, 20, 30][array_length(string_list) + 1 + 1] = 30'
-    bigquery: '[10, 20, 30][OFFSET(ARRAY_LENGTH(string_list) + 1)] = 30'
+    bigquery: '[10, 20, 30][SAFE_OFFSET(ARRAY_LENGTH(string_list) + 1)] = 30'
     spark: get(array(10, 20, 30), array_size(string_list) + 1) = 30
   error:
     kind: unsupported-dialect-feature
@@ -454,7 +454,7 @@
 
 - id: arrays/list_index_concat_column
   note: |-
-    An element of a list of strings plus a string column is a concatenation. On MySQL a list is JSON, and an element of a list of strings is read as text: JSON_EXTRACT gives the JSON string with its quotes, so CONCAT(JSON_EXTRACT(string_list, '$[0]'), name) was "a"Alice and the case selected nothing (8.0, 8.4). An element of a list column at a literal index is string_list->>'$[0]', as a JSON key is read, and any other element JSON_UNQUOTE(JSON_EXTRACT(...)) (SPEC.md, "Indexes into lists of strings on MySQL"). Only row 1's first element is a. OpenSearch has no list index.
+    An element of a list of strings plus a string column is a concatenation. On MySQL a list is JSON, and an element of a list of strings is read as text: JSON_EXTRACT gives the JSON string with its quotes, so CONCAT(JSON_EXTRACT(string_list, '$[0]'), name) was "a"Alice and the case selected nothing (8.0, 8.4). An element of a list column at a literal index is string_list->>'$[0]', as a JSON key is read, and any other element JSON_UNQUOTE(JSON_EXTRACT(...)) (SPEC.md, "Indexes into lists of strings on MySQL"). Only row 1's first element is a. OpenSearch has no list index. Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: |-
     string_list[0] + name == "aAlice"
   env: default
@@ -468,7 +468,7 @@
     duckdb: |-
       string_list[1] || name = 'aAlice'
     bigquery: |-
-      string_list[OFFSET(0)] || name = 'aAlice'
+      string_list[SAFE_OFFSET(0)] || name = 'aAlice'
     spark: |-
       concat(get(string_list, 0), name) = 'aAlice'
   error:
@@ -480,7 +480,7 @@
 
 - id: arrays/list_index_computed_concat_column
   note: |-
-    An element of a literal list of strings at a computed index, plus a string column. On MySQL the element is JSON_UNQUOTE(JSON_EXTRACT(..., CONCAT('$[', i, ']'))), text without its quotes. Row 2 has one tag, and is Bob; rows with two tags index past the end, and row 28's tags are NULL, where CEL fails. OpenSearch has no list index.
+    An element of a literal list of strings at a computed index, plus a string column. On MySQL the element is JSON_UNQUOTE(JSON_EXTRACT(..., CONCAT('$[', i, ']'))), text without its quotes. Row 2 has one tag, and is Bob; rows with two tags index past the end, and row 28's tags are NULL, where CEL fails. OpenSearch has no list index. Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: |-
     ["a", "b"][size(tags)] + name == "bBob"
   env: default
@@ -494,7 +494,7 @@
     duckdb: |-
       ['a', 'b'][array_length(tags) + 1] || name = 'bBob'
     bigquery: |-
-      ['a', 'b'][OFFSET(ARRAY_LENGTH(tags))] || name = 'bBob'
+      ['a', 'b'][SAFE_OFFSET(ARRAY_LENGTH(tags))] || name = 'bBob'
     spark: |-
       concat(get(array('a', 'b'), array_size(tags)), name) = 'bBob'
   error:

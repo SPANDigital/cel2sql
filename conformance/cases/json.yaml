@@ -24,7 +24,7 @@
 
 - id: json/json_nested_access
   note: |-
-    MySQL allows -> and ->> only after a column, so the two steps are one path. DuckDB 2.0 reads a->'k'->>'j' = 'v' as a->('k'->>('j' = 'v')), so the chain is parenthesized.
+    MySQL allows -> and ->> only after a column, so the two steps are one path. DuckDB 2.0 reads a->'k'->>'j' = 'v' as a->('k'->>('j' = 'v')), so the chain is parenthesized. Before v0.26.0 the SQLite text read a path of several keys by nesting json_extract(json_extract(x, '$.a'), '$.b'), and the Spark text nested get_json_object the same way. The inner call gives a JSON string as its text, which the outer one reads as JSON, so a key was found under a string holding JSON text, where CEL fails (json/json_null_nested_under_string). Both read one path now, json_extract(x, '$.a.b') and get_json_object(x, '$.a.b'), with the same rows (SPEC.md, "JSON lists").
   cel: |-
     product.metadata.specs.color == "red"
   env: product
@@ -35,13 +35,13 @@
     mysql: |-
       product.metadata->>'$.specs.color' = 'red'
     sqlite: |-
-      json_extract(json_extract(product.metadata, '$.specs'), '$.color') = 'red'
+      json_extract(product.metadata, '$.specs.color') = 'red'
     duckdb: |-
       (product.metadata->'specs'->>'color') = 'red'
     bigquery: |-
       JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') = 'red'
     spark: |-
-      get_json_object(get_json_object(product.metadata, '$.specs'), '$.color') = 'red'
+      get_json_object(product.metadata, '$.specs.color') = 'red'
     opensearch: |-
       product.metadata.specs.color = 'red'
   rows:
@@ -308,7 +308,8 @@
     ids: [1]
 
 - id: json/json_nested_access_right_of_and
-  note: A two-step access after AND. On DuckDB a chain is always parenthesized (json/json_nested_access), and on MySQL the two steps are one path. Without the parentheses DuckDB 1.4.5 and 1.5.6 read product.price > 1.5 AND product.metadata as the left operand of ->.
+  note: |-
+    A two-step access after AND. On DuckDB a chain is always parenthesized (json/json_nested_access), and on MySQL the two steps are one path. Without the parentheses DuckDB 1.4.5 and 1.5.6 read product.price > 1.5 AND product.metadata as the left operand of ->. Before v0.26.0 the SQLite text read a path of several keys by nesting json_extract(json_extract(x, '$.a'), '$.b'), and the Spark text nested get_json_object the same way. The inner call gives a JSON string as its text, which the outer one reads as JSON, so a key was found under a string holding JSON text, where CEL fails (json/json_null_nested_under_string). Both read one path now, json_extract(x, '$.a.b') and get_json_object(x, '$.a.b'), with the same rows (SPEC.md, "JSON lists").
   cel: |-
     product.price > 1.5 && product.metadata.specs.color == "red"
   env: product
@@ -319,13 +320,13 @@
     mysql: |-
       product.price > 1.5 AND product.metadata->>'$.specs.color' = 'red'
     sqlite: |-
-      product.price > 1.5 AND json_extract(json_extract(product.metadata, '$.specs'), '$.color') = 'red'
+      product.price > 1.5 AND json_extract(product.metadata, '$.specs.color') = 'red'
     duckdb: |-
       product.price > 1.5 AND (product.metadata->'specs'->>'color') = 'red'
     bigquery: |-
       product.price > 1.5 AND JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') = 'red'
     spark: |-
-      product.price > 1.5 AND get_json_object(get_json_object(product.metadata, '$.specs'), '$.color') = 'red'
+      product.price > 1.5 AND get_json_object(product.metadata, '$.specs.color') = 'red'
     opensearch: |-
       product.price > 1.5 AND product.metadata.specs.color = 'red'
   rows:
@@ -817,7 +818,7 @@
 
 - id: json/json_dyn_nested_list_membership
   note: |-
-    Membership in a list two keys into a JSONB column. Every step is read as JSON, the last one too: product.metadata->'specs'->>'finishes' is text, and = ANY of it fails on PostgreSQL ("op ANY/ALL (array) requires array on right side"). On MySQL the two steps are one path, as in json/json_nested_access, and on DuckDB the chain is parenthesized, as a chain always is (SPEC.md, "JSON access on DuckDB"). Rows 3 and 4 have no specs, so CEL fails there; row 5's finishes are empty.
+    Membership in a list two keys into a JSONB column. Every step is read as JSON, the last one too: product.metadata->'specs'->>'finishes' is text, and = ANY of it fails on PostgreSQL ("op ANY/ALL (array) requires array on right side"). On MySQL the two steps are one path, as in json/json_nested_access, and on DuckDB the chain is parenthesized, as a chain always is (SPEC.md, "JSON access on DuckDB"). Rows 3 and 4 have no specs, so CEL fails there; row 5's finishes are empty. Before v0.26.0 the SQLite text read a path of several keys by nesting json_extract(json_extract(x, '$.a'), '$.b'), and the Spark text nested get_json_object the same way. The inner call gives a JSON string as its text, which the outer one reads as JSON, so a key was found under a string holding JSON text, where CEL fails (json/json_null_nested_under_string). Both read one path now, json_extract(x, '$.a.b') and get_json_object(x, '$.a.b'), with the same rows (SPEC.md, "JSON lists").
   cel: |-
     "matte" in product.metadata.specs.finishes
   env: product
@@ -828,13 +829,13 @@
     mysql: |-
       JSON_OVERLAPS(JSON_ARRAY('matte'), product.metadata->'$.specs.finishes')
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(json_extract(product.metadata, '$.specs'), '$.finishes')) WHERE value = 'matte')
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.specs.finishes')) WHERE value = 'matte')
     duckdb: |-
       EXISTS (SELECT 1 FROM json_each((product.metadata->'specs'->'finishes')) WHERE json_extract_string(value, '$') = 'matte')
     bigquery: |-
       'matte' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes')))
     spark: |-
-      array_contains(from_json(get_json_object(get_json_object(product.metadata, '$.specs'), '$.finishes'), 'ARRAY<STRING>'), 'matte')
+      array_contains(from_json(get_json_object(product.metadata, '$.specs.finishes'), 'ARRAY<STRING>'), 'matte')
   error:
     dialects: [opensearch]
   rows:
@@ -843,7 +844,7 @@
 
 - id: json/json_dyn_nested_list_membership_json_column
   note: |-
-    As json/json_dyn_nested_list_membership, in a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements_text: jsonb_array_elements_text does not take json ("function jsonb_array_elements_text(json) does not exist"). Only row 2 has matte.
+    As json/json_dyn_nested_list_membership, in a column that is json, not jsonb, on PostgreSQL, where the elements are taken with json_array_elements_text: jsonb_array_elements_text does not take json ("function jsonb_array_elements_text(json) does not exist"). Only row 2 has matte. Before v0.26.0 the SQLite text read a path of several keys by nesting json_extract(json_extract(x, '$.a'), '$.b'), and the Spark text nested get_json_object the same way. The inner call gives a JSON string as its text, which the outer one reads as JSON, so a key was found under a string holding JSON text, where CEL fails (json/json_null_nested_under_string). Both read one path now, json_extract(x, '$.a.b') and get_json_object(x, '$.a.b'), with the same rows (SPEC.md, "JSON lists").
   cel: |-
     "matte" in product.attributes.specs.finishes
   env: product
@@ -854,13 +855,13 @@
     mysql: |-
       JSON_OVERLAPS(JSON_ARRAY('matte'), product.attributes->'$.specs.finishes')
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(json_extract(product.attributes, '$.specs'), '$.finishes')) WHERE value = 'matte')
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.attributes, '$.specs.finishes')) WHERE value = 'matte')
     duckdb: |-
       EXISTS (SELECT 1 FROM json_each((product.attributes->'specs'->'finishes')) WHERE json_extract_string(value, '$') = 'matte')
     bigquery: |-
       'matte' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.attributes, '$.specs'), '$.finishes')))
     spark: |-
-      array_contains(from_json(get_json_object(get_json_object(product.attributes, '$.specs'), '$.finishes'), 'ARRAY<STRING>'), 'matte')
+      array_contains(from_json(get_json_object(product.attributes, '$.specs.finishes'), 'ARRAY<STRING>'), 'matte')
   error:
     dialects: [opensearch]
   rows:
@@ -1421,7 +1422,7 @@
 
 - id: json/json_array_objects_nested_path
   note: |-
-    exists() over a list of objects, comparing a field two keys down in the element. On OpenSearch it is nested(product.items.sku.code, product.items): without the second argument the plugin takes items.sku, the parent of the field, to be the nested field, and fails ("nested object under path [items.sku] is not of nested type") (SPEC.md, "OpenSearch", "Comprehensions"). Only row 1 has an item whose code is A1; row 2's code is null, row 4's only item has no sku and row 5's sku no code, so CEL fails on those two. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    exists() over a list of objects, comparing a field two keys down in the element. On OpenSearch it is nested(product.items.sku.code, product.items): without the second argument the plugin takes items.sku, the parent of the field, to be the nested field, and fails ("nested object under path [items.sku] is not of nested type") (SPEC.md, "OpenSearch", "Comprehensions"). Only row 1 has an item whose code is A1; row 2's code is null, row 4's only item has no sku and row 5's sku no code, so CEL fails on those two. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.26.0 the SQLite text read a path of several keys by nesting json_extract(json_extract(x, '$.a'), '$.b'), and the Spark text nested get_json_object the same way. The inner call gives a JSON string as its text, which the outer one reads as JSON, so a key was found under a string holding JSON text, where CEL fails (json/json_null_nested_under_string). Both read one path now, json_extract(x, '$.a.b') and get_json_object(x, '$.a.b'), with the same rows (SPEC.md, "JSON lists").
   cel: |-
     product.items.exists(i, i.sku.code == "A1")
   env: product
@@ -1432,13 +1433,13 @@
     mysql: |-
       (SELECT COUNT(*) FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i WHERE i.value->>'$.sku.code' = 'A1') > 0
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(product.items) AS i WHERE json_extract(json_extract(i.value, '$.sku'), '$.code') = 'A1')
+      EXISTS (SELECT 1 FROM json_each(product.items) AS i WHERE json_extract(i.value, '$.sku.code') = 'A1')
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i) WHERE (i->'sku'->>'code') = 'A1')
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE JSON_VALUE(JSON_QUERY(i, '$.sku'), '$.code') = 'A1')
     spark: |-
-      exists(from_json(product.items, 'ARRAY<STRING>'), i -> get_json_object(get_json_object(i, '$.sku'), '$.code') = 'A1')
+      exists(from_json(product.items, 'ARRAY<STRING>'), i -> get_json_object(i, '$.sku.code') = 'A1')
     opensearch: |-
       nested(product.items.sku.code, product.items) = 'A1'
   rows:
@@ -1447,7 +1448,7 @@
 
 - id: json/json_dyn_list_objects_nested_path
   note: |-
-    As json/json_array_objects_nested_path, over a list of objects one key into a JSON column, so the nested field is two steps from the column and the field compared two steps into the element: nested(product.metadata.variants.sku.code, product.metadata.variants) on OpenSearch (SPEC.md, "OpenSearch", "Comprehensions"). Row 1's second variant has code A1; its first has no sku, but exists() is true. Row 2's code is null, row 3 has no variants key and row 4's variant no sku, so CEL fails on those two. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark").
+    As json/json_array_objects_nested_path, over a list of objects one key into a JSON column, so the nested field is two steps from the column and the field compared two steps into the element: nested(product.metadata.variants.sku.code, product.metadata.variants) on OpenSearch (SPEC.md, "OpenSearch", "Comprehensions"). Row 1's second variant has code A1; its first has no sku, but exists() is true. Row 2's code is null, row 3 has no variants key and row 4's variant no sku, so CEL fails on those two. Before v0.19.0 the Spark text was a subquery over EXPLODE(...), which Spark does not run; it is now a higher-order function (SPEC.md, "Comprehensions on Spark"). Before v0.26.0 the SQLite text read a path of several keys by nesting json_extract(json_extract(x, '$.a'), '$.b'), and the Spark text nested get_json_object the same way. The inner call gives a JSON string as its text, which the outer one reads as JSON, so a key was found under a string holding JSON text, where CEL fails (json/json_null_nested_under_string). Both read one path now, json_extract(x, '$.a.b') and get_json_object(x, '$.a.b'), with the same rows (SPEC.md, "JSON lists").
   cel: |-
     product.metadata.variants.exists(v, v.sku.code == "A1")
   env: product
@@ -1458,13 +1459,13 @@
     mysql: |-
       (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE v.value->>'$.sku.code' = 'A1') > 0
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.variants')) AS v WHERE json_extract(json_extract(v.value, '$.sku'), '$.code') = 'A1')
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.variants')) AS v WHERE json_extract(v.value, '$.sku.code') = 'A1')
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'variants' AS JSON[])) AS _t(v) WHERE (v->'sku'->>'code') = 'A1')
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE JSON_VALUE(JSON_QUERY(v, '$.sku'), '$.code') = 'A1')
     spark: |-
-      exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> get_json_object(get_json_object(v, '$.sku'), '$.code') = 'A1')
+      exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> get_json_object(v, '$.sku.code') = 'A1')
     opensearch: |-
       nested(product.metadata.variants.sku.code, product.metadata.variants) = 'A1'
   rows:
@@ -1527,7 +1528,7 @@
 
 - id: json/json_dyn_nested_list_membership_negated
   note: |-
-    As json/json_dyn_list_membership_negated, with the list two keys into the column. Rows 3 and 4 have no specs, so CEL fails there; row 5's finishes are empty. The guard tests the list as the membership reads it, the whole chain, parenthesized on DuckDB as a chain always is (SPEC.md, "JSON access on DuckDB"). From v0.16.0 the membership is COALESCE(<form>, FALSE) inside the guard on PostgreSQL, BigQuery and Spark, false for a list that holds a JSON null and not the value, and Spark's array_contains is guarded (json/json_dyn_list_membership_null_element_negated; SPEC.md, "NULL columns"). Before v0.16.0 it was the form alone, and Spark's unguarded.
+    As json/json_dyn_list_membership_negated, with the list two keys into the column. Rows 3 and 4 have no specs, so CEL fails there; row 5's finishes are empty. The guard tests the list as the membership reads it, the whole chain, parenthesized on DuckDB as a chain always is (SPEC.md, "JSON access on DuckDB"). From v0.16.0 the membership is COALESCE(<form>, FALSE) inside the guard on PostgreSQL, BigQuery and Spark, false for a list that holds a JSON null and not the value, and Spark's array_contains is guarded (json/json_dyn_list_membership_null_element_negated; SPEC.md, "NULL columns"). Before v0.16.0 it was the form alone, and Spark's unguarded. Before v0.26.0 the SQLite text read a path of several keys by nesting json_extract(json_extract(x, '$.a'), '$.b'), and the Spark text nested get_json_object the same way. The inner call gives a JSON string as its text, which the outer one reads as JSON, so a key was found under a string holding JSON text, where CEL fails (json/json_null_nested_under_string). Both read one path now, json_extract(x, '$.a.b') and get_json_object(x, '$.a.b'), with the same rows (SPEC.md, "JSON lists").
   cel: |-
     !("matte" in product.metadata.specs.finishes)
   env: product
@@ -1538,13 +1539,13 @@
     mysql: |-
       NOT (JSON_OVERLAPS(JSON_ARRAY('matte'), product.metadata->'$.specs.finishes'))
     sqlite: |-
-      NOT (CASE WHEN json_extract(json_extract(product.metadata, '$.specs'), '$.finishes') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(json_extract(product.metadata, '$.specs'), '$.finishes')) WHERE value = 'matte') END)
+      NOT (CASE WHEN json_extract(product.metadata, '$.specs.finishes') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.specs.finishes')) WHERE value = 'matte') END)
     duckdb: |-
       NOT (CASE WHEN (product.metadata->'specs'->'finishes') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each((product.metadata->'specs'->'finishes')) WHERE json_extract_string(value, '$') = 'matte') END)
     bigquery: |-
       NOT (CASE WHEN JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes') IS NOT NULL THEN COALESCE('matte' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes'))), FALSE) END)
     spark: |-
-      NOT (CASE WHEN get_json_object(get_json_object(product.metadata, '$.specs'), '$.finishes') IS NOT NULL THEN COALESCE(array_contains(from_json(get_json_object(get_json_object(product.metadata, '$.specs'), '$.finishes'), 'ARRAY<STRING>'), 'matte'), FALSE) END)
+      NOT (CASE WHEN get_json_object(product.metadata, '$.specs.finishes') IS NOT NULL THEN COALESCE(array_contains(from_json(get_json_object(product.metadata, '$.specs.finishes'), 'ARRAY<STRING>'), 'matte'), FALSE) END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -2086,7 +2087,7 @@
 
 - id: json/json_dyn_nested_list_size
   note: |-
-    size() of a dyn list two keys into a JSON column, read as membership reads it (json/json_dyn_nested_list_membership): on DuckDB the chain is parenthesized, as a chain always is, a function argument too (SPEC.md, "JSON access on DuckDB"). Row 2 has one finish; row 1 has two and row 5 none. Rows 3 and 4 have no specs, and CEL fails there. Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns").
+    size() of a dyn list two keys into a JSON column, read as membership reads it (json/json_dyn_nested_list_membership): on DuckDB the chain is parenthesized, as a chain always is, a function argument too (SPEC.md, "JSON access on DuckDB"). Row 2 has one finish; row 1 has two and row 5 none. Rows 3 and 4 have no specs, and CEL fails there. Before v0.20.0 the Spark text was size(...), which is -1 for a NULL array without ANSI mode (spark.sql.legacy.sizeOfNull, the default of Spark 3, and of Spark 4 with spark.sql.ansi.enabled off); it is array_size(...), which is NULL for a NULL array whatever the settings (SPEC.md, "NULL list columns"). Before v0.26.0 the SQLite text read a path of several keys by nesting json_extract(json_extract(x, '$.a'), '$.b'), and the Spark text nested get_json_object the same way. The inner call gives a JSON string as its text, which the outer one reads as JSON, so a key was found under a string holding JSON text, where CEL fails (json/json_null_nested_under_string). Both read one path now, json_extract(x, '$.a.b') and get_json_object(x, '$.a.b'), with the same rows (SPEC.md, "JSON lists").
   cel: size(product.metadata.specs.finishes) == 1
   env: product
   requires: [object-types, json]
@@ -2096,13 +2097,13 @@
     mysql: |-
       JSON_LENGTH(product.metadata->'$.specs.finishes') = 1
     sqlite: |-
-      json_array_length(json_extract(json_extract(product.metadata, '$.specs'), '$.finishes')) = 1
+      json_array_length(json_extract(product.metadata, '$.specs.finishes')) = 1
     duckdb: |-
       json_array_length((product.metadata->'specs'->'finishes')) = 1
     bigquery: |-
       ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes'))) = 1
     spark: |-
-      array_size(from_json(get_json_object(get_json_object(product.metadata, '$.specs'), '$.finishes'), 'ARRAY<STRING>')) = 1
+      array_size(from_json(get_json_object(product.metadata, '$.specs.finishes'), 'ARRAY<STRING>')) = 1
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -3841,7 +3842,7 @@
 
 - id: json/json_dyn_variable_filter_index_concat_column
   note: |-
-    An element of filter() over a JSON list held in a variable of type dyn, plus a string column. The element's type is dyn, and the string on the other side says it is text, so the + is a concatenation. The list is read as a comprehension reads a JSON list (SPEC.md, "JSON lists"): jsonb_array_elements_text(labels) on PostgreSQL, UNNEST(CAST(labels AS VARCHAR[])) on DuckDB, JSON_VALUE_ARRAY(labels) on BigQuery and from_json(labels, 'ARRAY<STRING>') on Spark; UNNEST(labels), the form of a native array, fails on PostgreSQL and the libraries wrote it. On MySQL the element is JSON_UNQUOTE(JSON_EXTRACT(..., '$[0]')). Only row 1 is Alice, whose first label is x. OpenSearch has no list index.
+    An element of filter() over a JSON list held in a variable of type dyn, plus a string column. The element's type is dyn, and the string on the other side says it is text, so the + is a concatenation. The list is read as a comprehension reads a JSON list (SPEC.md, "JSON lists"): jsonb_array_elements_text(labels) on PostgreSQL, UNNEST(CAST(labels AS VARCHAR[])) on DuckDB, JSON_VALUE_ARRAY(labels) on BigQuery and from_json(labels, 'ARRAY<STRING>') on Spark; UNNEST(labels), the form of a native array, fails on PostgreSQL and the libraries wrote it. On MySQL the element is JSON_UNQUOTE(JSON_EXTRACT(..., '$[0]')). Only row 1 is Alice, whose first label is x. OpenSearch has no list index. Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: |-
     labels.filter(x, x != "")[0] + name == "xAlice"
   env: default
@@ -3856,7 +3857,7 @@
     duckdb: |-
       ARRAY(SELECT x FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(x) WHERE x IS DISTINCT FROM '')[1] || name = 'xAlice'
     bigquery: |-
-      ARRAY(SELECT x FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS x WHERE x IS DISTINCT FROM '')[OFFSET(0)] || name = 'xAlice'
+      ARRAY(SELECT x FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS x WHERE x IS DISTINCT FROM '')[SAFE_OFFSET(0)] || name = 'xAlice'
     spark: |-
       concat(get(filter(from_json(labels, 'ARRAY<STRING>'), x -> NOT (x <=> '')), 0), name) = 'xAlice'
   error:
@@ -3867,7 +3868,8 @@
     ids: [1]
 
 - id: json/json_dyn_variable_map_index_concat_column
-  note: 'As json/json_dyn_variable_filter_index_concat_column, with map(): an element of map() over a JSON list of type dyn, plus a string column, is a concatenation. Only row 1 is Alice, whose first label is x. OpenSearch has no list index.'
+  note: |-
+    As json/json_dyn_variable_filter_index_concat_column, with map(): an element of map() over a JSON list of type dyn, plus a string column, is a concatenation. Only row 1 is Alice, whose first label is x. OpenSearch has no list index. Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: |-
     labels.map(x, x)[0] + name == "xAlice"
   env: default
@@ -3882,7 +3884,7 @@
     duckdb: |-
       ARRAY(SELECT x FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(x))[1] || name = 'xAlice'
     bigquery: |-
-      ARRAY(SELECT x FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS x)[OFFSET(0)] || name = 'xAlice'
+      ARRAY(SELECT x FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS x)[SAFE_OFFSET(0)] || name = 'xAlice'
     spark: |-
       concat(get(transform(from_json(labels, 'ARRAY<STRING>'), x -> x), 0), name) = 'xAlice'
   error:
@@ -4763,7 +4765,7 @@
 
 - id: json/json_null_nested_not_equals
   note: |-
-    != of a JSON value two keys into a JSON column. Row 5's specs.color is JSON null, CEL's null, and null != "red" is true; row 2's is blue. Rows 3, 4, 6 and 7 have no specs, and CEL fails on the missing key. The JSON null test applies to a value however many keys deep it is: the value is read as JSON with every step, product.metadata->'specs'->'color', and a missing key at any step gives a NULL type, the ELSE and NULL (SPEC.md, "Missing keys and JSON null"). On SQLite the outermost json_extract becomes json_type, on DuckDB the chain is parenthesized as a function argument, and on Spark variant_get takes the whole path. A library tested the last key only when it was one step from the column, and product.metadata->'specs'->>'color' != 'red' missed row 5. OpenSearch does not index a JSON null.
+    != of a JSON value two keys into a JSON column. Row 5's specs.color is JSON null, CEL's null, and null != "red" is true; row 2's is blue. Rows 3, 4, 6 and 7 have no specs, and CEL fails on the missing key. The JSON null test applies to a value however many keys deep it is: the value is read as JSON with every step, product.metadata->'specs'->'color', and a missing key at any step gives a NULL type, the ELSE and NULL (SPEC.md, "Missing keys and JSON null"). On SQLite json_type takes the whole path, on DuckDB the chain is parenthesized as a function argument, and on Spark variant_get takes the whole path. A library tested the last key only when it was one step from the column, and product.metadata->'specs'->>'color' != 'red' missed row 5. OpenSearch does not index a JSON null. Before v0.26.0 the SQLite text read a path of several keys by nesting json_extract(json_extract(x, '$.a'), '$.b'), and its JSON null test json_type(json_extract(x, '$.a'), '$.b'), and the Spark text nested get_json_object the same way. The inner call gives a JSON string as its text, which the outer one reads as JSON, so a key was found under a string holding JSON text, where CEL fails (json/json_null_nested_under_string). Both read one path now, json_extract(x, '$.a.b') and get_json_object(x, '$.a.b'), with the same rows (SPEC.md, "JSON lists").
   cel: |-
     product.metadata.specs.color != "red"
   env: product
@@ -4774,13 +4776,13 @@
     mysql: |-
       CASE WHEN JSON_TYPE(product.metadata->'$.specs.color') = 'NULL' THEN TRUE ELSE product.metadata->>'$.specs.color' != 'red' END
     sqlite: |-
-      CASE WHEN json_type(json_extract(product.metadata, '$.specs'), '$.color') = 'null' THEN TRUE ELSE json_extract(json_extract(product.metadata, '$.specs'), '$.color') != 'red' END
+      CASE WHEN json_type(product.metadata, '$.specs.color') = 'null' THEN TRUE ELSE json_extract(product.metadata, '$.specs.color') != 'red' END
     duckdb: |-
       CASE WHEN json_type((product.metadata->'specs'->'color')) = 'NULL' THEN TRUE ELSE (product.metadata->'specs'->>'color') != 'red' END
     bigquery: |-
       CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.color')) = 'null' THEN TRUE ELSE JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') != 'red' END
     spark: |-
-      CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.specs.color')) THEN TRUE ELSE get_json_object(get_json_object(product.metadata, '$.specs'), '$.color') != 'red' END
+      CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.specs.color')) THEN TRUE ELSE get_json_object(product.metadata, '$.specs.color') != 'red' END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -4790,7 +4792,7 @@
 
 - id: json/json_null_nested_equals_negated
   note: |-
-    As json/json_null_nested_not_equals, by == under !. Row 5's null == "red" is false, and its negation true; the plain comparison is NULL there, and NOT of it missed row 5. Row 2's blue is selected too; rows without specs are NULL. OpenSearch does not index a JSON null.
+    As json/json_null_nested_not_equals, by == under !. Row 5's null == "red" is false, and its negation true; the plain comparison is NULL there, and NOT of it missed row 5. Row 2's blue is selected too; rows without specs are NULL. OpenSearch does not index a JSON null. Before v0.26.0 the SQLite text read a path of several keys by nesting json_extract(json_extract(x, '$.a'), '$.b'), and its JSON null test json_type(json_extract(x, '$.a'), '$.b'), and the Spark text nested get_json_object the same way. The inner call gives a JSON string as its text, which the outer one reads as JSON, so a key was found under a string holding JSON text, where CEL fails (json/json_null_nested_under_string). Both read one path now, json_extract(x, '$.a.b') and get_json_object(x, '$.a.b'), with the same rows (SPEC.md, "JSON lists").
   cel: |-
     !(product.metadata.specs.color == "red")
   env: product
@@ -4801,13 +4803,13 @@
     mysql: |-
       NOT (CASE WHEN JSON_TYPE(product.metadata->'$.specs.color') = 'NULL' THEN FALSE ELSE product.metadata->>'$.specs.color' = 'red' END)
     sqlite: |-
-      NOT (CASE WHEN json_type(json_extract(product.metadata, '$.specs'), '$.color') = 'null' THEN FALSE ELSE json_extract(json_extract(product.metadata, '$.specs'), '$.color') = 'red' END)
+      NOT (CASE WHEN json_type(product.metadata, '$.specs.color') = 'null' THEN FALSE ELSE json_extract(product.metadata, '$.specs.color') = 'red' END)
     duckdb: |-
       NOT (CASE WHEN json_type((product.metadata->'specs'->'color')) = 'NULL' THEN FALSE ELSE (product.metadata->'specs'->>'color') = 'red' END)
     bigquery: |-
       NOT (CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.color')) = 'null' THEN FALSE ELSE JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') = 'red' END)
     spark: |-
-      NOT (CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.specs.color')) THEN FALSE ELSE get_json_object(get_json_object(product.metadata, '$.specs'), '$.color') = 'red' END)
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.specs.color')) THEN FALSE ELSE get_json_object(product.metadata, '$.specs.color') = 'red' END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -4817,7 +4819,7 @@
 
 - id: json/json_null_nested_not_equals_negated
   note: |-
-    As json/json_null_nested_not_equals, under !. Only row 1, whose color is red, is selected. Row 5's null != "red" is true, and its negation false; rows without specs stay NULL under NOT, the missing intermediate key giving a NULL type. OpenSearch does not index a JSON null.
+    As json/json_null_nested_not_equals, under !. Only row 1, whose color is red, is selected. Row 5's null != "red" is true, and its negation false; rows without specs stay NULL under NOT, the missing intermediate key giving a NULL type. OpenSearch does not index a JSON null. Before v0.26.0 the SQLite text read a path of several keys by nesting json_extract(json_extract(x, '$.a'), '$.b'), and its JSON null test json_type(json_extract(x, '$.a'), '$.b'), and the Spark text nested get_json_object the same way. The inner call gives a JSON string as its text, which the outer one reads as JSON, so a key was found under a string holding JSON text, where CEL fails (json/json_null_nested_under_string). Both read one path now, json_extract(x, '$.a.b') and get_json_object(x, '$.a.b'), with the same rows (SPEC.md, "JSON lists").
   cel: |-
     !(product.metadata.specs.color != "red")
   env: product
@@ -4828,13 +4830,13 @@
     mysql: |-
       NOT (CASE WHEN JSON_TYPE(product.metadata->'$.specs.color') = 'NULL' THEN TRUE ELSE product.metadata->>'$.specs.color' != 'red' END)
     sqlite: |-
-      NOT (CASE WHEN json_type(json_extract(product.metadata, '$.specs'), '$.color') = 'null' THEN TRUE ELSE json_extract(json_extract(product.metadata, '$.specs'), '$.color') != 'red' END)
+      NOT (CASE WHEN json_type(product.metadata, '$.specs.color') = 'null' THEN TRUE ELSE json_extract(product.metadata, '$.specs.color') != 'red' END)
     duckdb: |-
       NOT (CASE WHEN json_type((product.metadata->'specs'->'color')) = 'NULL' THEN TRUE ELSE (product.metadata->'specs'->>'color') != 'red' END)
     bigquery: |-
       NOT (CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.color')) = 'null' THEN TRUE ELSE JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') != 'red' END)
     spark: |-
-      NOT (CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.specs.color')) THEN TRUE ELSE get_json_object(get_json_object(product.metadata, '$.specs'), '$.color') != 'red' END)
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.specs.color')) THEN TRUE ELSE get_json_object(product.metadata, '$.specs.color') != 'red' END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -4975,3 +4977,255 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: json/json_null_filter_element_vs_dyn_value
+  note: |-
+    size() of filter() whose predicate compares a scalar element with a dyn value by !=, on Spark. The element t of product.tags and the value product.metadata.brand are both values that can be null, and the comparison takes the form for two of them: CASE WHEN <t is null> OR <brand is null> THEN NOT (<t is null> AND <brand is null>) ELSE t != brand END, which is NULL where brand is missing, as CEL fails there (SPEC.md, "Missing keys and JSON null"). Inside filter() that is a predicate that can fail, and the filter() is the single pass of aggregate(), which is NULL once the predicate is NULL on an element (SPEC.md, "Comprehensions on Spark"). Row 7's tags are [null, toys] and its metadata has no brand, so CEL fails there; a plain filter(L, t -> p) dropped both elements, and the size of the empty result, 0, selected row 7 (4.3.0, with and without ANSI mode). Rows 3, 5 and 6 have no tags, and the predicate is never evaluated; row 4's electronics != null is true. The other dialects are not asserted. The case has no rows, since only its Spark text is asserted: CEL selects rows 3, 5 and 6 of product, and so does the Spark text. The null test is schema_of_variant(), from Spark 4.0; on 3.5.3 the case was run with it written as CASE WHEN array_contains(json_object_keys(product.metadata), 'brand') THEN get_json_object(product.metadata, '$.brand') IS NULL END, with the same rows. OpenSearch translates no filter().
+  cel: size(product.tags.filter(t, t != product.metadata.brand)) == 0
+  env: product
+  requires: [object-types, json]
+  sql:
+    spark: |-
+      array_size(aggregate(from_json(product.tags, 'ARRAY<STRING>'), CAST(array() AS ARRAY<STRING>), (__result__, t) -> CASE CASE WHEN t IS NULL OR schema_of_variant(variant_get(parse_json(product.metadata), '$.brand')) = 'VOID' THEN NOT (t IS NULL AND schema_of_variant(variant_get(parse_json(product.metadata), '$.brand')) = 'VOID') ELSE t != get_json_object(product.metadata, '$.brand') END WHEN TRUE THEN concat(__result__, array(t)) WHEN FALSE THEN __result__ END)) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+
+- id: json/json_dyn_variable_filter_null_element_missing_key
+  note: |-
+    size() of filter() over a JSON list of type dyn whose elements include JSON null, with a predicate that compares the element with a value of a map variable that may be missing, on Spark. slots is [null], [null, x], [x, null] and [y] on rows 1 to 4; page has a title on rows 1 and 3 only. An element is CEL's null where it is JSON null, so row 1's null != "home" is true and its filtered list has one element; row 3's two elements both differ from about; on rows 2 and 4 the title is missing and CEL fails, and rows 5 to 29 have no list. The comparison of an element with a value that may fail is CASE WHEN <F(e)> THEN NOT (x <=> e) END, and the filter() whose predicate can fail is the single pass of aggregate(), started from slice(L, 1, 0) since the list is dyn (SPEC.md, "Comprehensions on Spark"). A plain filter() dropped the elements on which the predicate is NULL, and selected rows 2 and 4, whose filtered lists came out empty (3.5.3 and 4.3.0, with and without ANSI mode). The other dialects are not asserted. The case has no rows, since only its Spark text is asserted: CEL selects row 1 of people, and so does the Spark text. OpenSearch translates no filter().
+  cel: size(slots.filter(x, x != page.title)) < 2
+  env: default
+  requires: [json]
+  sql:
+    spark: |-
+      array_size(aggregate(from_json(slots, 'ARRAY<STRING>'), slice(from_json(slots, 'ARRAY<STRING>'), 1, 0), (__result__, x) -> CASE CASE WHEN get_json_object(page, '$.title') IS NOT NULL THEN NOT (x <=> get_json_object(page, '$.title')) END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) < 2
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+
+- id: json/json_null_filter_value_vs_missing_key
+  note: |-
+    size() of filter() whose predicate is slots[0] != page.title, a dyn value beside a value that may fail, on Spark. That comparison is CASE WHEN <JSON type> = 'null' AND e IS NOT NULL THEN TRUE ELSE <comparison> END, NULL where the title is missing or slots has no element, as CEL fails there (SPEC.md, "Missing keys and JSON null"; json/json_null_value_missing_key_not_equals). The predicate does not read the element, but it can fail, and the filter() is the single pass of aggregate() (SPEC.md, "Comprehensions on Spark"). Rows 15 and 16 have two strings in string_list, no title and no slots, so CEL fails there; a plain filter() dropped both elements and selected them (4.3.0, with and without ANSI mode). Rows whose string_list is empty give 0 without evaluating the predicate; row 1's two elements and row 3's one are kept, null != "home" and "x" != "about" being true; row 28's list is NULL. The other dialects are not asserted. The case has no rows, since only its Spark text is asserted: CEL selects rows 2, 4 to 14, 17 to 27 and 29 of people, and so does the Spark text. The null test is is_variant_null(), from Spark 4.0; on 3.5.3 the case was run with it written as coalesce(get_json_object(slots, '$[0]') IS NULL AND json_array_length(slots) > 0, false), with the same rows. OpenSearch translates no filter().
+  cel: size(string_list.filter(x, slots[0] != page.title)) == 0
+  env: default
+  requires: [json]
+  sql:
+    spark: |-
+      array_size(aggregate(string_list, CAST(array() AS ARRAY<STRING>), (__result__, x) -> CASE CASE WHEN is_variant_null(variant_get(parse_json(slots), '$[0]')) AND get_json_object(page, '$.title') IS NOT NULL THEN TRUE ELSE get_json_object(slots, '$[0]') != get_json_object(page, '$.title') END WHEN TRUE THEN concat(__result__, array(x)) WHEN FALSE THEN __result__ END)) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+
+- id: json/nested_loop_variable_case_referenced
+  note: |-
+    Nested comprehensions whose iteration variables differ only in case, Y and y, both read in the inner predicate. In CEL they are two variables, and y == Y compares an element of doc.labels with "x": only row 1's labels hold x. Row 3's labels are [xx, "x y"] and row 2's empty, where CEL is false; rows 4 to 29 have no labels, and CEL fails. PostgreSQL folds an unquoted name to lower case, and so the inner y and the outer Y were one name: with AS y(y), the form of v0.25.0, y = Y compared the inner element with itself and selected rows 1 and 3 (16 and 17). SQLite and DuckDB resolve names without regard to case, and their forms selected rows 1 and 3 too (SQLite 3.51, DuckDB 1.4.5, 1.5.6 and 2.0.0), as did Spark's lambda y -> y = Y (3.5.3 and 4.3.0, with and without ANSI mode). So where an inner iteration variable equals, ignoring ASCII case, a name referenced inside its comprehension, its SQL name is the first free generated name, y_1, on every dialect; the CEL names are kept everywhere else, and a free name needs no column list, AS y_1 (SPEC.md, "JSON lists"). MySQL's table aliases are case-sensitive on the server the suite runs (lower_case_table_names = 0), and its old form selected row 1 only (8.0 and 8.4); it is renamed too. OpenSearch translates no comprehension inside another.
+  cel: |-
+    ["x"].exists(Y, doc.labels.exists(y, y == Y))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY['x']) AS Y WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS y_1 WHERE y_1 = Y))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY('x'), '$[*]' COLUMNS(value TEXT PATH '$')) AS Y WHERE (SELECT COUNT(*) FROM JSON_TABLE(doc->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS y_1 WHERE y_1.value = Y.value) > 0) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_array('x')) AS Y WHERE EXISTS (SELECT 1 FROM json_each(json_extract(doc, '$.labels')) AS y_1 WHERE y_1.value = Y.value))
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(['x']) AS _t(Y) WHERE EXISTS (SELECT 1 FROM UNNEST(CAST(doc->'labels' AS VARCHAR[])) AS _t(y_1) WHERE y_1 = Y))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(['x']) AS Y WHERE EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels'))) AS y_1 WHERE y_1 = Y))
+    spark: |-
+      exists(array('x'), Y -> exists(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), y_1 -> y_1 = Y))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/nested_loop_variable_case_generated_name_taken
+  note: |-
+    As json/nested_loop_variable_case_referenced, with a comprehension between the two whose iteration variable is y_1, the first generated name. A generated name is free when it equals, ignoring ASCII case, no variable of the environment, no iteration variable of the expression and no name generated before it; y_1 is taken, and the inner y is y_2 (SPEC.md, "JSON lists"). With y_1 the innermost range would have hidden the middle one's name, which CEL does not. The middle list, ["q"], is not empty, so the rows are those of json/nested_loop_variable_case_referenced: only row 1's labels hold x, and CEL fails on rows 4 to 29, which have no labels. OpenSearch translates no comprehension inside another.
+  cel: |-
+    ["x"].exists(Y, ["q"].exists(y_1, doc.labels.exists(y, y == Y)))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(ARRAY['x']) AS Y WHERE EXISTS (SELECT 1 FROM UNNEST(ARRAY['q']) AS y_1 WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(doc->'labels') AS y_2 WHERE y_2 = Y)))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY('x'), '$[*]' COLUMNS(value TEXT PATH '$')) AS Y WHERE (SELECT COUNT(*) FROM JSON_TABLE(JSON_ARRAY('q'), '$[*]' COLUMNS(value TEXT PATH '$')) AS y_1 WHERE (SELECT COUNT(*) FROM JSON_TABLE(doc->>'$.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS y_2 WHERE y_2.value = Y.value) > 0) > 0) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_array('x')) AS Y WHERE EXISTS (SELECT 1 FROM json_each(json_array('q')) AS y_1 WHERE EXISTS (SELECT 1 FROM json_each(json_extract(doc, '$.labels')) AS y_2 WHERE y_2.value = Y.value)))
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(['x']) AS _t(Y) WHERE EXISTS (SELECT 1 FROM UNNEST(['q']) AS _t(y_1) WHERE EXISTS (SELECT 1 FROM UNNEST(CAST(doc->'labels' AS VARCHAR[])) AS _t(y_2) WHERE y_2 = Y)))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(['x']) AS Y WHERE EXISTS (SELECT 1 FROM UNNEST(['q']) AS y_1 WHERE EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(doc, '$.labels'))) AS y_2 WHERE y_2 = Y)))
+    spark: |-
+      exists(array('x'), Y -> exists(array('q'), y_1 -> exists(from_json(get_json_object(doc, '$.labels'), 'ARRAY<STRING>'), y_2 -> y_2 = Y)))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: json/loop_variable_case_variable_referenced
+  note: |-
+    The iteration variable AGE beside the variable age of the environment, both read in the predicate. In CEL they are two names: AGE is the element of labels and age the int column. Row 1's labels hold x, and row 3's age is 45; row 2's labels are empty, and rows 4 to 29 have none, where CEL fails. PostgreSQL folds both names to age, and with AS AGE(AGE), the form of v0.25.0, age > 40 read the element and failed ("operator does not exist: text > integer", 16 and 17); DuckDB's _t(AGE) hid the column the same way ("Cannot compare values of type VARCHAR and type INTEGER_LITERAL", 1.4.5, 1.5.6 and 2.0.0), and so did Spark's lambda AGE -> ..., which failed with ANSI mode (CAST_INVALID_INPUT) and selected row 1 only without it (3.5.3 and 4.3.0). A variable of the environment referenced inside the comprehension is such a name as an outer iteration variable is, and the iteration variable is AGE_1 on every dialect (SPEC.md, "JSON lists"). MySQL and SQLite qualify the element, AGE.value, and their old forms selected rows 1 and 3; they are renamed too. OpenSearch has no exists() whose predicate reads a column.
+  cel: |-
+    labels.exists(AGE, AGE == "x" || age > 40)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS AGE_1 WHERE AGE_1 = 'x' OR age > 40)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS AGE_1 WHERE AGE_1.value = 'x' OR age > 40) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(labels) AS AGE_1 WHERE AGE_1.value = 'x' OR age > 40)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(labels AS VARCHAR[])) AS _t(AGE_1) WHERE AGE_1 = 'x' OR age > 40)
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(labels)) AS AGE_1 WHERE AGE_1 = 'x' OR age > 40)
+    spark: |-
+      exists(from_json(labels, 'ARRAY<STRING>'), AGE_1 -> AGE_1 = 'x' OR age > 40)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: json/json_null_value_computed_index_not_equals
+  note: |-
+    != of a JSON value that may be JSON null and an element of a list column at a computed index, which may be past the end. slots[0] is null on rows 1 and 2, x on row 3 and y on row 4; tags[size(string_list)] is dev on row 2, whose string_list is empty and whose tags are [dev], and past the end on rows 1, 3 and 4, where CEL fails. Row 2's null != "dev" is true. The index is an operand that may fail, and the null branch is taken only where it is not NULL (SPEC.md, "Missing keys and JSON null"). On BigQuery tags[OFFSET(i)] fails the whole query on the first row whose index is past the end, here row 1; every list index is SAFE_OFFSET, NULL there, as CEL fails (SPEC.md, "Computed list indexes"). Rows 5 to 29 have no slots. OpenSearch has no list index.
+  cel: slots[0] != tags[size(string_list)]
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(slots->0) = 'null' AND tags[CARDINALITY(string_list) + 1] IS NOT NULL THEN TRUE ELSE slots->>0 != tags[CARDINALITY(string_list) + 1] END
+    mysql: |-
+      CASE WHEN JSON_TYPE(slots->'$[0]') = 'NULL' AND JSON_UNQUOTE(JSON_EXTRACT(tags, CONCAT('$[', JSON_LENGTH(string_list), ']'))) IS NOT NULL THEN TRUE ELSE slots->>'$[0]' != JSON_UNQUOTE(JSON_EXTRACT(tags, CONCAT('$[', JSON_LENGTH(string_list), ']'))) END
+    sqlite: |-
+      CASE WHEN json_type(slots, '$[0]') = 'null' AND json_extract(tags, '$[' || (json_array_length(string_list)) || ']') IS NOT NULL THEN TRUE ELSE json_extract(slots, '$[0]') != json_extract(tags, '$[' || (json_array_length(string_list)) || ']') END
+    duckdb: |-
+      CASE WHEN json_type(slots->0) = 'NULL' AND tags[array_length(string_list) + 1] IS NOT NULL THEN TRUE ELSE (slots->>0) != tags[array_length(string_list) + 1] END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(slots, '$[0]')) = 'null' AND tags[SAFE_OFFSET(ARRAY_LENGTH(string_list))] IS NOT NULL THEN TRUE ELSE JSON_VALUE(slots, '$[0]') != tags[SAFE_OFFSET(ARRAY_LENGTH(string_list))] END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(slots), '$[0]')) AND get(tags, array_size(string_list)) IS NOT NULL THEN TRUE ELSE get_json_object(slots, '$[0]') != get(tags, array_size(string_list)) END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: json/json_null_nested_under_string
+  note: |-
+    != of a value two keys into a JSON column, where the first key holds a JSON string whose text is JSON. product.attributes.memo is the string '{"leaf": "y"}' on row 3 and '{"leaf": null}' on row 6, and missing elsewhere. In CEL memo is a string, and selecting leaf from it fails, so the first operand of || fails on every row, and the rows are those whose price is over 5.5: 1, 2 and 7. On SQLite json_extract(x, '$.memo') gives the string's text, and json_type and json_extract read that text as JSON: json_type(json_extract(product.attributes, '$.memo'), '$.leaf') was 'null' on row 6, and the comparison 'y' != 'x' TRUE on row 3, so both were selected. The null test and the value are read with one path, json_type(product.attributes, '$.memo.leaf') and json_extract(product.attributes, '$.memo.leaf'), NULL where a step is not an object (SPEC.md, "JSON lists"). Spark's nested get_json_object read the text the same way and selected row 3 (4.3.0, with and without ANSI mode; its null test, is_variant_null(), needs Spark 4.0); its path is one too. PostgreSQL's ->, MySQL's one path, DuckDB's -> (1.4.5, 1.5.6 and 2.0.0) and BigQuery's JSON_QUERY, which keeps the string a JSON string, find no leaf in a string. OpenSearch does not index a JSON null.
+  cel: |-
+    product.attributes.memo.leaf != "x" || product.price > 5.5
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN json_typeof(product.attributes->'memo'->'leaf') = 'null' THEN TRUE ELSE product.attributes->'memo'->>'leaf' != 'x' END OR product.price > 5.5
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.attributes->'$.memo.leaf') = 'NULL' THEN TRUE ELSE product.attributes->>'$.memo.leaf' != 'x' END OR product.price > 5.5
+    sqlite: |-
+      CASE WHEN json_type(product.attributes, '$.memo.leaf') = 'null' THEN TRUE ELSE json_extract(product.attributes, '$.memo.leaf') != 'x' END OR product.price > 5.5
+    duckdb: |-
+      CASE WHEN json_type((product.attributes->'memo'->'leaf')) = 'NULL' THEN TRUE ELSE (product.attributes->'memo'->>'leaf') != 'x' END OR product.price > 5.5
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(product.attributes, '$.memo'), '$.leaf')) = 'null' THEN TRUE ELSE JSON_VALUE(JSON_QUERY(product.attributes, '$.memo'), '$.leaf') != 'x' END OR product.price > 5.5
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(product.attributes), '$.memo.leaf')) THEN TRUE ELSE get_json_object(product.attributes, '$.memo.leaf') != 'x' END OR product.price > 5.5
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 7]
+
+- id: json/json_nested_access_under_string
+  note: |-
+    As json/json_null_nested_under_string, by == at the top, where the value is read with no JSON null test. Row 3's memo is the string '{"leaf": "y"}', and CEL fails on memo.leaf; json_extract(json_extract(product.attributes, '$.memo'), '$.leaf') = 'y' read the string's text as JSON and selected row 3 on SQLite, as did Spark's nested get_json_object (3.5.3 and 4.3.0, with and without ANSI mode). Both read one path (SPEC.md, "JSON lists"). The rows are those whose price is over 5.5.
+  cel: |-
+    product.attributes.memo.leaf == "y" || product.price > 5.5
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.attributes->'memo'->>'leaf' = 'y' OR product.price > 5.5
+    mysql: |-
+      product.attributes->>'$.memo.leaf' = 'y' OR product.price > 5.5
+    sqlite: |-
+      json_extract(product.attributes, '$.memo.leaf') = 'y' OR product.price > 5.5
+    duckdb: |-
+      (product.attributes->'memo'->>'leaf') = 'y' OR product.price > 5.5
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(product.attributes, '$.memo'), '$.leaf') = 'y' OR product.price > 5.5
+    spark: |-
+      get_json_object(product.attributes, '$.memo.leaf') = 'y' OR product.price > 5.5
+  unsupported:
+    opensearch: |-
+      The mapping holds memo as a keyword, since no row has an object there, and the plugin cannot resolve a field under it ("can't resolve Symbol(namespace=FIELD_NAME, name=attributes.memo.leaf)", 3.5.0). A port cannot know the mapping, and the case does not assert OpenSearch.
+  rows:
+    dataset: product
+    ids: [1, 2, 7]
+
+- id: json/json_null_element_vs_value_exists_negated
+  note: |-
+    ! of exists() over a list of scalars whose predicate compares the element with a dyn value. The element t and product.metadata.brand are both values that can be null, and t == brand takes the form for two of them, NULL where brand is missing (SPEC.md, "Missing keys and JSON null"). Row 7's tags are [null, toys] and its metadata has no brand, so the predicate fails on each element and so does exists(). EXISTS (... WHERE p) passed over the NULL predicate, NOT EXISTS was TRUE, and row 7 was selected. Away from the top, exists() over a list of scalars whose predicate can be NULL where CEL fails is TRUE IN (SELECT p ...), inside the guard of a list that may be NULL, as over a list of objects; on MySQL it is bare inside the guard. Rows 1, 2 and 4 have no tag equal to their brand, row 4's electronics == null being false, and rows 3, 5 and 6 have no tags. Spark's exists() is three-valued already. OpenSearch has no exists() whose predicate reads another field.
+  cel: '!product.tags.exists(t, t == product.metadata.brand)'
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN product.tags IS NOT NULL THEN TRUE IN (SELECT CASE WHEN t IS NULL OR jsonb_typeof(product.metadata->'brand') = 'null' THEN t IS NULL AND jsonb_typeof(product.metadata->'brand') = 'null' ELSE t = product.metadata->>'brand' END FROM jsonb_array_elements_text(product.tags) AS t) END)
+    mysql: |-
+      NOT (CASE WHEN product.tags IS NOT NULL THEN TRUE IN (SELECT CASE WHEN t.value IS NULL OR JSON_TYPE(product.metadata->'$.brand') = 'NULL' THEN t.value IS NULL AND JSON_TYPE(product.metadata->'$.brand') = 'NULL' ELSE t.value = product.metadata->>'$.brand' END FROM JSON_TABLE(product.tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t) END)
+    sqlite: |-
+      NOT (CASE WHEN product.tags IS NOT NULL THEN TRUE IN (SELECT CASE WHEN t.value IS NULL OR json_type(product.metadata, '$.brand') = 'null' THEN t.value IS NULL AND json_type(product.metadata, '$.brand') = 'null' ELSE t.value = json_extract(product.metadata, '$.brand') END FROM json_each(product.tags) AS t) END)
+    duckdb: |-
+      NOT (CASE WHEN product.tags IS NOT NULL THEN TRUE IN (SELECT CASE WHEN t IS NULL OR json_type(product.metadata->'brand') = 'NULL' THEN t IS NULL AND json_type(product.metadata->'brand') = 'NULL' ELSE t = (product.metadata->>'brand') END FROM UNNEST(CAST(product.tags AS VARCHAR[])) AS _t(t)) END)
+    bigquery: |-
+      NOT (CASE WHEN product.tags IS NOT NULL THEN TRUE IN (SELECT CASE WHEN t IS NULL OR JSON_TYPE(JSON_QUERY(product.metadata, '$.brand')) = 'null' THEN t IS NULL AND JSON_TYPE(JSON_QUERY(product.metadata, '$.brand')) = 'null' ELSE t = JSON_VALUE(product.metadata, '$.brand') END FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t) END)
+    spark: |-
+      NOT exists(from_json(product.tags, 'ARRAY<STRING>'), t -> CASE WHEN t IS NULL OR schema_of_variant(variant_get(parse_json(product.metadata), '$.brand')) = 'VOID' THEN t IS NULL AND schema_of_variant(variant_get(parse_json(product.metadata), '$.brand')) = 'VOID' ELSE t = get_json_object(product.metadata, '$.brand') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 3, 4, 5, 6]
+
+- id: json/json_null_element_vs_value_all
+  note: |-
+    all() over a list of scalars whose predicate compares the element with a dyn value by !=, NULL where the value is missing (SPEC.md, "Missing keys and JSON null"). On row 7, whose tags are [null, toys] and whose metadata has no brand, CEL fails. NOT EXISTS (... WHERE NOT (p)) passed over the NULL predicate and selected row 7. all() over a list of scalars whose predicate can be NULL where CEL fails is FALSE NOT IN (SELECT p ...), guarded wherever it is, as over a list of objects. Rows 1, 2 and 4 have tags that all differ from their brand, row 4's electronics != null being true, and rows 3, 5 and 6 have none. Spark's forall() is three-valued already. OpenSearch translates no all().
+  cel: product.tags.all(t, t != product.metadata.brand)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN product.tags IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN t IS NULL OR jsonb_typeof(product.metadata->'brand') = 'null' THEN NOT (t IS NULL AND jsonb_typeof(product.metadata->'brand') = 'null') ELSE t != product.metadata->>'brand' END FROM jsonb_array_elements_text(product.tags) AS t) END
+    mysql: |-
+      CASE WHEN product.tags IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN t.value IS NULL OR JSON_TYPE(product.metadata->'$.brand') = 'NULL' THEN NOT (t.value IS NULL AND JSON_TYPE(product.metadata->'$.brand') = 'NULL') ELSE t.value != product.metadata->>'$.brand' END FROM JSON_TABLE(product.tags, '$[*]' COLUMNS(value TEXT PATH '$')) AS t) END
+    sqlite: |-
+      CASE WHEN product.tags IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN t.value IS NULL OR json_type(product.metadata, '$.brand') = 'null' THEN NOT (t.value IS NULL AND json_type(product.metadata, '$.brand') = 'null') ELSE t.value != json_extract(product.metadata, '$.brand') END FROM json_each(product.tags) AS t) END
+    duckdb: |-
+      CASE WHEN product.tags IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN t IS NULL OR json_type(product.metadata->'brand') = 'NULL' THEN NOT (t IS NULL AND json_type(product.metadata->'brand') = 'NULL') ELSE t != (product.metadata->>'brand') END FROM UNNEST(CAST(product.tags AS VARCHAR[])) AS _t(t)) END
+    bigquery: |-
+      CASE WHEN product.tags IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN t IS NULL OR JSON_TYPE(JSON_QUERY(product.metadata, '$.brand')) = 'null' THEN NOT (t IS NULL AND JSON_TYPE(JSON_QUERY(product.metadata, '$.brand')) = 'null') ELSE t != JSON_VALUE(product.metadata, '$.brand') END FROM UNNEST(JSON_VALUE_ARRAY(product.tags)) AS t) END
+    spark: |-
+      forall(from_json(product.tags, 'ARRAY<STRING>'), t -> CASE WHEN t IS NULL OR schema_of_variant(variant_get(parse_json(product.metadata), '$.brand')) = 'VOID' THEN NOT (t IS NULL AND schema_of_variant(variant_get(parse_json(product.metadata), '$.brand')) = 'VOID') ELSE t != get_json_object(product.metadata, '$.brand') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 3, 4, 5, 6]

@@ -1048,7 +1048,7 @@
 
 - id: comprehensions/map_index_concat_column
   note: |-
-    An element of map() over a list of strings, with a string result, plus a string column is a concatenation. On MySQL the JSON_ARRAYAGG of the map() is JSON, and its element is JSON_UNQUOTE(JSON_EXTRACT(..., '$[0]')); JSON_EXTRACT alone kept the quotes and selected nothing (8.0, 8.4). Only row 1's first element is a. OpenSearch has no list index.
+    An element of map() over a list of strings, with a string result, plus a string column is a concatenation. On MySQL the JSON_ARRAYAGG of the map() is JSON, and its element is JSON_UNQUOTE(JSON_EXTRACT(..., '$[0]')); JSON_EXTRACT alone kept the quotes and selected nothing (8.0, 8.4). Only row 1's first element is a. OpenSearch has no list index. Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: |-
     string_list.map(x, x + "a")[0] + name == "aaAlice"
   env: default
@@ -1062,7 +1062,7 @@
     duckdb: |-
       ARRAY(SELECT x || 'a' FROM UNNEST(string_list) AS _t(x))[1] || name = 'aaAlice'
     bigquery: |-
-      ARRAY(SELECT x || 'a' FROM UNNEST(string_list) AS x)[OFFSET(0)] || name = 'aaAlice'
+      ARRAY(SELECT x || 'a' FROM UNNEST(string_list) AS x)[SAFE_OFFSET(0)] || name = 'aaAlice'
     spark: |-
       concat(get(transform(string_list, x -> concat(x, 'a')), 0), name) = 'aaAlice'
   error:
@@ -1074,7 +1074,7 @@
 
 - id: comprehensions/filter_index_concat_column
   note: |-
-    An element of filter() over a list of strings plus a string column is a concatenation. On MySQL the element is JSON_UNQUOTE(JSON_EXTRACT(..., '$[0]')), as in comprehensions/map_index_concat_column. Only row 1's first element is a. OpenSearch has no list index.
+    An element of filter() over a list of strings plus a string column is a concatenation. On MySQL the element is JSON_UNQUOTE(JSON_EXTRACT(..., '$[0]')), as in comprehensions/map_index_concat_column. Only row 1's first element is a. OpenSearch has no list index. Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: |-
     string_list.filter(x, x != "")[0] + name == "aAlice"
   env: default
@@ -1088,7 +1088,7 @@
     duckdb: |-
       ARRAY(SELECT x FROM UNNEST(string_list) AS _t(x) WHERE x IS DISTINCT FROM '')[1] || name = 'aAlice'
     bigquery: |-
-      ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM '')[OFFSET(0)] || name = 'aAlice'
+      ARRAY(SELECT x FROM UNNEST(string_list) AS x WHERE x IS DISTINCT FROM '')[SAFE_OFFSET(0)] || name = 'aAlice'
     spark: |-
       concat(get(filter(string_list, x -> NOT (x <=> '')), 0), name) = 'aAlice'
   error:
@@ -1100,7 +1100,7 @@
 
 - id: comprehensions/map_index_shadowing_json_variable_plus_column
   note: |-
-    An element of map() over a list of ints, whose iteration variable has the name of a JSON variable, page, plus an int column. Inside the comprehension page is the element, an int, and the element of the result is an int, so the + is addition, not a concatenation with a JSON value. Only row 1's first score is 90 and its age 30. OpenSearch has no list index.
+    An element of map() over a list of ints, whose iteration variable has the name of a JSON variable, page, plus an int column. Inside the comprehension page is the element, an int, and the element of the result is an int, so the + is addition, not a concatenation with a JSON value. Only row 1's first score is 90 and its age 30. OpenSearch has no list index. Before v0.26.0 the BigQuery text indexed the list with OFFSET(...), which fails the whole query wherever an index is past the end; every list index is SAFE_OFFSET(...), NULL there, as CEL fails (SPEC.md, "Computed list indexes").
   cel: scores.map(page, page)[0] + age == 120
   env: default
   sql:
@@ -1110,7 +1110,7 @@
     sqlite: |-
       json_extract((SELECT json_group_array(page.value) FROM json_each(scores) AS page), '$[0]') + age = 120
     duckdb: ARRAY(SELECT page FROM UNNEST(scores) AS _t(page))[1] + age = 120
-    bigquery: ARRAY(SELECT page FROM UNNEST(scores) AS page)[OFFSET(0)] + age = 120
+    bigquery: ARRAY(SELECT page FROM UNNEST(scores) AS page)[SAFE_OFFSET(0)] + age = 120
     spark: get(transform(scores, page -> page), 0) + age = 120
   error:
     kind: unsupported-dialect-feature
