@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.23.0] - 2026-12-30
 ### Fixed
 The defects that conformance suite v0.25.0 found (its SPEC.md, "Missing keys and JSON null", "JSON lists", "Comprehensions on Spark" and "Environments"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
 - **A JSON null beside another value that can be null.** Where both operands of `==` or `!=` can be null, a `dyn` JSON value (which may also be missing) or a column, the comparison is `CASE WHEN Na OR Nb THEN Na AND Nb ELSE a = b END` (`NOT (Na AND Nb)` and `!=` for `!=`), wherever it is, the top included. `product.pair.a != product.pair.b` was `CASE WHEN jsonb_typeof(product.pair->'a') = 'null' THEN TRUE ELSE ... END`, true for two JSON nulls and for a JSON null beside a missing key, and NULL for a value beside a JSON null; a plain `==` at the top missed two nulls. On Spark the null test is `schema_of_variant(variant_get(parse_json(x), '$.k')) = 'VOID'`, which needs Spark 4.0 or later (as `is_variant_null()` already did). This covers a field of an element (`v.color == product.slug`) too; a Spark element beside such a value takes neither `<=>` nor a failure test.
