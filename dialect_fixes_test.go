@@ -612,14 +612,14 @@ func TestSplitWithLimitIndexed(t *testing.T) {
 				sql: "(CASE WHEN array_length(STRING_SPLIT(name, ' ')) > 2 THEN STRING_SPLIT(name, ' ')[1:1] || [array_to_string(STRING_SPLIT(name, ' ')[2:], ' ')] ELSE STRING_SPLIT(name, ' ') END)[age + 1] = 'x'",
 			},
 			bigquery.New(): {
-				sql: "(CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END)[OFFSET(age)] = 'x'",
+				sql: "(CASE WHEN ARRAY_LENGTH(SPLIT(name, ' ')) > 2 THEN ARRAY_CONCAT(ARRAY_SLICE(SPLIT(name, ' '), 0, 0), [ARRAY_TO_STRING(ARRAY_SLICE(SPLIT(name, ' '), 1, -1), ' ')]) ELSE SPLIT(name, ' ') END)[SAFE_OFFSET(age)] = 'x'",
 			},
 			spark.New(): {sql: "get(split(name, ' ', 2), age) = 'x'", params: "get(split(name, ?, 2), age) = ?"},
 		},
 		`name.split(" ", 1)[0] == "x"`: {
 			postgres.New(): {sql: "(CASE WHEN name IS NOT NULL THEN ARRAY[name] END)[1] = 'x'"},
 			duckdb.New():   {sql: "(CASE WHEN name IS NOT NULL THEN [name] END)[1] = 'x'"},
-			bigquery.New(): {sql: "(CASE WHEN name IS NOT NULL THEN [name] END)[OFFSET(0)] = 'x'"},
+			bigquery.New(): {sql: "(CASE WHEN name IS NOT NULL THEN [name] END)[SAFE_OFFSET(0)] = 'x'"},
 			spark.New():    {sql: "get((CASE WHEN name IS NOT NULL THEN array(name) END), 0) = 'x'"},
 		},
 	})

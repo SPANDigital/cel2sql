@@ -262,12 +262,12 @@ func (d *Dialect) WriteArrayLength(w *strings.Builder, _ int, writeExpr func() e
 	return nil
 }
 
-// WriteListIndex writes BigQuery 0-indexed array access using OFFSET.
+// WriteListIndex writes BigQuery 0-indexed array access using SAFE_OFFSET (NULL past the end, where CEL fails on that row only).
 func (d *Dialect) WriteListIndex(w *strings.Builder, writeArray func() error, writeIndex func() error) error {
 	if err := writeArray(); err != nil {
 		return err
 	}
-	w.WriteString("[OFFSET(")
+	w.WriteString("[SAFE_OFFSET(")
 	if err := writeIndex(); err != nil {
 		return err
 	}
@@ -275,12 +275,12 @@ func (d *Dialect) WriteListIndex(w *strings.Builder, writeArray func() error, wr
 	return nil
 }
 
-// WriteListIndexConst writes BigQuery constant array index access using OFFSET.
+// WriteListIndexConst writes BigQuery constant array index access using SAFE_OFFSET (NULL past the end, where CEL fails on that row only).
 func (d *Dialect) WriteListIndexConst(w *strings.Builder, writeArray func() error, index int64) error {
 	if err := writeArray(); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "[OFFSET(%d)]", index)
+	fmt.Fprintf(w, "[SAFE_OFFSET(%d)]", index)
 	return nil
 }
 
