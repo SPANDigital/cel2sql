@@ -3,6 +3,7 @@ package cel2sql
 import (
 	"strconv"
 
+	"cel.dev/cel-go/common/operators"
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
 )
 
@@ -33,10 +34,16 @@ type loopScope struct {
 
 // loopComp is a comprehension met by renameFoldedLoopVars.
 type loopComp struct {
+	id      int64 // the comprehension's expression id
 	iterVar string
 	level   int
 	rename  bool
 }
+
+// renameFoldedLoopVars also records, in the same walk, the operands compared
+// by == or != with an iteration variable (converter.elementComparisons), so
+// that comprehensionFormOf can tell, looking at each comparison once, whether
+// a predicate compares the element with a dyn value.
 
 // renameFoldedLoopVars renames, in root, each iteration variable that equals,
 // ignoring ASCII case, a name referenced inside its comprehension and bound
@@ -69,6 +76,30 @@ func (con *converter) renameFoldedLoopVars(root *exprpb.Expr) {
 			}
 		}
 	}
+	// recordElementComparison records, for the comprehension whose
+	// iteration variable an operand of == or != names, the other operand
+	// (converter.elementComparisons).
+	recordElementComparison := func(call *exprpb.Expr_Call) {
+		if f := call.GetFunction(); (f != operators.Equals && f != operators.NotEquals) || len(call.GetArgs()) != 2 {
+			return
+		}
+		args := call.GetArgs()
+		for i, arg := range args {
+			ident := arg.GetIdentExpr()
+			if ident == nil {
+				continue
+			}
+			s := scope[ident.GetName()]
+			if len(s) == 0 || s[len(s)-1].accu {
+				continue
+			}
+			if con.elementComparisons == nil {
+				con.elementComparisons = map[int64][]*exprpb.Expr{}
+			}
+			id := comps[s[len(s)-1].comp].id
+			con.elementComparisons[id] = append(con.elementComparisons[id], args[1-i])
+		}
+	}
 	depth := 0
 	var collect func(e *exprpb.Expr)
 	collect = func(e *exprpb.Expr) {
@@ -95,7 +126,7 @@ func (con *converter) renameFoldedLoopVars(root *exprpb.Expr) {
 			collect(c.GetAccuInit())
 			// The level is the number of comprehensions open around it.
 			idx, level := len(comps), nesting
-			comps = append(comps, loopComp{iterVar: c.GetIterVar(), level: level})
+			comps = append(comps, loopComp{id: e.GetId(), iterVar: c.GetIterVar(), level: level})
 			folded := asciiLower(c.GetIterVar())
 			iterNames[folded] = true
 			scope[c.GetIterVar()] = append(scope[c.GetIterVar()], loopScope{comp: idx, level: level})
@@ -110,6 +141,9 @@ func (con *converter) renameFoldedLoopVars(root *exprpb.Expr) {
 			scope[c.GetAccuVar()] = scope[c.GetAccuVar()][:len(scope[c.GetAccuVar()])-1]
 			scope[c.GetIterVar()] = scope[c.GetIterVar()][:len(scope[c.GetIterVar()])-1]
 		default:
+			if call := e.GetCallExpr(); call != nil {
+				recordElementComparison(call)
+			}
 			forEachChild(e, collect)
 		}
 	}

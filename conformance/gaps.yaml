@@ -17,11 +17,4 @@
 #
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
-- id: json/json_null_element_vs_value_exists_negated
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
-  reason: >-
-    exists() away from the top / all() over a list of scalars whose predicate compares the element with a dyn value is written EXISTS / NOT EXISTS, which pass over or count as true the NULL of the two-values form; the suite pins TRUE IN (SELECT p ...) / FALSE NOT IN (SELECT p ...) inside the list guard (SPEC.md "Elements that lack a field"). Real: PostgreSQL 17, MySQL 8.4, SQLite 3.51 and DuckDB 2.0.1 select row 7 too ([1 2 3 4 5 6 7], want [1 2 3 4 5 6]); BigQuery text only.
-- id: json/json_null_element_vs_value_all
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery]
-  reason: >-
-    exists() away from the top / all() over a list of scalars whose predicate compares the element with a dyn value is written EXISTS / NOT EXISTS, which pass over or count as true the NULL of the two-values form; the suite pins TRUE IN (SELECT p ...) / FALSE NOT IN (SELECT p ...) inside the list guard (SPEC.md "Elements that lack a field"). Real: PostgreSQL 17, MySQL 8.4, SQLite 3.51 and DuckDB 2.0.1 select row 7 too ([1 2 3 4 5 6 7], want [1 2 3 4 5 6]); BigQuery text only.
+[]

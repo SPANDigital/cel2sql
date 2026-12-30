@@ -447,7 +447,9 @@ type comprehensionForm struct {
 	// concatenation").
 	builtGuard bool
 	// anyOf: the range is a list of JSON objects and the predicate reads a
-	// field of the element, which is NULL where the element lacks it. exists()
+	// field of the element, which is NULL where the element lacks it, or (for
+	// exists() and all()) a list of scalars whose predicate compares the
+	// element with a dyn JSON value (comparesElementWithDynValue). exists()
 	// is then TRUE IN (SELECT <predicate> FROM <elements>) and all()
 	// FALSE NOT IN (...), SQL's own any-of, which is NULL where no element
 	// decides and one is NULL, as CEL's fails. exists_one() is
@@ -489,9 +491,28 @@ func (con *converter) comprehensionFormOf(expr *exprpb.Expr, info *Comprehension
 		guard:       guardHere && con.isJSONListAccess(iterRange),
 		columnGuard: guardHere && con.guardsListColumn(iterRange, false),
 		builtGuard:  guardHere && iterRange.GetComprehensionExpr() != nil && con.hasListNullTest(iterRange),
-		anyOf: info.Predicate != nil && usesFieldsOf(info.Predicate, info.IterVar) &&
-			con.iterRangeYieldsJSON(iterRange, objectUse),
+		anyOf: info.Predicate != nil && (usesFieldsOf(info.Predicate, info.IterVar) &&
+			con.iterRangeYieldsJSON(iterRange, objectUse) ||
+			info.Type != ComprehensionExistsOne && !objectUse && con.comparesElementWithDynValue(expr)),
 	}
+}
+
+// comparesElementWithDynValue reports whether the predicate of the
+// comprehension expr, over a list of scalars, compares the element by == or
+// != with a dyn JSON value: the form for two values that can be null is NULL
+// where the value is missing, which EXISTS (... WHERE p) passes over and
+// NOT EXISTS (... WHERE NOT (p)) counts as true. Such an exists() below the
+// top, and such an all(), are written as an any-of, as over a list of objects
+// (conformance SPEC.md, "Missing keys and JSON null", Elements that lack a
+// field). It is called in the scope around the comprehension, and looks at
+// the comparisons recorded for it (converter.elementComparisons).
+func (con *converter) comparesElementWithDynValue(expr *exprpb.Expr) bool {
+	for _, other := range con.elementComparisons[expr.GetId()] {
+		if con.isDynJSONValue(other) {
+			return true
+		}
+	}
+	return false
 }
 
 // writeComprehensionGuarded writes what write writes, guarded as form says:

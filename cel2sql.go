@@ -569,6 +569,10 @@ type converter struct {
 	// foldedIterVars counts the names bound in iterVars by their ASCII lower
 	// case (setIterVarBinding).
 	foldedIterVars map[string]int
+	// elementComparisons holds, by the id of a comprehension, the operands
+	// compared by == or != with its iteration variable (recorded by
+	// renameFoldedLoopVars).
+	elementComparisons map[int64][]*exprpb.Expr
 	// outerBindings holds, for each iteration variable name, what it meant
 	// before each comprehension around the one being written bound it
 	// (inOuterScope).

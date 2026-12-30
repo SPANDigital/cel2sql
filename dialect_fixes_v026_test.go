@@ -7,6 +7,7 @@ import (
 
 	"github.com/spandigital/cel2sql/v4"
 	"github.com/spandigital/cel2sql/v4/dialect"
+	"github.com/spandigital/cel2sql/v4/dialect/mysql"
 	"github.com/spandigital/cel2sql/v4/dialect/postgres"
 	"github.com/spandigital/cel2sql/v4/dialect/spark"
 	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
@@ -55,4 +56,42 @@ func TestV026LoopNamesFoldedTogether(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, got, again, tc.expr)
 	}
+}
+
+// Over a list of scalars whose predicate compares the element with a dyn
+// value, exists() below the top is TRUE IN (SELECT p ...) and all() is
+// FALSE NOT IN (SELECT p ...), wherever it is (SPEC.md, "Missing keys and
+// JSON null", Elements that lack a field).
+func TestV026ElementBesideDynValue(t *testing.T) {
+	env, opts := v024Env(t)
+	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
+		// At the top exists() keeps EXISTS, which selects the same rows.
+		`labels.exists(x, x == doc.brand)`: {
+			postgres.New(): {sql: `EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS x WHERE CASE WHEN x IS NULL OR jsonb_typeof(doc->'brand') = 'null' THEN x IS NULL AND jsonb_typeof(doc->'brand') = 'null' ELSE x = doc->>'brand' END)`},
+		},
+		`!labels.exists(x, x == doc.brand)`: {
+			postgres.New(): {sql: `NOT (CASE WHEN labels IS NOT NULL THEN TRUE IN (SELECT CASE WHEN x IS NULL OR jsonb_typeof(doc->'brand') = 'null' THEN x IS NULL AND jsonb_typeof(doc->'brand') = 'null' ELSE x = doc->>'brand' END FROM jsonb_array_elements_text(labels) AS x) END)`},
+			mysql.New():    {sql: `NOT (CASE WHEN labels IS NOT NULL THEN TRUE IN (SELECT CASE WHEN x.value IS NULL OR JSON_TYPE(doc->'$.brand') = 'NULL' THEN x.value IS NULL AND JSON_TYPE(doc->'$.brand') = 'NULL' ELSE x.value = doc->>'$.brand' END FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS x) END)`},
+			// Spark's exists() is three-valued already.
+			spark.New(): {sql: `NOT exists(from_json(labels, 'ARRAY<STRING>'), x -> CASE WHEN x IS NULL OR schema_of_variant(variant_get(parse_json(doc), '$.brand')) = 'VOID' THEN x IS NULL AND schema_of_variant(variant_get(parse_json(doc), '$.brand')) = 'VOID' ELSE x = get_json_object(doc, '$.brand') END)`},
+		},
+		// all() at the top; on MySQL the any-of is bare at the top.
+		`labels.all(x, x != doc.brand)`: {
+			postgres.New(): {sql: `CASE WHEN labels IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN x IS NULL OR jsonb_typeof(doc->'brand') = 'null' THEN NOT (x IS NULL AND jsonb_typeof(doc->'brand') = 'null') ELSE x != doc->>'brand' END FROM jsonb_array_elements_text(labels) AS x) END`},
+			mysql.New():    {sql: `CASE WHEN labels IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN x.value IS NULL OR JSON_TYPE(doc->'$.brand') = 'NULL' THEN NOT (x.value IS NULL AND JSON_TYPE(doc->'$.brand') = 'NULL') ELSE x.value != doc->>'$.brand' END FROM JSON_TABLE(labels, '$[*]' COLUMNS(value TEXT PATH '$')) AS x) END`},
+		},
+		// Below the top without a guard: MySQL compares the any-of with TRUE.
+		`(["a", "b"].exists(x, x == doc.brand) ? 1 : 0) == 1`: {
+			postgres.New(): {sql: `(CASE TRUE IN (SELECT CASE WHEN x IS NULL OR jsonb_typeof(doc->'brand') = 'null' THEN x IS NULL AND jsonb_typeof(doc->'brand') = 'null' ELSE x = doc->>'brand' END FROM UNNEST(ARRAY['a', 'b']) AS x) WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1`},
+			mysql.New():    {sql: `(CASE (TRUE IN (SELECT CASE WHEN x.value IS NULL OR JSON_TYPE(doc->'$.brand') = 'NULL' THEN x.value IS NULL AND JSON_TYPE(doc->'$.brand') = 'NULL' ELSE x.value = doc->>'$.brand' END FROM JSON_TABLE(JSON_ARRAY('a', 'b'), '$[*]' COLUMNS(value TEXT PATH '$')) AS x)) = TRUE WHEN TRUE THEN 1 WHEN FALSE THEN 0 END) = 1`},
+		},
+		// A literal or a column beside the element keeps the forms from before.
+		`!labels.exists(x, x == "a")`: {
+			postgres.New(): {sql: `NOT (CASE WHEN labels IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS x WHERE x = 'a') END)`},
+		},
+		// exists_one() keeps its form.
+		`labels.exists_one(x, x == doc.brand)`: {
+			postgres.New(): {sql: `(SELECT COUNT(*) FROM jsonb_array_elements_text(labels) AS x WHERE CASE WHEN x IS NULL OR jsonb_typeof(doc->'brand') = 'null' THEN x IS NULL AND jsonb_typeof(doc->'brand') = 'null' ELSE x = doc->>'brand' END) = 1`},
+		},
+	})
 }
