@@ -74,7 +74,7 @@ func main() {
 ✅ **Multi-Dialect**: PostgreSQL, MySQL, SQLite, DuckDB, BigQuery, Apache Spark SQL, and OpenSearch SQL from a single API
 ✅ **Type-Safe**: Catch errors at compile time, not runtime
 ✅ **Rich Features**: JSON/JSONB, arrays, regex, timestamps, and more
-✅ **Well-Tested**: passes all 389 cases (2611 of 2611 case and dialect units, 100%) of the shared [conformance suite](https://github.com/SPANDigital/cel2sql-conformance), with the SQL run on real databases
+✅ **Well-Tested**: passes every case of the shared [conformance suite](https://github.com/SPANDigital/cel2sql-conformance), with the SQL run on real databases
 ✅ **Easy to Use**: Simple API, comprehensive documentation
 ✅ **Secure by Default**: Built-in protections against SQL injection and ReDoS attacks
 ✅ **Performance Tracked**: [Continuous benchmark monitoring](https://spandigital.github.io/cel2sql/dev/bench/) to prevent regressions
