@@ -42,3 +42,15 @@ func ValidateFieldName(name, dialectName string, maxLen int, nameRE *regexp.Rege
 
 	return nil
 }
+
+// Words returns the set of the whitespace-separated words of list, lowercased.
+// Each dialect keeps its reserved-word list as text copied from the
+// conformance suite's SPEC.md, appendix "Reserved words".
+func Words(list string) map[string]bool {
+	fields := strings.Fields(list)
+	set := make(map[string]bool, len(fields))
+	for _, w := range fields {
+		set[strings.ToLower(w)] = true
+	}
+	return set
+}

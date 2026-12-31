@@ -12,36 +12,21 @@ var (
 	// identifiers but we restrict to the unquoted form for safety.
 	fieldNameRegexp = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
-	// reservedSQLKeywords contains Spark SQL reserved keywords.
-	// Source: Apache Spark docs (sql-ref-ansi-compliance.html#sql-keywords)
-	// plus the standard SQL set already covered by other dialects. Lowercased.
-	reservedSQLKeywords = map[string]bool{
-		"all": true, "alter": true, "and": true, "anti": true, "any": true,
-		"array": true, "as": true, "asc": true, "between": true, "both": true,
-		"by": true, "case": true, "cast": true, "check": true, "cluster": true,
-		"collate": true, "column": true, "create": true, "cross": true,
-		"cube": true, "current": true, "current_date": true, "current_time": true,
-		"current_timestamp": true, "current_user": true, "default": true,
-		"delete": true, "desc": true, "describe": true, "distinct": true,
-		"drop": true, "else": true, "end": true, "escape": true, "except": true,
-		"exists": true, "false": true, "fetch": true, "filter": true,
-		"for": true, "foreign": true, "from": true, "full": true, "function": true,
-		"grant": true, "group": true, "grouping": true, "having": true,
-		"hour": true, "in": true, "inner": true, "insert": true, "intersect": true,
-		"interval": true, "into": true, "is": true, "join": true, "lateral": true,
-		"leading": true, "left": true, "like": true, "limit": true, "local": true,
-		"map": true, "minute": true, "month": true, "natural": true, "no": true,
-		"not": true, "null": true, "of": true, "on": true, "only": true,
-		"or": true, "order": true, "outer": true, "overlaps": true, "primary": true,
-		"references": true, "right": true, "rollup": true, "row": true,
-		"rows": true, "second": true, "select": true, "semi": true,
-		"session_user": true, "set": true, "some": true, "struct": true,
-		"table": true, "tablesample": true, "then": true, "time": true,
-		"to": true, "trailing": true, "true": true, "union": true, "unique": true,
-		"unknown": true, "update": true, "user": true, "using": true,
-		"values": true, "when": true, "where": true, "window": true, "with": true,
-		"year": true,
-	}
+	// reservedSQLKeywords is the Spark list of the conformance suite's SPEC.md,
+	// appendix "Reserved words" (83 words, suite v0.30.0): a field name or an
+	// iteration variable on it is refused, matched ignoring case; any other word is
+	// accepted. The text is copied from SPEC.md as it stands, and
+	// conformance/reserved_words_test.go checks that it still equals the appendix.
+	reservedSQLKeywords = identsafe.Words(`
+all and any as authorization both call case cast check collate collation collations
+column constraint create cross current_date current_path current_schema current_time
+current_timestamp current_user distinct else end escape except execute false fetch
+filter for foreign from full grant group having in inner intersect into is join lateral
+leading left localtime natural not null offset on only or order outer overlaps
+percentile_cont percentile_disc primary recursive references right select session_user
+some sql table then time to trailing union unique unknown user using when where with
+within
+`)
 )
 
 // validateFieldName validates that a field name follows Spark naming conventions.

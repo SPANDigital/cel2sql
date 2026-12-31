@@ -16,30 +16,22 @@ var (
 	// fieldNameRegexp validates PostgreSQL identifier format
 	fieldNameRegexp = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
-	// reservedSQLKeywords contains SQL keywords that should not be used as unquoted identifiers
-	reservedSQLKeywords = map[string]bool{
-		"all": true, "analyse": true, "analyze": true, "and": true, "any": true,
-		"array": true, "as": true, "asc": true, "asymmetric": true, "both": true,
-		"case": true, "cast": true, "check": true, "collate": true, "column": true,
-		"constraint": true, "create": true, "cross": true, "current_catalog": true,
-		"current_date": true, "current_role": true, "current_time": true,
-		"current_timestamp": true, "current_user": true, "default": true,
-		"deferrable": true, "desc": true, "distinct": true, "do": true, "else": true,
-		"end": true, "except": true, "false": true, "fetch": true, "for": true,
-		"foreign": true, "from": true, "grant": true, "group": true, "having": true,
-		"in": true, "initially": true, "inner": true, "intersect": true, "into": true,
-		"is": true, "join": true, "leading": true, "left": true, "like": true,
-		"limit": true, "localtime": true, "localtimestamp": true, "natural": true,
-		"not": true, "null": true, "offset": true, "on": true, "only": true,
-		"or": true, "order": true, "outer": true, "overlaps": true, "placing": true,
-		"primary": true, "references": true, "returning": true, "right": true,
-		"select": true, "session_user": true, "similar": true, "some": true,
-		"symmetric": true, "table": true, "then": true, "to": true, "trailing": true,
-		"true": true, "union": true, "unique": true, "user": true, "using": true,
-		"variadic": true, "when": true, "where": true, "window": true, "with": true,
-		// Additional keywords that commonly cause issues
-		"alter": true, "delete": true, "drop": true, "insert": true, "update": true,
-	}
+	// reservedSQLKeywords is the PostgreSQL list of the conformance suite's SPEC.md,
+	// appendix "Reserved words" (101 words, suite v0.30.0): a field name or an
+	// iteration variable on it is refused, matched ignoring case; any other word is
+	// accepted. The text is copied from SPEC.md as it stands, and
+	// conformance/reserved_words_test.go checks that it still equals the appendix.
+	reservedSQLKeywords = identsafe.Words(`
+all analyse analyze and any array as asc asymmetric authorization binary both case cast
+check collate collation column concurrently constraint create cross current_catalog
+current_date current_role current_schema current_time current_timestamp current_user
+default deferrable desc distinct do else end except false fetch for foreign freeze from
+full grant group having ilike in initially inner intersect into is isnull join lateral
+leading left like limit localtime localtimestamp natural not notnull null offset on only
+or order outer overlaps placing primary references returning right select session_user
+similar some symmetric system_user table tablesample then to trailing true union unique
+user using variadic verbose when where window with
+`)
 )
 
 // validateFieldName validates that a field name follows PostgreSQL naming conventions

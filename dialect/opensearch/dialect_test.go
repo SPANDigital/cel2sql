@@ -239,7 +239,12 @@ func TestValidateFieldName(t *testing.T) {
 	require.NoError(t, d.ValidateFieldName("host"))
 	require.NoError(t, d.ValidateFieldName("message"))
 	require.Error(t, d.ValidateFieldName("select"))
-	require.Error(t, d.ValidateFieldName("timestamp"))
+	// SPEC.md, "Reserved words": function names such as timestamp and month are
+	// fields on OpenSearch, and score is on its list.
+	require.NoError(t, d.ValidateFieldName("timestamp"))
+	require.NoError(t, d.ValidateFieldName("month"))
+	require.Error(t, d.ValidateFieldName("score"))
+	require.Error(t, d.ValidateFieldName("SCORE"))
 	require.Error(t, d.ValidateFieldName("bad-name"))
 	require.Error(t, d.ValidateFieldName(""))
 }
