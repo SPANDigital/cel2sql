@@ -12,28 +12,34 @@ var (
 	// identifiers, so only names that are valid bare identifiers are accepted.
 	fieldNameRegexp = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
-	// reservedSQLKeywords contains the keywords of the OpenSearch SQL grammar
-	// (OpenSearchSQLLexer.g4) that cannot be used as a bare identifier. The
-	// grammar's keywordsCanBeId rule lets function names such as nested, score,
-	// query and type-ish words such as host or message be used as field names,
-	// so those are deliberately absent.
-	reservedSQLKeywords = map[string]bool{
-		"all": true, "and": true, "as": true, "asc": true, "between": true,
-		"boolean": true, "by": true, "case": true, "cast": true, "cross": true,
-		"date": true, "datetime": true, "day": true, "delete": true, "desc": true,
-		"describe": true, "distinct": true, "double": true, "else": true, "end": true,
-		"escape": true, "exists": true, "false": true, "first": true, "float": true,
-		"from": true, "group": true, "having": true, "hour": true, "in": true,
-		"inner": true, "int": true, "integer": true, "interval": true, "is": true,
-		"join": true, "last": true, "left": true, "like": true, "limit": true,
-		"long": true, "match": true, "microsecond": true, "minus": true, "minute": true,
-		"missing": true, "month": true, "natural": true, "not": true, "null": true,
-		"nulls": true, "on": true, "or": true, "order": true, "outer": true,
-		"over": true, "partition": true, "quarter": true, "regexp": true, "right": true,
-		"second": true, "select": true, "show": true, "string": true, "then": true,
-		"time": true, "timestamp": true, "true": true, "union": true, "using": true,
-		"week": true, "when": true, "where": true, "year": true,
-	}
+	// reservedSQLKeywords is the OpenSearch list of the conformance suite's SPEC.md,
+	// appendix "Reserved words" (163 words, suite v0.30.0): a field name or an
+	// iteration variable on it is refused, matched ignoring case; any other word is
+	// accepted. The text is copied from SPEC.md as it stands, and
+	// conformance/reserved_words_test.go checks that it still equals the appendix.
+	reservedSQLKeywords = identsafe.Words(`
+all allow_leading_wildcard analyze_wildcard analyzer and as asc
+auto_generate_synonyms_phrase_query between boolean boost by case case_insensitive cast
+columns cross cutoff_frequency date_histogram day_hour day_microsecond day_minute
+day_second default_field default_operator delete dense_rank desc describe distinct div
+double else enable_position_increments end escape exclude exists extended_stats extract
+false fields filter flags float from fuzziness fuzzy_max_expansions fuzzy_prefix_length
+fuzzy_rewrite fuzzy_transpositions geo_bounding_box geo_cell geo_distance
+geo_distance_range geo_intersects geo_polygon get_format group having highlight
+histogram hour_microsecond hour_minute hour_second in in_terms include inner int integer
+interval is join lenient like limit long low_freq_operator match match_bool_prefix
+match_phrase match_phrase_prefix match_query matchphrase matchphrasequery matchquery
+max_determinized_states max_expansions minimum_should_match minus minute_microsecond
+minute_second missing multi_match multimatch multimatchquery natural not null nulls
+offset on operator or order outer over partition percentile percentile_approx
+percentiles phrase_slop position post_tags pre_tags prefix_length query query_string
+quote_analyzer quote_field_suffix range rank regexp regexp_query reverse_nested rewrite
+row_number score score_query scorequery second_microsecond select show
+simple_query_string slop stats std stddev stddev_pop stddev_samp string tables term
+terms then tie_breaker time_zone timestampadd timestampdiff tophits true union using
+var_pop var_samp variance when where wildcard_query wildcardquery year_month
+zero_terms_query
+`)
 )
 
 // validateFieldName validates that a field name is a bare OpenSearch SQL

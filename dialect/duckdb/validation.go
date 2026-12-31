@@ -10,30 +10,22 @@ var (
 	// fieldNameRegexp validates DuckDB identifier format.
 	fieldNameRegexp = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
-	// reservedSQLKeywords contains DuckDB reserved keywords.
-	reservedSQLKeywords = map[string]bool{
-		"all": true, "alter": true, "analyse": true, "analyze": true, "and": true,
-		"any": true, "array": true, "as": true, "asc": true, "asymmetric": true,
-		"between": true, "both": true, "case": true, "cast": true, "check": true,
-		"collate": true, "column": true, "constraint": true, "create": true,
-		"cross": true, "current_catalog": true, "current_date": true,
-		"current_role": true, "current_schema": true, "current_time": true,
-		"current_timestamp": true, "current_user": true, "default": true,
-		"deferrable": true, "desc": true, "distinct": true, "do": true,
-		"else": true, "end": true, "except": true, "exists": true, "false": true,
-		"fetch": true, "for": true, "foreign": true, "from": true, "full": true,
-		"grant": true, "group": true, "having": true, "in": true, "initially": true,
-		"inner": true, "intersect": true, "into": true, "is": true, "isnull": true,
-		"join": true, "lateral": true, "leading": true, "left": true, "like": true,
-		"limit": true, "localtime": true, "localtimestamp": true, "natural": true,
-		"not": true, "notnull": true, "null": true, "offset": true, "on": true,
-		"only": true, "or": true, "order": true, "outer": true, "overlaps": true,
-		"placing": true, "primary": true, "references": true, "returning": true,
-		"right": true, "select": true, "session_user": true, "similar": true,
-		"some": true, "symmetric": true, "table": true, "then": true, "to": true,
-		"trailing": true, "true": true, "union": true, "unique": true, "using": true,
-		"variadic": true, "when": true, "where": true, "window": true, "with": true,
-	}
+	// reservedSQLKeywords is the DuckDB list of the conformance suite's SPEC.md,
+	// appendix "Reserved words" (105 words, suite v0.30.0): a field name or an
+	// iteration variable on it is refused, matched ignoring case; any other word is
+	// accepted. The text is copied from SPEC.md as it stands, and
+	// conformance/reserved_words_test.go checks that it still equals the appendix.
+	reservedSQLKeywords = identsafe.Words(`
+all analyse analyze and anti any array as asc asof asymmetric at authorization binary
+both by case cast check collate collation column concurrently constraint create cross
+default deferrable desc describe distinct do else end except false fetch for foreign
+freeze from full glob group having ilike in initially inner intersect into is isnull
+join lambda lateral leading left like limit natural not notnull null offset on only or
+order outer overlaps pivot pivot_longer pivot_wider placing positional primary qualify
+references returning right select semi show similar some summarize symmetric table
+tablesample then to trailing true union unique unpack unpivot using variadic verbose
+when where window with
+`)
 )
 
 // validateFieldName validates that a field name follows DuckDB naming conventions.

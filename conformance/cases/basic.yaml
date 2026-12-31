@@ -584,3 +584,39 @@
   rows:
     dataset: people
     ids: [1, 3]
+
+- id: basic/field_named_hour
+  note: |-
+    A variable whose column is named hour. hour is on no dialect's list of reserved words (SPEC.md, "Reserved words"), and a field name off the list must be accepted, so every dialect converts and writes the name bare. Spark reserves hour in no mode, and OpenSearch's grammar takes it as a name, the name of a function: hour > 12 runs on its current engine (3.5.0). people.hour is 9, 13 and 18 on rows 1 to 3 and NULL elsewhere, so rows 2 and 3 are selected. Before v0.30.0 the suite named no list of reserved words, and every library's lists held hour on Spark and OpenSearch: every library refused the field on OpenSearch, and three on Spark.
+  cel: hour > 12
+  env: keywords
+  sql:
+    postgresql: hour > 12
+    mysql: hour > 12
+    sqlite: hour > 12
+    duckdb: hour > 12
+    bigquery: hour > 12
+    spark: hour > 12
+    opensearch: hour > 12
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: basic/field_named_score
+  note: |-
+    A variable whose column is named score. score is on OpenSearch's list of reserved words alone, a keyword of the SQL plugin's grammar that its current engine does not take as a name (SPEC.md, "Reserved words"): WHERE score = 7 fails on the current engine, and the plugin falls back to its legacy engine, which the suite does not rely on (SPEC.md, "OpenSearch"; 3.5.0). So conversion fails with invalid-field-name on OpenSearch. Every other dialect converts. people.score is 5, 7 and 9 on rows 1 to 3 and NULL elsewhere, so row 2 is selected. Before v0.30.0 the suite named no list of reserved words, and no library's list for OpenSearch held score.
+  cel: score == 7
+  env: keywords
+  sql:
+    postgresql: score = 7
+    mysql: score = 7
+    sqlite: score = 7
+    duckdb: score = 7
+    bigquery: score = 7
+    spark: score = 7
+  error:
+    kind: invalid-field-name
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]

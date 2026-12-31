@@ -1,10 +1,10 @@
 // Package conformance_test runs the shared cel2sql conformance suite against
 // this library.
 //
-// The suite is data: cases/, environments.yaml and fixtures/ are a pinned copy
-// of https://github.com/SPANDigital/cel2sql-conformance at the ref recorded in
-// VERSION (see scripts/sync-conformance.sh). Its SPEC.md is normative; this
-// runner follows it. The cases this library is known to fail are listed in
+// The suite is data: cases/, environments.yaml, fixtures/ and SPEC.md are a
+// pinned copy of https://github.com/SPANDigital/cel2sql-conformance at the ref
+// recorded in VERSION (see scripts/sync-conformance.sh). Its SPEC.md is
+// normative; this runner follows it. The cases this library is known to fail are listed in
 // gaps.yaml, which belongs to this repository and is never overwritten by a
 // sync.
 package conformance_test

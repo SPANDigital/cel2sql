@@ -4,8 +4,10 @@
 #   scripts/sync-conformance.sh [ref]
 #
 # ref is a tag or a commit of the suite repository; the default is the ref in
-# conformance/VERSION. Replaces conformance/cases, conformance/environments.yaml
-# and conformance/fixtures, and writes the ref to conformance/VERSION.
+# conformance/VERSION. Replaces conformance/cases, conformance/environments.yaml,
+# conformance/fixtures and conformance/SPEC.md, and writes the ref to
+# conformance/VERSION. SPEC.md is copied for the tests that check data taken
+# from it (conformance/reserved_words_test.go).
 # conformance/gaps.yaml is never touched.
 #
 # CONFORMANCE_REPO overrides where the suite is fetched from.
@@ -24,10 +26,10 @@ git init -q "$tmp/suite"
 git -C "$tmp/suite" fetch -q --depth 1 "$repo" "$ref"
 git -C "$tmp/suite" checkout -q FETCH_HEAD
 
-for path in cases environments.yaml fixtures; do
+for path in cases environments.yaml fixtures SPEC.md; do
 	[ -e "$tmp/suite/$path" ] || { echo "sync-conformance: $path is missing at $ref" >&2; exit 1; }
 done
-for path in cases environments.yaml fixtures; do
+for path in cases environments.yaml fixtures SPEC.md; do
 	rm -rf "${dest:?}/$path"
 	cp -R "$tmp/suite/$path" "$dest/$path"
 done

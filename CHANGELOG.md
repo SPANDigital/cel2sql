@@ -1,6 +1,11 @@
 # Changelog
 
 ## [Unreleased]
+### Changed
+- **BEHAVIOUR CHANGE: the reserved words each dialect refuses are now the lists of the conformance suite's SPEC.md** (appendix "Reserved words", suite v0.30.0), checked on the engines: PostgreSQL 101 words, MySQL 264, SQLite 63, DuckDB 105, BigQuery 97, Spark 83, OpenSearch 163. A field name or a comprehension loop variable on its dialect's list fails with `ErrInvalidFieldName` (case ignored); any other word is accepted. **Newly rejected**, for example: `system_user`, `lateral`, `ilike`, `full`, `tablesample` on PostgreSQL; `qualify`, `lateral`, `window`, `rank`, `row_number`, `over` on MySQL; `qualify`, `pivot`, `asof`, `glob` on DuckDB; `qualify`, `graph_table` on BigQuery; `offset`, `recursive`, `execute` on Spark; `score`, `query`, `match_phrase`, `filter` and about 100 other search keywords on OpenSearch. **Newly accepted**, for example: `update`, `insert`, `delete`, `drop`, `alter` on PostgreSQL; `hour`, `minute`, `month`, `year`, `update`, `map`, `struct` on Spark; `hour`, `month`, `date`, `timestamp`, `left` on OpenSearch; `current_date`, `exists`, `grant` on DuckDB; and 83 SQLite keywords that SQLite takes as names, such as `key`, `action`, `replace`, `plan`. **Who is affected:** callers whose column, field or loop-variable names are such words. Keys of JSON values (map index keys) keep the earlier generic check.
+- `ReservedKeywords()` of each built-in dialect returns the new list. Go API compatible: no interface or function signature changed; `identsafe.Words` is internal.
+- `scripts/sync-conformance.sh` also copies the suite's `SPEC.md` to `conformance/SPEC.md`, against which `conformance/reserved_words_test.go` checks every dialect's list.
+- **Conformance suite updated to v0.30.0**: 644 cases. The runner builds the new `keywords` environment. Loop variables were already checked before a comprehension over an empty list is folded (SPEC.md "Empty lists", "Names come first"). `conformance/gaps.yaml` is empty.
 
 ## [4.27.0] - 2026-12-31
 ### Changed

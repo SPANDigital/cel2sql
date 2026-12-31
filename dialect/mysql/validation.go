@@ -15,57 +15,38 @@ var (
 	// fieldNameRegexp validates MySQL identifier format.
 	fieldNameRegexp = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
-	// reservedSQLKeywords contains MySQL reserved keywords.
-	reservedSQLKeywords = map[string]bool{
-		"accessible": true, "add": true, "all": true, "alter": true, "analyze": true,
-		"and": true, "as": true, "asc": true, "asensitive": true, "before": true,
-		"between": true, "bigint": true, "binary": true, "blob": true, "both": true,
-		"by": true, "call": true, "cascade": true, "case": true, "change": true,
-		"char": true, "character": true, "check": true, "collate": true, "column": true,
-		"condition": true, "constraint": true, "continue": true, "convert": true,
-		"create": true, "cross": true, "current_date": true, "current_time": true,
-		"current_timestamp": true, "current_user": true, "cursor": true, "database": true,
-		"databases": true, "day_hour": true, "day_microsecond": true, "day_minute": true,
-		"day_second": true, "dec": true, "decimal": true, "declare": true, "default": true,
-		"delayed": true, "delete": true, "desc": true, "describe": true, "deterministic": true,
-		"distinct": true, "distinctrow": true, "div": true, "double": true, "drop": true,
-		"dual": true, "each": true, "else": true, "elseif": true, "enclosed": true,
-		"escaped": true, "exists": true, "exit": true, "explain": true, "false": true,
-		"fetch": true, "float": true, "float4": true, "float8": true, "for": true,
-		"force": true, "foreign": true, "from": true, "fulltext": true, "grant": true,
-		"group": true, "having": true, "high_priority": true, "hour_microsecond": true,
-		"hour_minute": true, "hour_second": true, "if": true, "ignore": true, "in": true,
-		"index": true, "infile": true, "inner": true, "inout": true, "insensitive": true,
-		"insert": true, "int": true, "int1": true, "int2": true, "int3": true,
-		"int4": true, "int8": true, "integer": true, "interval": true, "into": true,
-		"is": true, "iterate": true, "join": true, "key": true, "keys": true,
-		"kill": true, "leading": true, "leave": true, "left": true, "like": true,
-		"limit": true, "linear": true, "lines": true, "load": true, "localtime": true,
-		"localtimestamp": true, "lock": true, "long": true, "longblob": true,
-		"longtext": true, "loop": true, "low_priority": true, "match": true,
-		"mediumblob": true, "mediumint": true, "mediumtext": true, "middleint": true,
-		"minute_microsecond": true, "minute_second": true, "mod": true, "modifies": true,
-		"natural": true, "not": true, "null": true, "numeric": true, "on": true,
-		"optimize": true, "option": true, "optionally": true, "or": true, "order": true,
-		"out": true, "outer": true, "outfile": true, "precision": true, "primary": true,
-		"procedure": true, "purge": true, "range": true, "read": true, "reads": true,
-		"real": true, "references": true, "regexp": true, "release": true, "rename": true,
-		"repeat": true, "replace": true, "require": true, "restrict": true, "return": true,
-		"revoke": true, "right": true, "rlike": true, "schema": true, "schemas": true,
-		"second_microsecond": true, "select": true, "sensitive": true, "separator": true,
-		"set": true, "show": true, "signal": true, "smallint": true, "spatial": true,
-		"specific": true, "sql": true, "sqlexception": true, "sqlstate": true,
-		"sqlwarning": true, "sql_big_result": true, "sql_calc_found_rows": true,
-		"sql_small_result": true, "ssl": true, "starting": true, "straight_join": true,
-		"table": true, "terminated": true, "then": true, "tinyblob": true, "tinyint": true,
-		"tinytext": true, "to": true, "trailing": true, "trigger": true, "true": true,
-		"undo": true, "union": true, "unique": true, "unlock": true, "unsigned": true,
-		"update": true, "usage": true, "use": true, "using": true, "utc_date": true,
-		"utc_time": true, "utc_timestamp": true, "values": true, "varbinary": true,
-		"varchar": true, "varcharacter": true, "varying": true, "when": true,
-		"where": true, "while": true, "with": true, "write": true, "xor": true,
-		"year_month": true, "zerofill": true,
-	}
+	// reservedSQLKeywords is the MySQL list of the conformance suite's SPEC.md,
+	// appendix "Reserved words" (264 words, suite v0.30.0): a field name or an
+	// iteration variable on it is refused, matched ignoring case; any other word is
+	// accepted. The text is copied from SPEC.md as it stands, and
+	// conformance/reserved_words_test.go checks that it still equals the appendix.
+	reservedSQLKeywords = identsafe.Words(`
+accessible add all alter analyze and as asc asensitive before between bigint binary blob
+both by call cascade case change char character check collate column condition
+constraint continue convert create cross cube cume_dist current_date current_time
+current_timestamp current_user cursor database databases day_hour day_microsecond
+day_minute day_second dec decimal declare default delayed delete dense_rank desc
+describe deterministic distinct distinctrow div double drop dual each else elseif empty
+enclosed escaped except exists exit explain false fetch first_value float float4 float8
+for force foreign from fulltext function generated get grant group grouping groups
+having high_priority hour_microsecond hour_minute hour_second if ignore in index infile
+inner inout insensitive insert int int1 int2 int3 int4 int8 integer intersect interval
+into io_after_gtids io_before_gtids is iterate join json_table key keys kill lag
+last_value lateral lead leading leave left like limit linear lines load localtime
+localtimestamp lock long longblob longtext loop low_priority master_bind
+master_ssl_verify_server_cert match maxvalue mediumblob mediumint mediumtext middleint
+minute_microsecond minute_second mod modifies natural no_write_to_binlog not nth_value
+ntile null numeric of on optimize optimizer_costs option optionally or order out outer
+outfile over partition percent_rank precision primary procedure purge qualify range rank
+read read_write reads real recursive references regexp release rename repeat replace
+require resignal restrict return revoke right rlike row row_number rows schema schemas
+second_microsecond select sensitive separator set show signal smallint spatial specific
+sql sql_big_result sql_calc_found_rows sql_small_result sqlexception sqlstate sqlwarning
+ssl starting stored straight_join system table tablesample terminated then tinyblob
+tinyint tinytext to trailing trigger true undo union unique unlock unsigned update usage
+use using utc_date utc_time utc_timestamp values varbinary varchar varcharacter varying
+virtual when where while window with write xor year_month zerofill
+`)
 )
 
 // validateLoopVariableName validates a loop variable's name as

@@ -42,6 +42,9 @@
       "height": {
         "type": "double"
       },
+      "hour": {
+        "type": "long"
+      },
       "id": {
         "type": "long"
       },
@@ -105,6 +108,9 @@
       "scheduled_at": {
         "type": "date",
         "format": "strict_date_hour_minute_second"
+      },
+      "score": {
+        "type": "long"
       },
       "scores": {
         "type": "long"

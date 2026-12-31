@@ -52,11 +52,12 @@ const (
 	envUnsigned    = "unsigned"
 	envRowLists    = "row-lists"
 	envAliased     = "aliased"
+	envKeywords    = "keywords"
 )
 
 // buildEnv builds the named environment.
 //
-//   - default, unsigned, aliased: the declared variables and functions, mapped to
+//   - default, unsigned, aliased, keywords: the declared variables and functions, mapped to
 //     cel-go types.
 //   - sql-datetime: testutil.NewTimestampEnv, which SPEC.md names as the
 //     reference declaration; the variables listed in the suite are then checked
@@ -79,7 +80,7 @@ func buildEnv(name string, spec environment, stringsExt bool) (*builtEnv, error)
 	var built builtEnv
 	var err error
 	switch name {
-	case envDefault, envUnsigned, envProduct, envRowLists, envAliased:
+	case envDefault, envUnsigned, envProduct, envRowLists, envAliased, envKeywords:
 		opts, declErr := variableDecls(spec.Variables)
 		if declErr != nil {
 			return nil, declErr
