@@ -128,3 +128,12 @@ aliased:
   column_aliases:
     nick: name
     alt: name_1
+
+# Columns of `people` whose names are words that libraries refused as a field
+# name, for the rules of SPEC.md, "Reserved words": `hour` is on no published
+# list, and `score` is on OpenSearch's alone.
+keywords:
+  dataset: people
+  variables:
+    hour: int
+    score: int

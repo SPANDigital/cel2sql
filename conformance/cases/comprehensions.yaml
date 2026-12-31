@@ -1312,7 +1312,7 @@
 
 - id: comprehensions/unread_loop_variable_reserved_on_opensearch
   note: |-
-    A loop variable named month, which the predicate never reads. CEL takes month as a name. It is a reserved word on Spark and OpenSearch in the keyword lists of every library, and on neither PostgreSQL, MySQL, SQLite, DuckDB nor BigQuery. OpenSearch writes exists() over a literal list as (1 = 1 OR 1 = 1), which holds no name, but the name is checked where the comprehension binds it and not where the SQL writes it (SPEC.md, "Limits", "Identifier length"), so conversion fails with invalid-field-name on OpenSearch and on Spark. Spark runs month -> TRUE as a lambda (3.5.3 and 4.3.0, with and without ANSI mode), and the name is refused there by the libraries' keyword list for Spark. The other dialects convert, and every row is selected. Before v0.29.0 the suite did not say whether a loop variable that the body never reads meets the name rules, and a library did not check such a name against its list of reserved words. A library converted it on OpenSearch, where its SQL holds no name.
+    A loop variable named month, which the predicate never reads. CEL takes month as a name. month is on no dialect's list of reserved words (SPEC.md, "Reserved words"): Spark reserves it in no mode, and OpenSearch's SQL grammar takes it as a name, the name of a function. A name off the list must be accepted, so every dialect converts. OpenSearch writes exists() over a literal list as (1 = 1 OR 1 = 1), which holds no name; Spark runs month -> TRUE as a lambda (3.5.3 and 4.3.0, with and without ANSI mode). Every row is selected. Before v0.30.0 the case expected invalid-field-name on Spark and OpenSearch, where every library's list held month, and the suite named no list; v0.30.0 published one per dialect and corrected the case, whose id is kept. Before v0.29.0 the suite did not say whether a loop variable that the body never reads meets the name rules.
   cel: '[1, 2].exists(month, true)'
   env: default
   sql:
@@ -1322,9 +1322,8 @@
     sqlite: EXISTS (SELECT 1 FROM json_each(json_array(1, 2)) AS month WHERE TRUE)
     duckdb: EXISTS (SELECT 1 FROM UNNEST([1, 2]) AS _t(month) WHERE TRUE)
     bigquery: EXISTS (SELECT 1 FROM UNNEST([1, 2]) AS month WHERE TRUE)
-  error:
-    kind: invalid-field-name
-    dialects: [spark, opensearch]
+    spark: exists(array(1, 2), month -> TRUE)
+    opensearch: (1 = 1 OR 1 = 1)
   rows:
     dataset: people
     ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
@@ -1513,6 +1512,241 @@
   error:
     kind: invalid-field-name
     dialects: [postgresql, mysql, bigquery]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: comprehensions/empty_list_exists_reserved_loop_variable
+  note: |-
+    exists() over an empty literal list with a loop variable named user, which is on the lists of reserved words of PostgreSQL and Spark (SPEC.md, "Reserved words"). exists() over an empty list is false, and is written as the literal false is, but only after the iteration variable has passed the rules for a name (SPEC.md, "Empty lists", "Limits", "Identifier length"). So conversion fails with invalid-field-name on PostgreSQL and Spark, as [1, 2].exists(user, true) does (comprehensions/unread_loop_variable_reserved_keyword), though the constant holds no name: whether an expression converts does not depend on whether its list is empty. The other dialects write FALSE, and 1 = 0 on OpenSearch. Only row 3 is over 40. Before v0.30.0 the suite did not say whether a name is checked over an empty list.
+  cel: '[].exists(user, true) || age > 40'
+  env: default
+  sql:
+    mysql: FALSE OR age > 40
+    sqlite: FALSE OR age > 40
+    duckdb: FALSE OR age > 40
+    bigquery: FALSE OR age > 40
+    opensearch: 1 = 0 OR age > 40
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, spark]
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: comprehensions/empty_list_all_reserved_loop_variable
+  note: |-
+    all() over an empty literal list with a loop variable named user, which is on the lists of reserved words of PostgreSQL and Spark (SPEC.md, "Reserved words"). all() over an empty list is true whatever the predicate, and is written as the literal true is, TRUE, and 1 = 1 on OpenSearch, but only after the iteration variable has passed the rules for a name (SPEC.md, "Empty lists"). So conversion fails with invalid-field-name on PostgreSQL and Spark, as string_list.all(user, true) does (comprehensions/unread_loop_variable_reserved_keyword_all), and the other dialects write the constant. Only row 3 is over 40. Before v0.30.0 no case covered all() over an empty list, and the suite did not say whether a name is checked over one.
+  cel: '[].all(user, false) && age > 40'
+  env: default
+  sql:
+    mysql: TRUE AND age > 40
+    sqlite: TRUE AND age > 40
+    duckdb: TRUE AND age > 40
+    bigquery: TRUE AND age > 40
+    opensearch: 1 = 1 AND age > 40
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, spark]
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: comprehensions/empty_list_exists_one_loop_variable_past_postgresql_limit
+  note: |-
+    exists_one() over an empty literal list with a loop variable of 64 characters, one past PostgreSQL's limit of 63 bytes for an alias (SPEC.md, "Limits", "Identifier length"). exists_one() over an empty list is false, and is written as exists() over one is, but only after the iteration variable has passed the rules for a name (SPEC.md, "Empty lists"). So conversion fails with invalid-field-name on PostgreSQL, and the other dialects write FALSE, and 1 = 0 on OpenSearch. Only row 3 is over 40. Before v0.30.0 no case covered exists_one() over an empty list, and the suite did not say whether a name is checked over one.
+  cel: '[].exists_one(loop_variable_of_64_characters_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, true) || age > 40'
+  env: default
+  sql:
+    mysql: FALSE OR age > 40
+    sqlite: FALSE OR age > 40
+    duckdb: FALSE OR age > 40
+    bigquery: FALSE OR age > 40
+    spark: FALSE OR age > 40
+    opensearch: 1 = 0 OR age > 40
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql]
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: comprehensions/empty_list_map_reserved_loop_variable
+  note: |-
+    size() of map() of an empty literal list, with a loop variable named user, which is on the lists of reserved words of PostgreSQL and Spark (SPEC.md, "Reserved words"). map() of an empty list is the empty list, whose size is 0, written as the number on every dialect (SPEC.md, "Empty lists"), but only after the iteration variable has passed the rules for a name. So conversion fails with invalid-field-name on PostgreSQL and Spark, and the other dialects write 0 = 0, OpenSearch included. Only row 3 is over 40. Before v0.30.0 the suite did not say whether a name is checked over an empty list.
+  cel: |-
+    size([].map(user, user + "!")) == 0 && age > 40
+  env: default
+  sql:
+    mysql: 0 = 0 AND age > 40
+    sqlite: 0 = 0 AND age > 40
+    duckdb: 0 = 0 AND age > 40
+    bigquery: 0 = 0 AND age > 40
+    opensearch: 0 = 0 AND age > 40
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, spark]
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: comprehensions/empty_list_filter_loop_variable_past_postgresql_limit
+  note: |-
+    size() of filter() of an empty literal list, with a loop variable of 64 characters, one past PostgreSQL's limit of 63 bytes for an alias (SPEC.md, "Limits", "Identifier length"). filter() of an empty list is the empty list, whose size is 0, written as the number on every dialect (SPEC.md, "Empty lists"), but only after the iteration variable has passed the rules for a name. So conversion fails with invalid-field-name on PostgreSQL, and the other dialects write 0 = 0, OpenSearch included. Only row 3 is over 40. Before v0.30.0 the suite did not say whether a name is checked over an empty list.
+  cel: |-
+    size([].filter(loop_variable_of_64_characters_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, loop_variable_of_64_characters_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx != "a")) == 0 && age > 40
+  env: default
+  sql:
+    mysql: 0 = 0 AND age > 40
+    sqlite: 0 = 0 AND age > 40
+    duckdb: 0 = 0 AND age > 40
+    bigquery: 0 = 0 AND age > 40
+    spark: 0 = 0 AND age > 40
+    opensearch: 0 = 0 AND age > 40
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql]
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: comprehensions/reserved_word_system_user_loop_variable
+  note: |-
+    A loop variable named system_user, read in the predicate. system_user is on PostgreSQL's list of reserved words alone (SPEC.md, "Reserved words"), so conversion fails with invalid-field-name there: PostgreSQL 16 and 17 refuse AS system_user as a syntax error (16 made it reserved). Every other dialect takes the name and converts, and the engines select row 1, whose string_list is [a, b]. Before v0.30.0 the suite named no list of reserved words, and no library's list for PostgreSQL held system_user, so every library wrote SQL that PostgreSQL refuses.
+  cel: |-
+    string_list.exists(system_user, system_user == "b")
+  env: default
+  sql:
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS system_user WHERE system_user.value = 'b') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(string_list) AS system_user WHERE system_user.value = 'b')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(system_user) WHERE system_user = 'b')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS system_user WHERE system_user = 'b')
+    spark: |-
+      exists(string_list, system_user -> system_user = 'b')
+    opensearch: |-
+      string_list = 'b'
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: comprehensions/reserved_word_qualify_loop_variable
+  note: |-
+    A loop variable named qualify, read in the predicate. qualify is on the lists of reserved words of MySQL, DuckDB and BigQuery (SPEC.md, "Reserved words"), so conversion fails with invalid-field-name there. MySQL 8.4 refuses AS qualify as a syntax error, and 8.0, which does not reserve it, runs it; MySQL's list holds the words either version reserves. DuckDB refuses it (1.4.5, 1.5.6 and 2.0.0). PostgreSQL, SQLite, Spark and OpenSearch convert, and the engines select row 1, whose string_list is [a, b]. Before v0.30.0 the suite named no list of reserved words, and no library's list held qualify on MySQL, DuckDB or BigQuery.
+  cel: |-
+    string_list.exists(qualify, qualify == "b")
+  env: default
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS qualify WHERE qualify = 'b')
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(string_list) AS qualify WHERE qualify.value = 'b')
+    spark: |-
+      exists(string_list, qualify -> qualify = 'b')
+    opensearch: |-
+      string_list = 'b'
+  error:
+    kind: invalid-field-name
+    dialects: [mysql, duckdb, bigquery]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: comprehensions/reserved_word_lateral_loop_variable
+  note: |-
+    A loop variable named lateral, read in the predicate. lateral is on the lists of reserved words of PostgreSQL, MySQL, DuckDB, BigQuery and Spark (SPEC.md, "Reserved words"), so conversion fails with invalid-field-name there. PostgreSQL (16 and 17), MySQL (8.0 and 8.4) and DuckDB refuse AS lateral as a syntax error. Spark runs lateral -> lateral = 'b' with its default settings, and refuses it only when spark.sql.ansi.enforceReservedKeywords is true. SQLite and OpenSearch convert, OpenSearch with no name in its SQL, and select row 1, whose string_list is [a, b]. Before v0.30.0 the suite named no list of reserved words, and no library's list for PostgreSQL held lateral, nor one library's list for MySQL.
+  cel: |-
+    string_list.exists(lateral, lateral == "b")
+  env: default
+  sql:
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(string_list) AS lateral WHERE lateral.value = 'b')
+    opensearch: |-
+      string_list = 'b'
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, duckdb, bigquery, spark]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: comprehensions/reserved_word_update_loop_variable
+  note: |-
+    A loop variable named update, read in the predicate. update is on the lists of reserved words of MySQL and SQLite (SPEC.md, "Reserved words"), so conversion fails with invalid-field-name there; both refuse AS update as a syntax error (MySQL 8.0 and 8.4, SQLite 3.51). It is on no other dialect's list, and a word off the list must be accepted: PostgreSQL, where update is an unreserved keyword, DuckDB, BigQuery, Spark and OpenSearch convert, and the engines select row 1, whose string_list is [a, b]. Before v0.30.0 the suite named no list of reserved words; the libraries' lists held update on PostgreSQL and Spark, and two of them on DuckDB too.
+  cel: |-
+    string_list.exists(update, update == "b")
+  env: default
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS update WHERE update = 'b')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(update) WHERE update = 'b')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS update WHERE update = 'b')
+    spark: |-
+      exists(string_list, update -> update = 'b')
+    opensearch: |-
+      string_list = 'b'
+  error:
+    kind: invalid-field-name
+    dialects: [mysql, sqlite]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: comprehensions/reserved_word_score_loop_variable
+  note: |-
+    A loop variable named score, read in the predicate. score is on OpenSearch's list of reserved words alone, a keyword of the SQL plugin's grammar that its current engine does not take as a name (SPEC.md, "Reserved words"). OpenSearch writes this exists() as string_list = 'b', which holds no name, but the name is checked where the comprehension binds it (SPEC.md, "Limits", "Identifier length"), so conversion fails with invalid-field-name there. Every other dialect converts, and the engines select row 1, whose string_list is [a, b]. Before v0.30.0 the suite named no list of reserved words, and no library's list for OpenSearch held score.
+  cel: |-
+    string_list.exists(score, score == "b")
+  env: default
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS score WHERE score = 'b')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS score WHERE score.value = 'b') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(string_list) AS score WHERE score.value = 'b')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(score) WHERE score = 'b')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS score WHERE score = 'b')
+    spark: |-
+      exists(string_list, score -> score = 'b')
+  error:
+    kind: invalid-field-name
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: comprehensions/reserved_word_hour_loop_variable
+  note: |-
+    A loop variable named hour, read in the predicate. hour is on no dialect's list of reserved words (SPEC.md, "Reserved words"), and a word off the list must be accepted, so every dialect converts. Spark reserves hour in no mode (3.5.3 and 4.3.0), and OpenSearch's grammar takes it as a name, the name of a function; OpenSearch's SQL here holds no name anyway. The engines select row 1, whose string_list is [a, b]. Before v0.30.0 the suite named no list of reserved words, and every library's lists held hour on Spark and OpenSearch, and refused the name there.
+  cel: |-
+    string_list.exists(hour, hour == "b")
+  env: default
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS hour WHERE hour = 'b')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS hour WHERE hour.value = 'b') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(string_list) AS hour WHERE hour.value = 'b')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS _t(hour) WHERE hour = 'b')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS hour WHERE hour = 'b')
+    spark: |-
+      exists(string_list, hour -> hour = 'b')
+    opensearch: |-
+      string_list = 'b'
   rows:
     dataset: people
     ids: [1]
