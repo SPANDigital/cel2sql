@@ -53,7 +53,7 @@ All field names are validated against strict rules before SQL generation:
 1. **Length**: Maximum 63 characters (PostgreSQL `NAMEDATALEN-1`)
 2. **Format**: Must start with letter or underscore (`[a-zA-Z_]`)
 3. **Characters**: Only alphanumeric and underscore (`[a-zA-Z0-9_]*`)
-4. **Reserved words**: Blocks 60+ SQL reserved keywords
+4. **Reserved words**: Blocks the dialect's reserved words (see [Reserved Keywords](#reserved-keywords))
 5. **Empty**: Empty strings are rejected
 
 **Implementation:**
@@ -91,17 +91,16 @@ sql, err = cel2sql.Convert(ast)
 
 ### Reserved Keywords
 
-The following SQL keywords are blocked:
-
-```
-SELECT, INSERT, UPDATE, DELETE, DROP, CREATE, ALTER, TRUNCATE,
-FROM, WHERE, JOIN, UNION, HAVING, GROUP, ORDER, BY, AS, ON,
-AND, OR, NOT, NULL, TRUE, FALSE, CASE, WHEN, THEN, ELSE, END,
-IN, EXISTS, BETWEEN, LIKE, IS, DISTINCT, ALL, ANY, SOME,
-PRIMARY, FOREIGN, KEY, REFERENCES, CONSTRAINT, INDEX, TABLE,
-DATABASE, SCHEMA, VIEW, PROCEDURE, FUNCTION, TRIGGER, GRANT,
-REVOKE, COMMIT, ROLLBACK, TRANSACTION
-```
+Each dialect refuses the words on its list in the conformance suite's SPEC.md,
+appendix "Reserved words" (a copy is pinned at
+[`conformance/SPEC.md`](../conformance/SPEC.md#reserved-words)), matched
+ignoring case, as field names and as comprehension loop variables: 101 words on
+PostgreSQL, 264 on MySQL, 63 on SQLite, 105 on DuckDB, 97 on BigQuery, 83 on
+Spark and 163 on OpenSearch. A word off the dialect's list is accepted, since
+the engine reads it as a name: `update` is refused on MySQL and SQLite but not
+on PostgreSQL, and `hour` and `month` are accepted everywhere. The lists live in
+`dialect/<name>/validation.go`, and `conformance/reserved_words_test.go` checks
+them against SPEC.md.
 
 ## JSON Field Escaping
 
