@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.27.0] - 2026-12-31
 ### Changed
 - **Conformance suite updated to v0.29.0**: 631 cases. The 11 new cases (a loop variable checked where it is bound, whether or not the body reads it, against the dialect's alias limit and reserved words; the alias-limit edges on PostgreSQL 63/64, MySQL 256/257 and BigQuery 300/301) pass without a library change. `conformance/gaps.yaml` is empty.
 
