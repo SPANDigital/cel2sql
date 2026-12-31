@@ -16,7 +16,7 @@
 
 **cel2sql** makes it easy to build dynamic SQL queries using CEL expressions. Write type-safe, expressive filters in CEL and automatically convert them to SQL for your database of choice.
 
-This is the original cel2sql, in Go. It has ports in Python, Java and .NET, with Rust in development; see [The cel2sql family](#the-cel2sql-family).
+This is the original cel2sql, in Go. It has ports in Python, Java, .NET and Rust; see [The cel2sql family](#the-cel2sql-family).
 
 ## Quick Start
 
