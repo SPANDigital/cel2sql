@@ -51,7 +51,9 @@ var stringBoundsChecks = []struct {
 	// has() on a path below a JSON variable: a key whose value is JSON null
 	// is present.
 	{`has(doc.a.b)`, []int64{1, 2}},
-	{`!has(doc.a.b)`, []int64{3, 4}},
+	// Row 4 has no a, where CEL's has(doc.a.b) fails: neither has() nor
+	// !has() selects it (conformance suite v0.33.0).
+	{`!has(doc.a.b)`, []int64{3}},
 }
 
 // TestSubstringBoundsOnPostgreSQL runs the checks on PostgreSQL 16 and 17,

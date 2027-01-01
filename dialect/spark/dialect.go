@@ -335,10 +335,7 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 		return err
 	}
 	w.WriteString(", '$")
-	for _, field := range path {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(field))
-	}
+	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	w.WriteString("')")
 	return nil
 }
@@ -378,10 +375,7 @@ func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error,
 		return err
 	}
 	w.WriteString(", '$")
-	for _, field := range path {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(field))
-	}
+	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	fmt.Fprintf(w, "[%d]')", index)
 	return nil
 }
@@ -429,11 +423,22 @@ func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() erro
 	return nil
 }
 
-// WriteJSONExtractPath writes a Spark JSON path existence check: the last key
-// among the keys of its parent, read with get_json_object, which gives an
-// object as its JSON text:
-// array_contains(json_object_keys(get_json_object(x, '$.a')), 'b'). A missing
-// parent makes the test NULL. See WriteJSONExistence.
+// WriteJSONExtractPath writes the test that the last key of pathSegments is
+// present in the object the keys before it reach (conformance SPEC.md,
+// "has() on BigQuery and Spark"). One key is WriteJSONExistence's
+// array_contains(json_object_keys(x), 'k'). A longer path reads the parent
+// with from_json from the value at the root, with a schema that types each
+// key before the last as a struct field and the parent as a map, and tests
+// the map: map_contains_key(from_json(x, 'STRUCT<`a`: MAP<STRING,
+// STRING>>').`a`, 'b'). After a list index the root is the element, read
+// with get_json_object and parsed by itself, where it is an object holding
+// the next key: CASE WHEN get_json_object(x, '$.rows[0].a') IS NOT NULL THEN
+// map_contains_key(from_json(get_json_object(x, '$.rows[0]'), 'STRUCT<`a`:
+// MAP<STRING, STRING>>').`a`, 'b') END; a key right after the index has no
+// form. The test is NULL where the parent is not an object, is missing or the
+// root is NULL, as CEL fails there; get_json_object of the parent, which
+// gives a string without its quotes, read the string {"b":null} as an
+// object.
 func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string, writeRoot func() error) error {
 	if len(pathSegments) == 0 {
 		return errors.New("spark: JSON path existence check without a key")
@@ -442,19 +447,82 @@ func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string
 	if len(parent) == 0 {
 		return d.WriteJSONExistence(w, false, last, writeRoot)
 	}
-	return d.WriteJSONExistence(w, false, last, func() error {
-		w.WriteString("get_json_object(")
-		if err := writeRoot(); err != nil {
-			return err
+	if _, ok := dialect.JSONPathIndexOf(last); ok {
+		return errors.New("spark: JSON path existence check of a list index")
+	}
+	// After a list index the root is the element, read with
+	// get_json_object of the path up to the last index and parsed by
+	// itself, where the element is an object holding the next key:
+	// CASE WHEN get_json_object(x, '$.rows[0].a') IS NOT NULL THEN
+	// map_contains_key(from_json(get_json_object(x, '$.rows[0]'), ...)) END.
+	lastIndex := -1
+	for i, segment := range parent {
+		if _, ok := dialect.JSONPathIndexOf(segment); ok {
+			lastIndex = i
 		}
-		w.WriteString(", '$")
-		for _, segment := range parent {
-			w.WriteString(".")
-			w.WriteString(escapeJSONFieldName(segment))
+	}
+	if lastIndex < 0 {
+		return writeFromJSONExistence(w, d, parent, last, writeRoot)
+	}
+	if lastIndex == len(parent)-1 {
+		return fmt.Errorf("%w: has() of a key of a list element", dialect.ErrUnsupportedFeature)
+	}
+	readPath := func(path []string) func() error {
+		return func() error {
+			w.WriteString("get_json_object(")
+			if err := writeRoot(); err != nil {
+				return err
+			}
+			w.WriteString(", '$")
+			dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
+			w.WriteString("')")
+			return nil
 		}
-		w.WriteString("')")
-		return nil
-	})
+	}
+	w.WriteString("CASE WHEN ")
+	if err := readPath(parent[:lastIndex+2])(); err != nil {
+		return err
+	}
+	w.WriteString(" IS NOT NULL THEN ")
+	if err := writeFromJSONExistence(w, d, parent[lastIndex+1:], last, readPath(parent[:lastIndex+1])); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// writeFromJSONExistence writes map_contains_key(from_json(root, '<schema>')
+// .`a`..., 'last'), parent the keys from root to the object tested, none of
+// them a list index.
+func writeFromJSONExistence(w *strings.Builder, d *Dialect, parent []string, last string, writeRoot func() error) error {
+	// Each key before the last is written inside a backquoted name, in the
+	// schema string and in the field access, where it has no escape here:
+	// only a plain name may stand there. The last key is a string literal.
+	for _, segment := range parent {
+		if !dialect.IsJSONPathKey(segment) {
+			return fmt.Errorf("%w: spark: JSON key %q in a has() path must be a plain name", dialect.ErrInvalidJSONPathKey, segment)
+		}
+	}
+	schema := "MAP<STRING, STRING>"
+	for i := len(parent) - 1; i >= 0; i-- {
+		schema = "STRUCT<`" + parent[i] + "`: " + schema + ">"
+	}
+	w.WriteString("map_contains_key(from_json(")
+	if err := writeRoot(); err != nil {
+		return err
+	}
+	w.WriteString(", '")
+	w.WriteString(schema)
+	w.WriteString("')")
+	for _, segment := range parent {
+		w.WriteString(".`")
+		w.WriteString(segment)
+		w.WriteString("`")
+	}
+	w.WriteString(", ")
+	d.WriteStringLiteral(w, last)
+	w.WriteString(")")
+	return nil
 }
 
 // WriteJSONArrayMembership writes Spark JSON array membership using
@@ -984,10 +1052,7 @@ func writeVariantTest(w *strings.Builder, open, closing string, writeBase func()
 		return err
 	}
 	w.WriteString("), '$")
-	for _, field := range path {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(field))
-	}
+	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	if index != nil {
 		fmt.Fprintf(w, "[%d]", *index)
 	}

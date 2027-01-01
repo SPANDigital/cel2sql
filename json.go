@@ -116,6 +116,11 @@ func (con *converter) hasJSONFieldInChain(expr *exprpb.Expr) bool {
 	if expr.GetSelectExpr() != nil && con.jsonValues[expr.GetId()] {
 		return true
 	}
+	// A list index step of a JSON value (converter.isJSONPathIndex) is
+	// within a JSON chain, as in has(tree.rows[0].a).
+	if con.isJSONPathIndex(expr) {
+		return true
+	}
 	if selectExpr := expr.GetSelectExpr(); selectExpr != nil {
 		operand := selectExpr.GetOperand()
 
@@ -182,12 +187,24 @@ func (con *converter) jsonArrayPathSteps(expr *exprpb.Expr) (func() error, []str
 	if con.isJSONListVariable(expr) {
 		return func() error { return con.visit(expr) }, nil, nil
 	}
+	// A list index step, as the operand of has(tree.rows[0].a) or of a
+	// second index in tree.rows[0][0].a, is a segment of the same path.
+	if con.isJSONPathIndex(expr) {
+		return con.jsonIndexPathSteps(expr)
+	}
 	selectExpr := expr.GetSelectExpr()
 	if selectExpr == nil {
 		return nil, nil, fmt.Errorf("%w: expected select expression for JSON array path", ErrInvalidJSONPath)
 	}
 	operand := selectExpr.GetOperand()
 	field := selectExpr.GetField()
+	if con.isJSONPathIndex(operand) {
+		writeBase, path, err := con.jsonIndexPathSteps(operand)
+		if err != nil {
+			return nil, nil, err
+		}
+		return writeBase, append(path, field), nil
+	}
 	if operand.GetSelectExpr() != nil && con.hasJSONFieldInChain(operand) {
 		writeBase, path, err := con.jsonArrayPathSteps(operand)
 		if err != nil {
@@ -224,6 +241,11 @@ func (con *converter) writeTableColumn(table, column string) error {
 
 // buildJSONPathForArray constructs a JSON path for array operations, using -> throughout
 func (con *converter) buildJSONPathForArray(expr *exprpb.Expr) error {
+	// A chain after a list index is one path, written only by a
+	// dialect.JSONPathAccessWriter with a dialect.JSONListIndexWriter.
+	if con.chainHasJSONPathIndex(expr) {
+		return fmt.Errorf("%w: a key after a list index of a JSON value", ErrUnsupportedDialectFeature)
+	}
 	selectExpr := expr.GetSelectExpr()
 	if selectExpr == nil {
 		return fmt.Errorf("%w: expected select expression for JSON array path", ErrInvalidJSONPath)
@@ -381,10 +403,8 @@ func (con *converter) buildJSONPath(expr *exprpb.Expr) error {
 		if err != nil {
 			return err
 		}
-		for _, key := range path {
-			if err := con.validateJSONKey(key); err != nil {
-				return err
-			}
+		if err := con.validateJSONPathKeys(expr, path); err != nil {
+			return err
 		}
 		return pw.WriteJSONPathAccess(&con.str, writeBase, path, true)
 	}
@@ -402,6 +422,13 @@ func (con *converter) jsonPathSteps(expr *exprpb.Expr) (func() error, []string, 
 	}
 	operand := selectExpr.GetOperand()
 	field := selectExpr.GetField()
+	if con.isJSONPathIndex(operand) {
+		writeBase, path, err := con.jsonIndexPathSteps(operand)
+		if err != nil {
+			return nil, nil, err
+		}
+		return writeBase, append(path, field), nil
+	}
 	if operandSelect := operand.GetSelectExpr(); operandSelect != nil {
 		if tableName, columnName, ok := con.getTableAndFieldFromSelectChain(operand); ok && !con.isJSONVariable(tableName) {
 			return func() error {
@@ -421,6 +448,11 @@ func (con *converter) jsonPathSteps(expr *exprpb.Expr) (func() error, []string, 
 
 // buildJSONPathInternal is the internal implementation that tracks if this is the final field
 func (con *converter) buildJSONPathInternal(expr *exprpb.Expr, isFinalField bool) error {
+	// A chain after a list index is one path, written only by a
+	// dialect.JSONPathAccessWriter with a dialect.JSONListIndexWriter.
+	if con.chainHasJSONPathIndex(expr) {
+		return fmt.Errorf("%w: a key after a list index of a JSON value", ErrUnsupportedDialectFeature)
+	}
 	selectExpr := expr.GetSelectExpr()
 	if selectExpr == nil {
 		return fmt.Errorf("%w: expected select expression for JSON path", ErrInvalidJSONPath)
@@ -660,10 +692,20 @@ func (con *converter) isJSONListAccess(expr *exprpb.Expr) bool {
 // jsonValueIsJSONB reports whether the JSON value below which expr reads is
 // jsonb: a variable declared through WithJSONVariables, or a jsonb column.
 func (con *converter) jsonValueIsJSONB(expr *exprpb.Expr) bool {
-	if ident := expr.GetIdentExpr(); ident != nil {
-		return con.isJSONVariable(ident.GetName()) && !con.plainJSONIterVars[ident.GetName()]
-	}
-	for sel := expr.GetSelectExpr(); sel != nil; sel = expr.GetSelectExpr() {
+	for {
+		// Checked at each step, as a list index step can stand right on the
+		// variable: tree[0].labels.
+		if ident := expr.GetIdentExpr(); ident != nil {
+			return con.isJSONVariable(ident.GetName()) && !con.plainJSONIterVars[ident.GetName()]
+		}
+		if con.isJSONPathIndex(expr) {
+			expr = expr.GetCallExpr().GetArgs()[0]
+			continue
+		}
+		sel := expr.GetSelectExpr()
+		if sel == nil {
+			break
+		}
 		operand := sel.GetOperand()
 		if ident := operand.GetIdentExpr(); ident != nil {
 			name := ident.GetName()
@@ -753,6 +795,10 @@ func (con *converter) jsonRootIsPlainJSON(expr *exprpb.Expr) bool {
 	for {
 		if ident := expr.GetIdentExpr(); ident != nil {
 			return con.plainJSONIterVars[ident.GetName()]
+		}
+		if con.isJSONPathIndex(expr) {
+			expr = expr.GetCallExpr().GetArgs()[0]
+			continue
 		}
 		sel := expr.GetSelectExpr()
 		if sel == nil {

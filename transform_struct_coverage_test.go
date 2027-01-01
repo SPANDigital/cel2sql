@@ -64,7 +64,7 @@ func TestJSONColumnTableReference(t *testing.T) {
 		{
 			name:        "json_with_has",
 			expression:  `has(assets.metadata.status)`,
-			expectedSQL: `assets.metadata ? 'status'`,
+			expectedSQL: `assets.metadata->'status' IS NOT NULL`,
 			description: "has() on JSON column",
 		},
 	}

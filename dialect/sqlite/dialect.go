@@ -447,11 +447,23 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 // writeJSONPath writes ", '$.a.b'", the path argument of path.
 func writeJSONPath(w *strings.Builder, path []string) {
 	w.WriteString(", '$")
-	for _, field := range path {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(field))
-	}
+	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	w.WriteString("'")
+}
+
+// WriteJSONObjectTest writes json_type(base, '$.a') = 'object', and
+// json_type(base) = 'object' for an empty path. It implements
+// dialect.JSONObjectTestWriter.
+func (d *Dialect) WriteJSONObjectTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
+	w.WriteString("json_type(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	if len(path) > 0 {
+		writeJSONPath(w, path)
+	}
+	w.WriteString(") = 'object'")
+	return nil
 }
 
 // WriteJSONListIndex writes json_extract(base, '$.a[n]'): the index is a step of the
@@ -463,10 +475,7 @@ func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error,
 		return err
 	}
 	w.WriteString(", '$")
-	for _, field := range path {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(field))
-	}
+	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	fmt.Fprintf(w, "[%d]')", index)
 	return nil
 }
@@ -513,10 +522,7 @@ func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string
 		return err
 	}
 	w.WriteString(", '$")
-	for _, segment := range pathSegments {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(segment))
-	}
+	dialect.WriteJSONPathString(w, pathSegments, escapeJSONFieldName)
 	w.WriteString("') IS NOT NULL")
 	return nil
 }
@@ -968,10 +974,7 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 		return err
 	}
 	w.WriteString(", '$")
-	for _, field := range path {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(field))
-	}
+	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	fmt.Fprintf(w, "[%d]') = 'null'", index)
 	return nil
 }

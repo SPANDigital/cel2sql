@@ -49,7 +49,7 @@ func TestJSONBFieldDetection(t *testing.T) {
 			// the converter used to recognise, and must still reach the ? operator.
 			name:       "has_on_jsonb",
 			expression: `has(record.jsonb_data.active)`,
-			wantSQL:    `record.jsonb_data ? 'active'`,
+			wantSQL:    `record.jsonb_data->'active' IS NOT NULL`,
 		},
 		{
 			name:       "json_field_access",

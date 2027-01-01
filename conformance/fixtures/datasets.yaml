@@ -19,6 +19,13 @@
 # The per-dialect SQL in fixtures/ddl/ is generated from this file by
 # `conformance ddl`; do not edit those files by hand.
 #
+# A row may carry the key `opensearch`, a map from columns to the values the
+# OpenSearch document holds in their place. OpenSearch maps each key of a JSON
+# column to one type across all rows, and cannot index a number or a string
+# where another row holds an object. The other engines take the row's own
+# values. Only JSON columns may be replaced, and only by cases that either
+# fail on OpenSearch or select the same rows with either value.
+#
 # Every table has an integer `id` primary key. A case's `rows.ids` lists the
 # ids its condition must select. Ids are stable: a row may be added, and a
 # value that no case depends on may change, but a row is never renumbered.
@@ -123,10 +130,27 @@ people:
     len301_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: int
     # A JSON object of objects, held in a variable of type dyn, for chains of
     # keys read as fields, by index or both (SPEC.md, "JSON key chains"). Set
-    # on rows 1 to 5 only: a.b is x, y, JSON null and missing on rows 1 to 4;
+    # on rows 1 to 8 only: a.b is x, y, JSON null and missing on rows 1 to 4;
     # a.n is 5, 12, 1 and 20; a.labels is [p, q], [] and [q] on rows 1 to 3;
     # a.c.d is deep, JSON null, missing (a.c is {}) and deep on rows 1 to 4.
-    # Row 5 has no key a.
+    # Row 5 has no key a. rows, a list of objects, is on rows 1 to 4, for a
+    # chain after a list index and for chains on loop elements: rows[0].a.b
+    # is r, s, JSON null and missing; rows[0].a.n is 3, 8 and missing on
+    # rows 1 to 3; rows[0].a.labels is [q], [] and [p]; row 2 alone has a
+    # rows[1], whose a.b is r. For has() where CEL fails (SPEC.md, "JSON key
+    # chains", "has() where CEL fails"), a is not an object on rows 6 to 8:
+    # the number 5, the string {"b":null}, whose text is the JSON of row 3's
+    # object a, and JSON null. On rows 9 and 10 tree is not an object: the list
+    # ["a"] and the JSON string "a", where has(tree.a) fails and PostgreSQL's
+    # tree ? 'a' is true. Rows 11 on are NULL. tree.cells is for an index into
+    # a value that is not a list: [{a: {b: r}}] on row 1, [{a: {n: 1}}] on
+    # row 2, the object {a: {b: r}} on row 6 (MySQL reads [0] of it as the
+    # object), the object {"0": {a: {b: r}}} on row 7 (jsonb_extract_path
+    # reads '0' as its key), and on row 8 a list whose element 1 is the
+    # number 5. OpenSearch cannot map a number, a string or a list of other
+    # types where other rows hold an object: it indexes {} for rows 6 and 7,
+    # {a: null} for row 8 and nothing for rows 9 and 10 (the `opensearch` key
+    # of a row).
     tree: jsonb
   rows:
     # `data` is set on rows 1, 2, 3 and 22 only: two bytes that are not UTF-8,
@@ -144,7 +168,8 @@ people:
         len65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1,
         len300_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1,
         len301_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1,
-        tree: { a: { b: x, n: 5, labels: [p, q], c: { d: deep } } } }
+        tree: { a: { b: x, n: 5, labels: [p, q], c: { d: deep } }, rows: [{ a: { b: r, n: 3, labels: [q] } }],
+          cells: [{ a: { b: r } }] } }
     - { id: 2, name: Bob, age: 17, adult: false, height: 1.8, salary: 0.0, active: false, null_var: present,
         created_at: "2024-01-01T00:30:00Z", data: "", string_list: [], tags: [dev], scores: [55],
         page: { update: now, select: "yes", score: high, qualify: top }, string_int_map: {},
@@ -157,7 +182,8 @@ people:
         len65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2,
         len300_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2,
         len301_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2,
-        tree: { a: { b: y, n: 12, labels: [], c: { d: null } } } }
+        tree: { a: { b: y, n: 12, labels: [], c: { d: null } }, rows: [{ a: { b: s, n: 8, labels: [] } }, { a: { b: r } }],
+          cells: [{ a: { n: 1 } }] } }
     - { id: 3, name: Carol, age: 45, adult: true, height: 1.7, salary: 120000.0, active: true, null_var: null,
         created_at: "2023-12-31T23:30:00Z", data: "74657374", string_list: [unique], tags: [], scores: [],
         page: { title: about, select: "no", qualify: low }, string_int_map: { one: 1, two: 2 },
@@ -170,7 +196,7 @@ people:
         len65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 3,
         len300_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 3,
         len301_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 3,
-        tree: { a: { b: null, n: 1, labels: [q], c: {} } } }
+        tree: { a: { b: null, n: 1, labels: [q], c: {} }, rows: [{ a: { b: null, labels: [p] } }] } }
     # The rows below exist for the escaping cases. Row 4's name ends a quoted
     # literal early on any database that treats a backslash as an escape
     # character, unless the backslash itself is escaped.
@@ -178,22 +204,26 @@ people:
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
         doc: { other: [x] }, mark: "a{x}", updated_at: "2024-05-01T08:00:07.123Z",
         string_uint_map: { big: 9223372036854775808 }, nums_doc: { other: [1] }, slots: [y],
-        tree: { a: { n: 20, c: { d: deep } } } }
+        tree: { a: { n: 20, c: { d: deep } }, rows: [{ a: { n: 1 } }] } }
     - { id: 5, name: "123", age: 21, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
         mark: "[b]", tree: { z: 1 } }
     - { id: 6, name: ddd, age: 22, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
-        mark: "a{2,x}" }
+        mark: "a{2,x}", tree: { a: 5, cells: { a: { b: r } } }, opensearch: { tree: {} } }
     - { id: 7, name: "50%_off", age: 23, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
-        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
+        tree: { a: '{"b":null}', cells: { "0": { a: { b: r } } } }, opensearch: { tree: {} } }
     - { id: 8, name: "it's", age: 24, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
-        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
+        tree: { a: null, cells: [{ a: { b: null } }, 5] }, opensearch: { tree: { a: null } } }
     - { id: 9, name: "x' OR 1=1 -- tail", age: 25, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
-        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
+        tree: [a], opensearch: { tree: null } }
     # A line break inside a value. BigQuery rejects a raw one in a quoted literal.
     - { id: 10, name: "a\nb", age: 26, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
-        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {} }
+        created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
+        tree: a, opensearch: { tree: null } }
     # The rows below give the cases something to tell apart. Names differ from
     # the values the cases look for in one respect at a time: by case (Alice
     # does not start with "a"), by position, or by a word boundary.
@@ -327,7 +357,8 @@ product:
     pair: jsonb
     # The same JSON objects as people.tree, on rows 1 to 5, in a jsonb column
     # and in a json one, for chains of keys on a column of a row-typed
-    # variable (SPEC.md, "JSON key chains").
+    # variable (SPEC.md, "JSON key chains"). Row 6's a is the string
+    # {"b":null}, not an object (OpenSearch indexes {}), and row 7 is NULL.
     tree: jsonb
     tree_json: json
   rows:
@@ -339,7 +370,7 @@ product:
         items: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }], parts: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }],
         keywords: [new, sale], aliases: [old], notes: [x, y], sizes: [S, M],
         codes: [1, 2], slug: widget, __result__: [sale], pair: { a: widget, b: widget },
-        tree: { a: { b: x, n: 5, labels: [p, q], c: { d: deep } } }, tree_json: { a: { b: x, n: 5, labels: [p, q], c: { d: deep } } } }
+        tree: { a: { b: x, n: 5, labels: [p, q], c: { d: deep } }, rows: [{ a: { b: r, n: 3, labels: [q] } }] }, tree_json: { a: { b: x, n: 5, labels: [p, q], c: { d: deep } }, rows: [{ a: { b: r, n: 3, labels: [q] } }] } }
     - { id: 2, name: Gadget, price: 19.5,
         metadata: { brand: Globex, delta: 3, specs: { color: blue, finishes: [gloss], lateral: "no" }, labels: [old],
           variants: [{ color: blue, sku: { code: null }, qty: 9 }] },
@@ -347,16 +378,16 @@ product:
         tags: [toys],
         items: [{ sku: { code: null }, qty: 4 }], parts: [{ sku: { code: null }, qty: 4 }], keywords: [old], aliases: [new], notes: [], sizes: [],
         codes: [], slug: gadget, __result__: [], pair: { a: widget, b: gadget },
-        tree: { a: { b: y, n: 12, labels: [], c: { d: null } } }, tree_json: { a: { b: y, n: 12, labels: [], c: { d: null } } } }
+        tree: { a: { b: y, n: 12, labels: [], c: { d: null } }, rows: [{ a: { b: s, n: 8, labels: [] } }, { a: { b: r } }] }, tree_json: { a: { b: y, n: 12, labels: [], c: { d: null } }, rows: [{ a: { b: s, n: 8, labels: [] } }, { a: { b: r } }] } }
     - { id: 3, name: Thing, price: 1.0, metadata: {}, attributes: { memo: '{"leaf": "y"}' }, tags: [], items: [], parts: [], keywords: [], aliases: [], notes: [x], sizes: [L],
         codes: [3], slug: thing, __result__: [x], pair: { a: null, b: null },
-        tree: { a: { b: null, n: 1, labels: [q], c: {} } }, tree_json: { a: { b: null, n: 1, labels: [q], c: {} } } }
+        tree: { a: { b: null, n: 1, labels: [q], c: {} }, rows: [{ a: { b: null, labels: [p] } }] }, tree_json: { a: { b: null, n: 1, labels: [q], c: {} }, rows: [{ a: { b: null, labels: [p] } }] } }
     # The key is present and its value is JSON null. The labels contain "new"
     # as text, but not as an element.
     - { id: 4, name: Blank, price: 5.0, metadata: { brand: null, delta: 5, labels: [newer], variants: [{ color: reddish, qty: 4 }], update: null },
         attributes: { size: null, labels: [newer], variants: [{ color: null, qty: 10 }] }, tags: [electronics],
         items: [{ other: 1 }], parts: [{ other: 1 }], keywords: [newer], aliases: [newer], pair: { a: null },
-        tree: { a: { n: 20, c: { d: deep } } }, tree_json: { a: { n: 20, c: { d: deep } } } }
+        tree: { a: { n: 20, c: { d: deep } }, rows: [{ a: { n: 1 } }] }, tree_json: { a: { n: 20, c: { d: deep } }, rows: [{ a: { n: 1 } }] } }
     # A nested key whose value is JSON null: specs.color is present.
     - { id: 5, name: Shell, price: 2.0, metadata: { delta: -1, specs: { color: null, finishes: [] }, labels: [], variants: [] },
         attributes: { specs: { finishes: [] }, labels: [], variants: [{ color: Red, sku: { code: null }, qty: 3 }] }, tags: [],
@@ -365,7 +396,8 @@ product:
     # One item over 5 and one with no qty: CEL's exists() is true, and its
     # exists_one() and all() fail.
     - { id: 6, name: Mixed, price: 4.0, metadata: {}, attributes: { memo: '{"leaf": null}' }, tags: [],
-        items: [{ qty: 7 }, { other: 2 }], parts: [{ qty: 7 }, { other: 2 }], keywords: [], aliases: [], pair: { a: gadget, b: null } }
+        items: [{ qty: 7 }, { other: 2 }], parts: [{ qty: 7 }, { other: 2 }], keywords: [], aliases: [], pair: { a: gadget, b: null },
+        tree: { a: '{"b":null}' }, tree_json: { a: '{"b":null}' }, opensearch: { tree: {}, tree_json: {} } }
     # JSON lists that hold a JSON null as an element, which is CEL's null:
     # null == "new" is false and null != "new" true.
     - { id: 7, name: Odd, price: 6.0, metadata: { labels: [null, new] }, attributes: {}, tags: [null, toys],

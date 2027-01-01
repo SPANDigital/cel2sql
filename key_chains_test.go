@@ -166,13 +166,14 @@ func TestKeyChainDepth(t *testing.T) {
 	require.ErrorIs(t, err, cel2sql.ErrMaxDepthExceeded)
 }
 
-// TestKeyChainAfterListIndex: a chain after a numeric list index is left as
-// it was; only the string-literal indexes on a JSON value are fields.
+// TestKeyChainAfterListIndex: a list index that more keys follow is a step of
+// the one JSON path, and a string-literal index after it is a field (SPEC.md,
+// "JSON key chains", A chain after a list index).
 func TestKeyChainAfterListIndex(t *testing.T) {
 	env, opts := keyChainEnv(t)
 	sql, err := convertOn(t, env, `tree.rows[0]["a"]["b"] == "x"`, postgres.New(), opts...)
 	require.NoError(t, err)
-	assert.Equal(t, `(tree->'rows'->>0)[1].b = 'x'`, sql)
+	assert.Equal(t, `tree->'rows'->0->'a'->>'b' = 'x'`, sql)
 }
 
 // TestKeyChainColumnChecks: the JSON column or variable at the root of a
@@ -203,7 +204,7 @@ func TestKeyChainNeedsARowOfTheSchema(t *testing.T) {
 	require.NoError(t, err)
 	opts := []cel2sql.ConvertOption{cel2sql.WithSchemas(provider.GetSchemas())}
 	for expr, want := range map[string]string{
-		`t.doc["a"] == "x"`:  `t.doc[1] = 'x'`,
+		`t.doc["a"] == "x"`: `t.doc[1] = 'x'`,
 		`has(t.doc["a"].b)`: `t.doc[1].b IS NOT NULL`,
 	} {
 		sql, err := convertOn(t, env, expr, postgres.New(), opts...)

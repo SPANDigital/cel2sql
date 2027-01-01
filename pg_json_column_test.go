@@ -53,11 +53,11 @@ func TestPostgreSQLJSONColumnUsesJSONFunctions(t *testing.T) {
 		// has() on a nested path.
 		{`has(docs.j.a.b)`, `docs.j->'a'->'b' IS NOT NULL`},
 		{`has(docs.b.a.b)`, `jsonb_extract_path(docs.b, 'a', 'b') IS NOT NULL`},
-		{`!has(docs.j.a.b)`, `NOT docs.j->'a'->'b' IS NOT NULL`},
+		{`!has(docs.j.a.b)`, `NOT (CASE WHEN json_typeof(docs.j->'a') = 'object' THEN docs.j->'a'->'b' IS NOT NULL END)`},
 		{`has(docs.j.a.b.c)`, `docs.j->'a'->'b'->'c' IS NOT NULL`},
 		{`has(docs.j.a.b) && docs.id > 1`, `docs.j->'a'->'b' IS NOT NULL AND docs.id > 1`},
 		{`has(docs.j.a)`, `docs.j->'a' IS NOT NULL`},
-		{`has(docs.b.a)`, `docs.b ? 'a'`},
+		{`has(docs.b.a)`, `docs.b->'a' IS NOT NULL`},
 		// size() of a JSON array column.
 		{`size(docs.jtags) == 0`, `json_array_length(docs.jtags) = 0`},
 		{`size(docs.btags) == 0`, `jsonb_array_length(docs.btags) = 0`},
@@ -68,7 +68,7 @@ func TestPostgreSQLJSONColumnUsesJSONFunctions(t *testing.T) {
 		},
 		{
 			`docs.bitems.exists(i, has(i.k))`,
-			`EXISTS (SELECT 1 FROM jsonb_array_elements(docs.bitems) AS i WHERE i ? 'k')`,
+			`EXISTS (SELECT 1 FROM jsonb_array_elements(docs.bitems) AS i WHERE i->'k' IS NOT NULL)`,
 		},
 		// Membership already chose by the column's type.
 		{`"x" in docs.jtags`, `'x' = ANY(ARRAY(SELECT json_array_elements_text(docs.jtags)))`},
@@ -94,7 +94,7 @@ func TestPostgreSQLJSONIterationVariableTypeIsScoped(t *testing.T) {
 	got, err := cel2sql.Convert(ast, append([]cel2sql.ConvertOption{cel2sql.WithDialect(postgres.New())}, opts...)...)
 	require.NoError(t, err)
 	assert.Equal(t, "EXISTS (SELECT 1 FROM json_array_elements(docs.jitems) AS i WHERE i->'k' IS NOT NULL)"+
-		" AND EXISTS (SELECT 1 FROM jsonb_array_elements(docs.bitems) AS i WHERE i ? 'k')"+
+		" AND EXISTS (SELECT 1 FROM jsonb_array_elements(docs.bitems) AS i WHERE i->'k' IS NOT NULL)"+
 		" AND EXISTS (SELECT 1 FROM json_array_elements(docs.jitems) AS i WHERE i->'k' IS NOT NULL)", got)
 }
 
