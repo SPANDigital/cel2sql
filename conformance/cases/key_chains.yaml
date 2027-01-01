@@ -1,0 +1,1139 @@
+- id: key_chains/index_index_equals
+  note: |-
+    Two constant string keys read by index on a dyn variable are one JSON path, the path of the field chain tree.a.b, on every dialect (SPEC.md, "JSON key chains"). Libraries wrote the first key with ->> and then a second -> (tree->>'a'->'b' on PostgreSQL, which fails), read the key as a list index, or left the second step bare (tree->>'$.a'.b). Row 1 has a.b = x.
+  cel: |-
+    tree["a"]["b"] == "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'a'->>'b' = 'x'
+    mysql: |-
+      tree->>'$.a.b' = 'x'
+    sqlite: |-
+      json_extract(tree, '$.a.b') = 'x'
+    duckdb: |-
+      (tree->'a'->>'b') = 'x'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(tree, '$.a'), '$.b') = 'x'
+    spark: |-
+      get_json_object(tree, '$.a.b') = 'x'
+    opensearch: |-
+      tree.a.b = 'x'
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/field_index_equals
+  note: |-
+    A field and then an index, tree.a["b"], is the path of tree.a.b (SPEC.md, "JSON key chains"). Row 1 has a.b = x.
+  cel: |-
+    tree.a["b"] == "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'a'->>'b' = 'x'
+    mysql: |-
+      tree->>'$.a.b' = 'x'
+    sqlite: |-
+      json_extract(tree, '$.a.b') = 'x'
+    duckdb: |-
+      (tree->'a'->>'b') = 'x'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(tree, '$.a'), '$.b') = 'x'
+    spark: |-
+      get_json_object(tree, '$.a.b') = 'x'
+    opensearch: |-
+      tree.a.b = 'x'
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_field_equals
+  note: |-
+    An index and then a field, tree["a"].b, is the path of tree.a.b (SPEC.md, "JSON key chains"). Row 1 has a.b = x.
+  cel: |-
+    tree["a"].b == "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'a'->>'b' = 'x'
+    mysql: |-
+      tree->>'$.a.b' = 'x'
+    sqlite: |-
+      json_extract(tree, '$.a.b') = 'x'
+    duckdb: |-
+      (tree->'a'->>'b') = 'x'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(tree, '$.a'), '$.b') = 'x'
+    spark: |-
+      get_json_object(tree, '$.a.b') = 'x'
+    opensearch: |-
+      tree.a.b = 'x'
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_field_field_equals
+  note: |-
+    An index followed by two fields, three steps in all, is the path of tree.a.c.d (SPEC.md, "JSON key chains"). Rows 1 and 4 have a.c.d = deep; row 2 holds JSON null there, and row 3 lacks d, where CEL fails.
+  cel: |-
+    tree["a"].c.d == "deep"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'a'->'c'->>'d' = 'deep'
+    mysql: |-
+      tree->>'$.a.c.d' = 'deep'
+    sqlite: |-
+      json_extract(tree, '$.a.c.d') = 'deep'
+    duckdb: |-
+      (tree->'a'->'c'->>'d') = 'deep'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.c'), '$.d') = 'deep'
+    spark: |-
+      get_json_object(tree, '$.a.c.d') = 'deep'
+    opensearch: |-
+      tree.a.c.d = 'deep'
+  rows:
+    dataset: people
+    ids: [1, 4]
+
+- id: key_chains/schema_index_index_equals
+  note: |-
+    Two keys by index on a jsonb column of a row-typed variable: the SQL of product.metadata.specs.color == "red" (json/json_nested_access), on every dialect (SPEC.md, "JSON key chains"). Row 1 is red.
+  cel: |-
+    product.metadata["specs"]["color"] == "red"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.metadata->'specs'->>'color' = 'red'
+    mysql: |-
+      product.metadata->>'$.specs.color' = 'red'
+    sqlite: |-
+      json_extract(product.metadata, '$.specs.color') = 'red'
+    duckdb: |-
+      (product.metadata->'specs'->>'color') = 'red'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') = 'red'
+    spark: |-
+      get_json_object(product.metadata, '$.specs.color') = 'red'
+    opensearch: |-
+      product.metadata.specs.color = 'red'
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: key_chains/schema_index_field_equals
+  note: |-
+    An index and then a field on a jsonb column: the SQL of product.metadata.specs.color == "red" (json/json_nested_access; SPEC.md, "JSON key chains").
+  cel: |-
+    product.metadata["specs"].color == "red"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.metadata->'specs'->>'color' = 'red'
+    mysql: |-
+      product.metadata->>'$.specs.color' = 'red'
+    sqlite: |-
+      json_extract(product.metadata, '$.specs.color') = 'red'
+    duckdb: |-
+      (product.metadata->'specs'->>'color') = 'red'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') = 'red'
+    spark: |-
+      get_json_object(product.metadata, '$.specs.color') = 'red'
+    opensearch: |-
+      product.metadata.specs.color = 'red'
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: key_chains/schema_field_index_equals
+  note: |-
+    A field and then an index on a jsonb column: the SQL of product.metadata.specs.color == "red" (json/json_nested_access; SPEC.md, "JSON key chains").
+  cel: |-
+    product.metadata.specs["color"] == "red"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.metadata->'specs'->>'color' = 'red'
+    mysql: |-
+      product.metadata->>'$.specs.color' = 'red'
+    sqlite: |-
+      json_extract(product.metadata, '$.specs.color') = 'red'
+    duckdb: |-
+      (product.metadata->'specs'->>'color') = 'red'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.color') = 'red'
+    spark: |-
+      get_json_object(product.metadata, '$.specs.color') = 'red'
+    opensearch: |-
+      product.metadata.specs.color = 'red'
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: key_chains/schema_index_field_field_equals
+  note: |-
+    An index followed by two fields on a jsonb column, three steps: the SQL of product.tree.a.c.d == "deep" (SPEC.md, "JSON key chains"). Rows 1 and 4 have a.c.d = deep.
+  cel: |-
+    product.tree["a"].c.d == "deep"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.tree->'a'->'c'->>'d' = 'deep'
+    mysql: |-
+      product.tree->>'$.a.c.d' = 'deep'
+    sqlite: |-
+      json_extract(product.tree, '$.a.c.d') = 'deep'
+    duckdb: |-
+      (product.tree->'a'->'c'->>'d') = 'deep'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(JSON_QUERY(product.tree, '$.a'), '$.c'), '$.d') = 'deep'
+    spark: |-
+      get_json_object(product.tree, '$.a.c.d') = 'deep'
+    opensearch: |-
+      product.tree.a.c.d = 'deep'
+  rows:
+    dataset: product
+    ids: [1, 4]
+
+- id: key_chains/index_index_not_equals
+  note: |-
+    != of a value reached by two keys by index is tested for JSON null first, as the value of the field chain is (SPEC.md, "Missing keys and JSON null", "A value several keys deep"; SPEC.md, "JSON key chains"). Row 3 holds JSON null under a.b, which is CEL's null, and null != "x" is true; row 4 lacks a.b and row 5 lacks a, where CEL fails. The JSON type is read with -> for every step. On OpenSearch a JSON null cannot be told from a missing key, and != of a dyn value fails.
+  cel: |-
+    tree["a"]["b"] != "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'a'->'b') = 'null' THEN TRUE ELSE tree->'a'->>'b' != 'x' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.a.b') = 'NULL' THEN TRUE ELSE tree->>'$.a.b' != 'x' END
+    sqlite: |-
+      CASE WHEN json_type(tree, '$.a.b') = 'null' THEN TRUE ELSE json_extract(tree, '$.a.b') != 'x' END
+    duckdb: |-
+      CASE WHEN json_type((tree->'a'->'b')) = 'NULL' THEN TRUE ELSE (tree->'a'->>'b') != 'x' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.b')) = 'null' THEN TRUE ELSE JSON_VALUE(JSON_QUERY(tree, '$.a'), '$.b') != 'x' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(tree), '$.a.b')) THEN TRUE ELSE get_json_object(tree, '$.a.b') != 'x' END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: key_chains/field_index_not_equals
+  note: |-
+    != of tree.a["b"], the SQL of tree.a.b != "x" with its JSON null test (SPEC.md, "JSON key chains"). Rows 2 and 3: y, and JSON null.
+  cel: |-
+    tree.a["b"] != "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'a'->'b') = 'null' THEN TRUE ELSE tree->'a'->>'b' != 'x' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.a.b') = 'NULL' THEN TRUE ELSE tree->>'$.a.b' != 'x' END
+    sqlite: |-
+      CASE WHEN json_type(tree, '$.a.b') = 'null' THEN TRUE ELSE json_extract(tree, '$.a.b') != 'x' END
+    duckdb: |-
+      CASE WHEN json_type((tree->'a'->'b')) = 'NULL' THEN TRUE ELSE (tree->'a'->>'b') != 'x' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.b')) = 'null' THEN TRUE ELSE JSON_VALUE(JSON_QUERY(tree, '$.a'), '$.b') != 'x' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(tree), '$.a.b')) THEN TRUE ELSE get_json_object(tree, '$.a.b') != 'x' END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: key_chains/index_field_equals_negated
+  note: |-
+    == of tree["a"].b under a negation is tested for JSON null first, with FALSE in the null branch, as the field chain is (SPEC.md, "Missing keys and JSON null"; SPEC.md, "JSON key chains"). Row 3 holds JSON null, so the == is false and its negation true.
+  cel: |-
+    !(tree["a"].b == "x")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(tree->'a'->'b') = 'null' THEN FALSE ELSE tree->'a'->>'b' = 'x' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(tree->'$.a.b') = 'NULL' THEN FALSE ELSE tree->>'$.a.b' = 'x' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(tree, '$.a.b') = 'null' THEN FALSE ELSE json_extract(tree, '$.a.b') = 'x' END)
+    duckdb: |-
+      NOT (CASE WHEN json_type((tree->'a'->'b')) = 'NULL' THEN FALSE ELSE (tree->'a'->>'b') = 'x' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.b')) = 'null' THEN FALSE ELSE JSON_VALUE(JSON_QUERY(tree, '$.a'), '$.b') = 'x' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(tree), '$.a.b')) THEN FALSE ELSE get_json_object(tree, '$.a.b') = 'x' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2, 3]
+
+- id: key_chains/schema_index_index_not_equals
+  note: |-
+    != of two keys by index on a jsonb column: jsonb_typeof on PostgreSQL, the test of the field chain product.tree.a.b (SPEC.md, "JSON key chains"). Rows 2 and 3.
+  cel: |-
+    product.tree["a"]["b"] != "x"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(product.tree->'a'->'b') = 'null' THEN TRUE ELSE product.tree->'a'->>'b' != 'x' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.tree->'$.a.b') = 'NULL' THEN TRUE ELSE product.tree->>'$.a.b' != 'x' END
+    sqlite: |-
+      CASE WHEN json_type(product.tree, '$.a.b') = 'null' THEN TRUE ELSE json_extract(product.tree, '$.a.b') != 'x' END
+    duckdb: |-
+      CASE WHEN json_type((product.tree->'a'->'b')) = 'NULL' THEN TRUE ELSE (product.tree->'a'->>'b') != 'x' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(product.tree, '$.a'), '$.b')) = 'null' THEN TRUE ELSE JSON_VALUE(JSON_QUERY(product.tree, '$.a'), '$.b') != 'x' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(product.tree), '$.a.b')) THEN TRUE ELSE get_json_object(product.tree, '$.a.b') != 'x' END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3]
+
+- id: key_chains/schema_field_index_equals_negated
+  note: |-
+    == of a field and an index on a jsonb column under a negation, with its JSON null test (SPEC.md, "JSON key chains"). Rows 2 and 3.
+  cel: |-
+    !(product.tree.a["b"] == "x")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(product.tree->'a'->'b') = 'null' THEN FALSE ELSE product.tree->'a'->>'b' = 'x' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(product.tree->'$.a.b') = 'NULL' THEN FALSE ELSE product.tree->>'$.a.b' = 'x' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(product.tree, '$.a.b') = 'null' THEN FALSE ELSE json_extract(product.tree, '$.a.b') = 'x' END)
+    duckdb: |-
+      NOT (CASE WHEN json_type((product.tree->'a'->'b')) = 'NULL' THEN FALSE ELSE (product.tree->'a'->>'b') = 'x' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(product.tree, '$.a'), '$.b')) = 'null' THEN FALSE ELSE JSON_VALUE(JSON_QUERY(product.tree, '$.a'), '$.b') = 'x' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(product.tree), '$.a.b')) THEN FALSE ELSE get_json_object(product.tree, '$.a.b') = 'x' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3]
+
+- id: key_chains/schema_json_column_index_index_not_equals
+  note: |-
+    != of two keys by index on a column that is json, not jsonb: json_typeof on PostgreSQL, following the column's type as the field chain does; jsonb_typeof(json) does not exist on PostgreSQL (SPEC.md, "JSON key chains"). Rows 2 and 3.
+  cel: |-
+    product.tree_json["a"]["b"] != "x"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN json_typeof(product.tree_json->'a'->'b') = 'null' THEN TRUE ELSE product.tree_json->'a'->>'b' != 'x' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.tree_json->'$.a.b') = 'NULL' THEN TRUE ELSE product.tree_json->>'$.a.b' != 'x' END
+    sqlite: |-
+      CASE WHEN json_type(product.tree_json, '$.a.b') = 'null' THEN TRUE ELSE json_extract(product.tree_json, '$.a.b') != 'x' END
+    duckdb: |-
+      CASE WHEN json_type((product.tree_json->'a'->'b')) = 'NULL' THEN TRUE ELSE (product.tree_json->'a'->>'b') != 'x' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(product.tree_json, '$.a'), '$.b')) = 'null' THEN TRUE ELSE JSON_VALUE(JSON_QUERY(product.tree_json, '$.a'), '$.b') != 'x' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(product.tree_json), '$.a.b')) THEN TRUE ELSE get_json_object(product.tree_json, '$.a.b') != 'x' END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3]
+
+- id: key_chains/schema_json_column_index_field_equals_negated
+  note: |-
+    == of an index and a field on a json column, under a negation: json_typeof on PostgreSQL (SPEC.md, "JSON key chains"). Rows 2 and 3.
+  cel: |-
+    !(product.tree_json["a"].b == "x")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN json_typeof(product.tree_json->'a'->'b') = 'null' THEN FALSE ELSE product.tree_json->'a'->>'b' = 'x' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(product.tree_json->'$.a.b') = 'NULL' THEN FALSE ELSE product.tree_json->>'$.a.b' = 'x' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(product.tree_json, '$.a.b') = 'null' THEN FALSE ELSE json_extract(product.tree_json, '$.a.b') = 'x' END)
+    duckdb: |-
+      NOT (CASE WHEN json_type((product.tree_json->'a'->'b')) = 'NULL' THEN FALSE ELSE (product.tree_json->'a'->>'b') = 'x' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY(product.tree_json, '$.a'), '$.b')) = 'null' THEN FALSE ELSE JSON_VALUE(JSON_QUERY(product.tree_json, '$.a'), '$.b') = 'x' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(product.tree_json), '$.a.b')) THEN FALSE ELSE get_json_object(product.tree_json, '$.a.b') = 'x' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 3]
+
+- id: key_chains/schema_index_not_equals
+  note: |-
+    One key by index on a jsonb column, product.metadata["brand"], is the field product.metadata.brand, and its != is tested for JSON null (json/json_field_not_equals_null; SPEC.md, "JSON key chains"). Row 4 holds JSON null under brand; rows 3, 5, 6 and 7 lack it, where CEL fails.
+  cel: |-
+    product.metadata["brand"] != "Acme"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(product.metadata->'brand') = 'null' THEN TRUE ELSE product.metadata->>'brand' != 'Acme' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.metadata->'$.brand') = 'NULL' THEN TRUE ELSE product.metadata->>'$.brand' != 'Acme' END
+    sqlite: |-
+      CASE WHEN json_type(product.metadata, '$.brand') = 'null' THEN TRUE ELSE json_extract(product.metadata, '$.brand') != 'Acme' END
+    duckdb: |-
+      CASE WHEN json_type(product.metadata->'brand') = 'NULL' THEN TRUE ELSE (product.metadata->>'brand') != 'Acme' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(product.metadata, '$.brand')) = 'null' THEN TRUE ELSE JSON_VALUE(product.metadata, '$.brand') != 'Acme' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(product.metadata), '$.brand')) THEN TRUE ELSE get_json_object(product.metadata, '$.brand') != 'Acme' END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 4]
+
+- id: key_chains/schema_json_column_index_not_equals
+  note: |-
+    One key by index on a json column, product.attributes["size"]: json_typeof on PostgreSQL (SPEC.md, "JSON key chains"). Row 4 holds JSON null under size.
+  cel: |-
+    product.attributes["size"] != "L"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE WHEN json_typeof(product.attributes->'size') = 'null' THEN TRUE ELSE product.attributes->>'size' != 'L' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(product.attributes->'$.size') = 'NULL' THEN TRUE ELSE product.attributes->>'$.size' != 'L' END
+    sqlite: |-
+      CASE WHEN json_type(product.attributes, '$.size') = 'null' THEN TRUE ELSE json_extract(product.attributes, '$.size') != 'L' END
+    duckdb: |-
+      CASE WHEN json_type(product.attributes->'size') = 'NULL' THEN TRUE ELSE (product.attributes->>'size') != 'L' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(product.attributes, '$.size')) = 'null' THEN TRUE ELSE JSON_VALUE(product.attributes, '$.size') != 'L' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(product.attributes), '$.size')) THEN TRUE ELSE get_json_object(product.attributes, '$.size') != 'L' END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [2, 4]
+
+- id: key_chains/index_index_number
+  note: |-
+    A value reached by two keys by index, compared with a number, is made a number as the field chain's value is (SPEC.md, "JSON numbers"; SPEC.md, "JSON key chains"): (tree->'a'->>'n')::numeric on PostgreSQL, where text > integer fails. a.n is 5, 12, 1 and 20 on rows 1 to 4.
+  cel: |-
+    tree["a"]["n"] > 4
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (tree->'a'->>'n')::numeric > 4
+    mysql: |-
+      (tree->>'$.a.n') + 0 > 4
+    sqlite: |-
+      (json_extract(tree, '$.a.n')) + 0 > 4
+    duckdb: |-
+      (tree->'a'->>'n')::DOUBLE > 4
+    bigquery: |-
+      CAST(JSON_VALUE(JSON_QUERY(tree, '$.a'), '$.n') AS FLOAT64) > 4
+    spark: |-
+      (get_json_object(tree, '$.a.n')) + 0 > 4
+    opensearch: (tree.a.n) > 4
+  rows:
+    dataset: people
+    ids: [1, 2, 4]
+
+- id: key_chains/schema_field_index_number
+  note: |-
+    A field and an index on a jsonb column, compared with a number: the cast of the field chain product.tree.a.n (SPEC.md, "JSON key chains"). Rows 1, 2 and 4.
+  cel: |-
+    product.tree.a["n"] > 4
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      (product.tree->'a'->>'n')::numeric > 4
+    mysql: |-
+      (product.tree->>'$.a.n') + 0 > 4
+    sqlite: |-
+      (json_extract(product.tree, '$.a.n')) + 0 > 4
+    duckdb: |-
+      (product.tree->'a'->>'n')::DOUBLE > 4
+    bigquery: |-
+      CAST(JSON_VALUE(JSON_QUERY(product.tree, '$.a'), '$.n') AS FLOAT64) > 4
+    spark: |-
+      (get_json_object(product.tree, '$.a.n')) + 0 > 4
+    opensearch: (product.tree.a.n) > 4
+  rows:
+    dataset: product
+    ids: [1, 2, 4]
+
+- id: key_chains/schema_index_number
+  note: |-
+    One key by index on a jsonb column, compared with a number: (product.metadata->>'delta')::numeric on PostgreSQL, as for product.metadata.delta (SPEC.md, "JSON key chains"). delta is -3, 3, 5 and -1 on rows 1, 2, 4 and 5.
+  cel: |-
+    product.metadata["delta"] > 0
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      (product.metadata->>'delta')::numeric > 0
+    mysql: |-
+      (product.metadata->>'$.delta') + 0 > 0
+    sqlite: |-
+      (json_extract(product.metadata, '$.delta')) + 0 > 0
+    duckdb: |-
+      (product.metadata->>'delta')::DOUBLE > 0
+    bigquery: |-
+      CAST(JSON_VALUE(product.metadata, '$.delta') AS FLOAT64) > 0
+    spark: |-
+      (get_json_object(product.metadata, '$.delta')) + 0 > 0
+    opensearch: (product.metadata.delta) > 0
+  rows:
+    dataset: product
+    ids: [2, 4]
+
+- id: key_chains/has_index_field
+  note: |-
+    has() whose last step is a field, reached through an index, tests the path of has(tree.a.b) (SPEC.md, "JSON key chains"). In CEL the argument of has() ends in a field, so has(tree.a["b"]) is not CEL. Row 3 holds JSON null under a.b, which is present (SPEC.md, "Missing keys and JSON null", has() of a JSON null). Row 4 lacks b; row 5 lacks a, where CEL fails. On OpenSearch has() of a JSON key fails, since a JSON null is not indexed (SPEC.md, "OpenSearch", has()).
+  cel: |-
+    has(tree["a"].b)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      jsonb_extract_path(tree, 'a', 'b') IS NOT NULL
+    mysql: |-
+      JSON_CONTAINS_PATH(tree, 'one', '$.a.b')
+    sqlite: |-
+      json_type(tree, '$.a.b') IS NOT NULL
+    duckdb: |-
+      json_exists(tree, '$.a.b')
+    bigquery: |-
+      JSON_QUERY(tree, '$.a.b') IS NOT NULL
+    spark: |-
+      array_contains(json_object_keys(get_json_object(tree, '$.a')), 'b')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: key_chains/has_field_index_field
+  note: |-
+    has() over a field, an index and a field: the path of has(tree.a.c.d) (SPEC.md, "JSON key chains"). Row 2 holds JSON null under a.c.d, which is present; row 3's a.c is {}, and d is absent.
+  cel: |-
+    has(tree.a["c"].d)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      jsonb_extract_path(tree, 'a', 'c', 'd') IS NOT NULL
+    mysql: |-
+      JSON_CONTAINS_PATH(tree, 'one', '$.a.c.d')
+    sqlite: |-
+      json_type(tree, '$.a.c.d') IS NOT NULL
+    duckdb: |-
+      json_exists(tree, '$.a.c.d')
+    bigquery: |-
+      JSON_QUERY(tree, '$.a.c.d') IS NOT NULL
+    spark: |-
+      array_contains(json_object_keys(get_json_object(tree, '$.a.c')), 'd')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 4]
+
+- id: key_chains/has_schema_index_field
+  note: |-
+    has() over an index and a field on a jsonb column: jsonb_extract_path on PostgreSQL, as for has(product.tree.a.b) (SPEC.md, "JSON key chains"). Row 3 holds JSON null under a.b, which is present.
+  cel: |-
+    has(product.tree["a"].b)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      jsonb_extract_path(product.tree, 'a', 'b') IS NOT NULL
+    mysql: |-
+      JSON_CONTAINS_PATH(product.tree, 'one', '$.a.b')
+    sqlite: |-
+      json_type(product.tree, '$.a.b') IS NOT NULL
+    duckdb: |-
+      json_exists(product.tree, '$.a.b')
+    bigquery: |-
+      JSON_QUERY(product.tree, '$.a.b') IS NOT NULL
+    spark: |-
+      array_contains(json_object_keys(get_json_object(product.tree, '$.a')), 'b')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 3]
+
+- id: key_chains/has_schema_metadata_index_field
+  note: |-
+    has(product.metadata["specs"].color) is has(product.metadata.specs.color) (json/json_has_nested_field; SPEC.md, "JSON key chains"). Row 5 holds JSON null under specs.color, which is present.
+  cel: |-
+    has(product.metadata["specs"].color)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      jsonb_extract_path(product.metadata, 'specs', 'color') IS NOT NULL
+    mysql: |-
+      JSON_CONTAINS_PATH(product.metadata, 'one', '$.specs.color')
+    sqlite: |-
+      json_type(product.metadata, '$.specs.color') IS NOT NULL
+    duckdb: |-
+      json_exists(product.metadata, '$.specs.color')
+    bigquery: |-
+      JSON_QUERY(product.metadata, '$.specs.color') IS NOT NULL
+    spark: |-
+      array_contains(json_object_keys(get_json_object(product.metadata, '$.specs')), 'color')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 5]
+
+- id: key_chains/has_schema_json_column_index_field
+  note: |-
+    has() over an index and a field on a json column: a chain of -> on PostgreSQL, since json has no jsonb_extract_path (json/json_has_field_json_column; SPEC.md, "JSON key chains"). Row 3 holds JSON null under a.b, which -> gives as the JSON value null, not SQL NULL.
+  cel: |-
+    has(product.tree_json["a"].b)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.tree_json->'a'->'b' IS NOT NULL
+    mysql: |-
+      JSON_CONTAINS_PATH(product.tree_json, 'one', '$.a.b')
+    sqlite: |-
+      json_type(product.tree_json, '$.a.b') IS NOT NULL
+    duckdb: |-
+      json_exists(product.tree_json, '$.a.b')
+    bigquery: |-
+      JSON_QUERY(product.tree_json, '$.a.b') IS NOT NULL
+    spark: |-
+      array_contains(json_object_keys(get_json_object(product.tree_json, '$.a')), 'b')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 3]
+
+- id: key_chains/has_schema_json_column_index_index_field
+  note: |-
+    has() over two keys by index and a field on a json column, three steps (SPEC.md, "JSON key chains"). Row 2 holds JSON null under a.c.d, which is present.
+  cel: |-
+    has(product.tree_json["a"]["c"].d)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.tree_json->'a'->'c'->'d' IS NOT NULL
+    mysql: |-
+      JSON_CONTAINS_PATH(product.tree_json, 'one', '$.a.c.d')
+    sqlite: |-
+      json_type(product.tree_json, '$.a.c.d') IS NOT NULL
+    duckdb: |-
+      json_exists(product.tree_json, '$.a.c.d')
+    bigquery: |-
+      JSON_QUERY(product.tree_json, '$.a.c.d') IS NOT NULL
+    spark: |-
+      array_contains(json_object_keys(get_json_object(product.tree_json, '$.a.c')), 'd')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2, 4]
+
+- id: key_chains/size_index_index
+  note: |-
+    size() of a JSON list reached by two keys by index reads the list as JSON with every step, as size() of the field chain does (SPEC.md, "JSON lists", size(); SPEC.md, "JSON key chains"). Row 2's a.labels is empty; row 4 lacks it, where CEL fails. OpenSearch has no array length.
+  cel: |-
+    size(tree["a"]["labels"]) == 0
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      jsonb_array_length(tree->'a'->'labels') = 0
+    mysql: |-
+      JSON_LENGTH(tree->'$.a.labels') = 0
+    sqlite: |-
+      json_array_length(json_extract(tree, '$.a.labels')) = 0
+    duckdb: |-
+      json_array_length((tree->'a'->'labels')) = 0
+    bigquery: |-
+      ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels'))) = 0
+    spark: |-
+      array_size(from_json(get_json_object(tree, '$.a.labels'), 'ARRAY<STRING>')) = 0
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: key_chains/size_schema_index_field
+  note: |-
+    size() of a list reached by an index and a field on a jsonb column: the SQL of size(product.metadata.specs.finishes) (SPEC.md, "JSON key chains"). Row 1 has two finishes.
+  cel: |-
+    size(product.metadata["specs"].finishes) > 1
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      jsonb_array_length(product.metadata->'specs'->'finishes') > 1
+    mysql: |-
+      JSON_LENGTH(product.metadata->'$.specs.finishes') > 1
+    sqlite: |-
+      json_array_length(json_extract(product.metadata, '$.specs.finishes')) > 1
+    duckdb: |-
+      json_array_length((product.metadata->'specs'->'finishes')) > 1
+    bigquery: |-
+      ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes'))) > 1
+    spark: |-
+      array_size(from_json(get_json_object(product.metadata, '$.specs.finishes'), 'ARRAY<STRING>')) > 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: key_chains/size_schema_json_column_index_index
+  note: |-
+    size() of a list reached by two keys by index on a json column: json_array_length on PostgreSQL (SPEC.md, "JSON key chains"). Row 3's a.labels is [q].
+  cel: |-
+    size(product.tree_json["a"]["labels"]) == 1
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      json_array_length(product.tree_json->'a'->'labels') = 1
+    mysql: |-
+      JSON_LENGTH(product.tree_json->'$.a.labels') = 1
+    sqlite: |-
+      json_array_length(json_extract(product.tree_json, '$.a.labels')) = 1
+    duckdb: |-
+      json_array_length((product.tree_json->'a'->'labels')) = 1
+    bigquery: |-
+      ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(JSON_QUERY(product.tree_json, '$.a'), '$.labels'))) = 1
+    spark: |-
+      array_size(from_json(get_json_object(product.tree_json, '$.a.labels'), 'ARRAY<STRING>')) = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [3]
+
+- id: key_chains/in_field_field
+  note: |-
+    Membership in a JSON list two fields into a dyn variable reads every step with ->, the last one too (SPEC.md, "JSON lists"): jsonb_array_elements_text(tree->'a'->'labels') on PostgreSQL. A library wrote tree->'a'->>'labels', text, which jsonb_array_elements_text does not take ("function jsonb_array_elements_text(text) does not exist", PostgreSQL 16 and 17). Rows 1 and 3 hold q.
+  cel: |-
+    "q" in tree.a.labels
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'->'labels')))
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.a.labels')
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE value = 'q')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM json_each((tree->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q')
+    bigquery: |-
+      'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')))
+    spark: |-
+      array_contains(from_json(get_json_object(tree, '$.a.labels'), 'ARRAY<STRING>'), 'q')
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: key_chains/in_index_index
+  note: |-
+    Membership in a JSON list reached by two keys by index: the SQL of "q" in tree.a.labels (key_chains/in_field_field; SPEC.md, "JSON key chains").
+  cel: |-
+    "q" in tree["a"]["labels"]
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'->'labels')))
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.a.labels')
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE value = 'q')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM json_each((tree->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q')
+    bigquery: |-
+      'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')))
+    spark: |-
+      array_contains(from_json(get_json_object(tree, '$.a.labels'), 'ARRAY<STRING>'), 'q')
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: key_chains/in_index_field_negated
+  note: |-
+    Membership under a negation in a list reached by an index and a field is guarded as for the field chain, so that a missing list gives NULL (SPEC.md, "Missing keys and JSON null", "A list read from a JSON key"; SPEC.md, "JSON key chains"). Row 2's a.labels is empty; row 4 lacks it, and row 5 lacks a, where CEL fails.
+  cel: |-
+    !("q" in tree["a"].labels)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN tree->'a'->'labels' IS NOT NULL THEN COALESCE('q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'->'labels'))), FALSE) END)
+    mysql: |-
+      NOT (JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.a.labels'))
+    sqlite: |-
+      NOT (CASE WHEN json_extract(tree, '$.a.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE value = 'q') END)
+    duckdb: |-
+      NOT (CASE WHEN (tree->'a'->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each((tree->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels') IS NOT NULL THEN COALESCE('q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels'))), FALSE) END)
+    spark: |-
+      NOT (CASE WHEN get_json_object(tree, '$.a.labels') IS NOT NULL THEN COALESCE(array_contains(from_json(get_json_object(tree, '$.a.labels'), 'ARRAY<STRING>'), 'q'), FALSE) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: key_chains/in_schema_index_field
+  note: |-
+    Membership in a list reached by an index and a field on a jsonb column: the SQL of "gloss" in product.metadata.specs.finishes (SPEC.md, "JSON key chains"). Rows 1 and 2.
+  cel: |-
+    "gloss" in product.metadata["specs"].finishes
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      'gloss' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'specs'->'finishes')))
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY('gloss'), product.metadata->'$.specs.finishes')
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.specs.finishes')) WHERE value = 'gloss')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM json_each((product.metadata->'specs'->'finishes')) WHERE json_extract_string(value, '$') = 'gloss')
+    bigquery: |-
+      'gloss' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes')))
+    spark: |-
+      array_contains(from_json(get_json_object(product.metadata, '$.specs.finishes'), 'ARRAY<STRING>'), 'gloss')
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 2]
+
+- id: key_chains/in_schema_json_column_field_index
+  note: |-
+    Membership in a list reached by a field and an index on a json column: json_array_elements_text on PostgreSQL (SPEC.md, "JSON key chains"). Rows 1 and 3.
+  cel: |-
+    "q" in product.tree_json.a["labels"]
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      'q' = ANY(ARRAY(SELECT json_array_elements_text(product.tree_json->'a'->'labels')))
+    mysql: |-
+      JSON_OVERLAPS(JSON_ARRAY('q'), product.tree_json->'$.a.labels')
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.tree_json, '$.a.labels')) WHERE value = 'q')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM json_each((product.tree_json->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q')
+    bigquery: |-
+      'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.tree_json, '$.a'), '$.labels')))
+    spark: |-
+      array_contains(from_json(get_json_object(product.tree_json, '$.a.labels'), 'ARRAY<STRING>'), 'q')
+  error:
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 3]
+
+- id: key_chains/exists_index_index
+  note: |-
+    exists() ranging over a JSON list reached by two keys by index: the range of the field chain tree.a.labels (SPEC.md, "JSON key chains"). On OpenSearch the list is a multi-valued field at the dotted path.
+  cel: |-
+    tree["a"]["labels"].exists(l, l == "p")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(tree->'a'->'labels') AS l WHERE l = 'p')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.a.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE l.value = 'p') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) AS l WHERE l.value = 'p')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST((tree->'a'->'labels') AS VARCHAR[])) AS _t(l) WHERE l = 'p')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels'))) AS l WHERE l = 'p')
+    spark: |-
+      exists(from_json(get_json_object(tree, '$.a.labels'), 'ARRAY<STRING>'), l -> l = 'p')
+    opensearch: |-
+      tree.a.labels = 'p'
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/all_field_index
+  note: |-
+    all() over a JSON list reached by a field and an index is guarded, as all() over the field chain is (SPEC.md, "Missing keys and JSON null"; SPEC.md, "JSON key chains"). Row 2's a.labels is empty, and all() of it is true; row 4 lacks it, where CEL fails.
+  cel: |-
+    tree.a["labels"].all(l, l != "q")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN tree->'a'->'labels' IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(tree->'a'->'labels') AS l WHERE NOT (l IS DISTINCT FROM 'q')) END
+    mysql: |-
+      CASE WHEN tree->'$.a.labels' IS NOT NULL THEN (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.a.labels', '$[*]' COLUMNS(value TEXT PATH '$')) AS l WHERE NOT (NOT (l.value <=> 'q'))) = 0 END
+    sqlite: |-
+      CASE WHEN json_extract(tree, '$.a.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) AS l WHERE NOT (l.value IS NOT 'q')) END
+    duckdb: |-
+      CASE WHEN (tree->'a'->'labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(CAST((tree->'a'->'labels') AS VARCHAR[])) AS _t(l) WHERE NOT (l IS DISTINCT FROM 'q')) END
+    bigquery: |-
+      CASE WHEN JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels') IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels'))) AS l WHERE NOT (l IS DISTINCT FROM 'q')) END
+    spark: |-
+      forall(from_json(get_json_object(tree, '$.a.labels'), 'ARRAY<STRING>'), l -> NOT (l <=> 'q'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: key_chains/exists_schema_index_index
+  note: |-
+    exists() over a list reached by two keys by index on a jsonb column: the range of product.metadata.specs.finishes (SPEC.md, "JSON key chains"). Row 1 has matte.
+  cel: |-
+    product.metadata["specs"]["finishes"].exists(f, f == "matte")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements_text(product.metadata->'specs'->'finishes') AS f WHERE f = 'matte')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.specs.finishes', '$[*]' COLUMNS(value TEXT PATH '$')) AS f WHERE f.value = 'matte') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.specs.finishes')) AS f WHERE f.value = 'matte')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST((product.metadata->'specs'->'finishes') AS VARCHAR[])) AS _t(f) WHERE f = 'matte')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes'))) AS f WHERE f = 'matte')
+    spark: |-
+      exists(from_json(get_json_object(product.metadata, '$.specs.finishes'), 'ARRAY<STRING>'), f -> f = 'matte')
+    opensearch: |-
+      product.metadata.specs.finishes = 'matte'
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: key_chains/exists_schema_index_objects
+  note: |-
+    exists() over a list of objects reached by one key by index on a jsonb column: the SQL of product.metadata.variants.exists(v, v.color == "red") (json/json_dyn_list_objects_exists; SPEC.md, "JSON key chains").
+  cel: |-
+    product.metadata["variants"].exists(v, v.color == "red")
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(product.metadata->'variants') AS v WHERE v->>'color' = 'red')
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE v.value->>'$.color' = 'red') > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.variants')) AS v WHERE json_extract(v.value, '$.color') = 'red')
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'variants' AS JSON[])) AS _t(v) WHERE v->>'color' = 'red')
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE JSON_VALUE(v, '$.color') = 'red')
+    spark: |-
+      exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> get_json_object(v, '$.color') = 'red')
+    opensearch: |-
+      nested(product.metadata.variants.color, product.metadata.variants) = 'red'
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: key_chains/list_index_index_index
+  note: |-
+    A list index after two keys by index is one more step of the path, as after the field chain (SPEC.md, "JSON lists", "An index"; SPEC.md, "JSON key chains"). Row 1's a.labels[0] is p; row 2's list is empty, where CEL fails. OpenSearch has no list index.
+  cel: |-
+    tree["a"]["labels"][0] == "p"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'a'->'labels'->>0 = 'p'
+    mysql: |-
+      tree->>'$.a.labels[0]' = 'p'
+    sqlite: |-
+      json_extract(tree, '$.a.labels[0]') = 'p'
+    duckdb: |-
+      (tree->'a'->'labels'->>0) = 'p'
+    bigquery: |-
+      JSON_VALUE(tree, '$.a.labels[0]') = 'p'
+    spark: |-
+      get_json_object(tree, '$.a.labels[0]') = 'p'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/list_index_schema_index_field
+  note: |-
+    A list index after an index and a field on a jsonb column: the SQL of product.metadata.specs.finishes[0] (SPEC.md, "JSON key chains"). Row 1.
+  cel: |-
+    product.metadata["specs"].finishes[0] == "matte"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.metadata->'specs'->'finishes'->>0 = 'matte'
+    mysql: |-
+      product.metadata->>'$.specs.finishes[0]' = 'matte'
+    sqlite: |-
+      json_extract(product.metadata, '$.specs.finishes[0]') = 'matte'
+    duckdb: |-
+      (product.metadata->'specs'->'finishes'->>0) = 'matte'
+    bigquery: |-
+      JSON_VALUE(product.metadata, '$.specs.finishes[0]') = 'matte'
+    spark: |-
+      get_json_object(product.metadata, '$.specs.finishes[0]') = 'matte'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1]
+
+- id: key_chains/starts_with_index_index
+  note: |-
+    A string function of a value reached by two keys by index takes the value as text, as for the field chain (json/json_string_function; SPEC.md, "JSON key chains"). Row 1 has a.b = x.
+  cel: |-
+    tree["a"]["b"].startsWith("x")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'a'->>'b' LIKE 'x%' ESCAPE E'\\'
+    mysql: |-
+      tree->>'$.a.b' LIKE 'x%' ESCAPE '\\'
+    sqlite: |-
+      json_extract(tree, '$.a.b') LIKE 'x%' ESCAPE '\'
+    duckdb: |-
+      (tree->'a'->>'b') LIKE 'x%' ESCAPE '\'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(tree, '$.a'), '$.b') LIKE 'x%'
+    spark: |-
+      get_json_object(tree, '$.a.b') LIKE 'x%' ESCAPE '\\'
+    opensearch: |-
+      LOCATE('x', tree.a.b) = 1
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/key_not_plain_space
+  note: |-
+    A JSON key that is not a plain name (letters, digits and _, not starting with a digit, and not empty) is refused with invalid-field-name on every dialect, read by index or as a field (SPEC.md, "JSON key chains", "Keys that are not plain names"). OpenSearch writes a key bare, as a segment of a dotted path, which cannot hold a space. The other dialects could quote it inside a path, but the suite pins the refusal every library gives.
+  cel: |-
+    page["a b"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/key_not_plain_hyphen
+  note: |-
+    A key with a hyphen is not a plain name, and is refused with invalid-field-name on every dialect (SPEC.md, "JSON key chains", "Keys that are not plain names").
+  cel: |-
+    page["a-b"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/key_not_plain_empty
+  note: |-
+    The empty key is not a plain name, and is refused with invalid-field-name on every dialect (SPEC.md, "JSON key chains", "Keys that are not plain names").
+  cel: |-
+    page[""] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/key_not_plain_leading_digit
+  note: |-
+    A key that starts with a digit is not a plain name, and is refused with invalid-field-name on every dialect (SPEC.md, "JSON key chains", "Keys that are not plain names").
+  cel: |-
+    page["1a"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/key_not_plain_in_chain
+  note: |-
+    A key that is not a plain name is refused wherever it stands in a chain, here the second step of a field and an index on a dyn variable (SPEC.md, "JSON key chains", "Keys that are not plain names").
+  cel: |-
+    tree.a["b c"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
