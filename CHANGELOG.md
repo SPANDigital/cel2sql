@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.31.0] - 2027-01-01
 ### Fixed
 The defects that conformance suite v0.33.0 found (its SPEC.md, "JSON key chains": Chains on loop elements, A chain after a list index, Parentheses, `has()` where CEL fails; "`has()` on BigQuery and Spark"; "Limits" → "Steps of a chain"):
 - **A key chain on a loop element is the field chain.** The iteration variable of a comprehension over a JSON list of objects is a JSON value, so `v["k"]`, `i["sku"].code` and `v["a"].b` now give exactly the SQL of `v.k`, `i.sku.code` and `v.a.b` under `exists()`, `all()`, `exists_one()` and `filter()`, in every context (equality, the JSON null test, the numeric cast, `has()`, `!has()`, `in`, `size()`, `startsWith()`). They were read as list indexes (`v[1]`, `JSON_EXTRACT(v.value, '$[0]')`). An iteration variable over a list of strings is still compared as text, even when it has the name of a JSON variable.
