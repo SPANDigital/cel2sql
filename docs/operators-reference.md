@@ -441,7 +441,7 @@ field'; DROP TABLE users-- == "value"
 ```
 
 **Validation rules:**
-- Maximum 63 characters (PostgreSQL limit)
+- At most the dialect's column-name limit (63 on PostgreSQL, 64 on MySQL, 300 on BigQuery, none on SQLite, DuckDB and Spark)
 - Must start with letter or underscore
 - Only alphanumeric and underscore characters
 - SQL reserved keywords blocked

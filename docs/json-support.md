@@ -542,11 +542,17 @@ This protection is applied in all JSON operations:
 
 ### Field Name Validation
 
-All field names (including JSON field names) are validated:
-- Maximum length: 63 characters
+All JSON keys are validated:
+- Must not be empty
 - Must start with letter or underscore
 - Only alphanumeric characters and underscores
-- SQL reserved keywords are blocked
+
+A key is written inside a quoted string or JSON path, so the dialect's reserved
+words and its limit on a column name do not apply to it: `page.update` and
+`page["select"]` convert on every SQL dialect. OpenSearch writes a key bare, as
+a segment of a dotted path, and refuses a key on its reserved-word list
+(conformance SPEC.md, "Reserved words", JSON keys). The column holding the JSON
+is a field name and meets the usual rules.
 
 ### Best Practices
 

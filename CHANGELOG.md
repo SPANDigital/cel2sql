@@ -1,6 +1,15 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+The defects that conformance suite v0.31.0 found (its SPEC.md, "Reserved words" → "JSON keys", and "Limits" → "Column names"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
+- **A JSON key meets no reserved word.** A key is data inside a quoted string or path (`page->>'update'`, `'$.update'`), so `page.update == "now"` on MySQL and SQLite, `page.qualify` on MySQL, DuckDB and BigQuery, `product.metadata.specs.lateral` and `has(product.metadata.update)` now convert; they failed with `ErrInvalidFieldName`. A key read by index, `page["select"]`, is no longer checked against the root package's generic PostgreSQL-like list (nor its 63-character limit) on any dialect. A key must still be a plain name (letters, digits, underscore, not starting with a digit). OpenSearch, which writes a key bare as a segment of a dotted path, still refuses a key on its list (`page.score`, `page["select"]`), now for every key of a nested path too, with `ErrInvalidFieldName`.
+- **Column-name length limits are the suite's.** BigQuery refuses a field name (after column aliases) over 300 characters (it checked none), and OpenSearch one over 50,000. PostgreSQL 63 and MySQL 64 are unchanged; SQLite, DuckDB and Spark keep none. Loop-variable limits are unchanged.
+
+### Changed
+- **BEHAVIOUR CHANGE: newly accepted**: JSON keys that are reserved words of the dialect, on the six SQL dialects, read as a field, by index, in a nested path or under `has()`; JSON keys read by index longer than 63 characters. **Newly rejected** (`ErrInvalidFieldName`): field and column names over 300 characters on BigQuery and over 50,000 on OpenSearch. The key of a map index on a map that is not a JSON variable, written bare as `m.key`, is now checked with the dialect's `ValidateFieldName` instead of the generic list. **Who is affected:** callers with such JSON keys or such long column names.
+- New optional interface `dialect.JSONKeyValidator` (`ValidateJSONKey`), implemented by OpenSearch. Go API compatible: no existing interface or function signature changed.
+- **Conformance suite updated to v0.31.0**: 655 cases. The runner builds the new `long-names` environment as `default`. `conformance/gaps.yaml` is empty.
 
 ## [4.28.0] - 2026-12-31
 ### Changed
