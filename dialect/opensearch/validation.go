@@ -42,9 +42,14 @@ zero_terms_query
 `)
 )
 
+// maxOpenSearchFieldNameLength is OpenSearch's limit on the name of a field
+// of a mapping, counted for each segment of a path: the default of
+// index.mapping.field_name_length.limit, 50,000 (conformance SPEC.md,
+// "Limits", Column names).
+const maxOpenSearchFieldNameLength = 50000
+
 // validateFieldName validates that a field name is a bare OpenSearch SQL
-// identifier. OpenSearch documents no identifier length limit, so none is
-// enforced.
+// identifier of at most 50,000 characters.
 func validateFieldName(name string) error {
-	return identsafe.ValidateFieldName(name, "OpenSearch", 0, fieldNameRegexp, reservedSQLKeywords)
+	return identsafe.ValidateFieldName(name, "OpenSearch", maxOpenSearchFieldNameLength, fieldNameRegexp, reservedSQLKeywords)
 }

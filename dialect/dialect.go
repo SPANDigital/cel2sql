@@ -901,13 +901,26 @@ type GeneratedNameLengthLimiter interface {
 	MaxGeneratedNameLength() int
 }
 
+// JSONKeyValidator is an optional interface for a dialect that writes a key
+// of a JSON value bare, as a segment of a path that its grammar reads as
+// identifiers (OpenSearch: page.update), so that a key meets the rules for a
+// field name. A dialect without it writes each key as data inside a quoted
+// string or path, and the converter checks only that a key is a plain name:
+// no reserved word and no limit on the length of a column applies to it
+// (conformance SPEC.md, "Reserved words", JSON keys).
+type JSONKeyValidator interface {
+	// ValidateJSONKey validates name as a key of a JSON value.
+	ValidateJSONKey(name string) error
+}
+
 // LoopVariableNameValidator is an optional interface for a dialect that
 // validates the name of a CEL loop variable differently from a field name.
 // A loop variable is written as a table alias, a column alias or a lambda
 // parameter, never as a table column, so its length limit is the dialect's
 // limit on an alias (conformance SPEC.md, "Identifier length"). MySQL: 256
 // characters, where ValidateFieldName keeps 64, the limit on a column name;
-// BigQuery: 300, where ValidateFieldName checks no length. A dialect without it validates loop variables with ValidateFieldName.
+// BigQuery: 300, the same as its limit on a column name. A dialect without it
+// validates loop variables with ValidateFieldName.
 type LoopVariableNameValidator interface {
 	// ValidateLoopVariableName validates name as ValidateFieldName does,
 	// but against the dialect's limit on the length of an alias.

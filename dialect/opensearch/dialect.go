@@ -655,6 +655,15 @@ func (d *Dialect) ValidateFieldName(name string) error {
 	return validateFieldName(name)
 }
 
+// ValidateJSONKey validates a key of a JSON value as a field name:
+// OpenSearch writes a key bare, as a segment of a dotted path that its
+// grammar reads as identifiers, so a reserved word fails there as it does for
+// a field (conformance SPEC.md, "Reserved words", JSON keys). It implements
+// dialect.JSONKeyValidator.
+func (d *Dialect) ValidateJSONKey(name string) error {
+	return validateFieldName(name)
+}
+
 // ReservedKeywords returns the set of reserved OpenSearch SQL keywords.
 func (d *Dialect) ReservedKeywords() map[string]bool {
 	return reservedSQLKeywords

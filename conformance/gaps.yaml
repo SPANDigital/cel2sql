@@ -17,35 +17,4 @@
 #
 # This file belongs to this repository. scripts/sync-conformance.sh never
 # touches it.
-- id: json/key_reserved_word_update
-  dialects: [mysql, sqlite]
-  reason: >-
-    Refused: "update" is checked as a field name against the dialect's
-    reserved words, though a JSON key is data inside a quoted path
-    (SPEC.md "Reserved words", JSON keys). Real: rows missed.
-- id: json/key_reserved_word_select_index
-  dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
-  reason: >-
-    Refused: a key read by index is checked against the root package's
-    generic reserved-word list (extractFieldName). Real: rows missed.
-- id: json/key_reserved_word_qualify
-  dialects: [mysql, duckdb, bigquery]
-  reason: >-
-    Refused: "qualify" is checked as a field name against the dialect's
-    reserved words. Real: rows missed.
-- id: json/key_reserved_word_has
-  dialects: [mysql, sqlite]
-  reason: >-
-    Refused: the key under has() is checked as a field name against the
-    dialect's reserved words. Real: rows missed.
-- id: json/key_reserved_word_nested
-  dialects: [postgresql, mysql, duckdb, bigquery, spark]
-  reason: >-
-    Refused: "lateral", a key of a nested path, is checked as a field name
-    against the dialect's reserved words. Real: rows missed.
-- id: limits/column_name_301_characters
-  dialects: [bigquery]
-  reason: >-
-    Converted: BigQuery checks no length on a column name, where SPEC.md
-    "Limits" (Column names) sets 300 characters. Real (text only, BigQuery
-    is not executed).
+[]

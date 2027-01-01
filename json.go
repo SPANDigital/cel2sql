@@ -64,6 +64,22 @@ func (con *converter) shouldUseJSONPath(operand *exprpb.Expr, _ string) bool {
 	return false
 }
 
+// validateJSONKey validates a key of a JSON value (conformance SPEC.md,
+// "Reserved words", JSON keys): with the dialect's dialect.JSONKeyValidator
+// where it has one (OpenSearch, which writes a key bare as a segment of a
+// path), and otherwise as a plain name that meets no list of reserved words
+// and no limit on the length of a column, since the key is written as data
+// inside a quoted string or path.
+func (con *converter) validateJSONKey(name string) error {
+	if v, ok := con.dialect.(dialect.JSONKeyValidator); ok {
+		if err := v.ValidateJSONKey(name); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
+		}
+		return nil
+	}
+	return validateJSONKey(name)
+}
+
 // isJSONVariable checks if a variable name was declared as JSONB via WithJSONVariables.
 func (con *converter) isJSONVariable(name string) bool {
 	// An iteration variable hides a variable of the environment with its
@@ -357,6 +373,11 @@ func (con *converter) buildJSONPath(expr *exprpb.Expr) error {
 		if err != nil {
 			return err
 		}
+		for _, key := range path {
+			if err := con.validateJSONKey(key); err != nil {
+				return err
+			}
+		}
 		return pw.WriteJSONPathAccess(&con.str, writeBase, path, true)
 	}
 	return con.buildJSONPathInternal(expr, true)
@@ -399,6 +420,11 @@ func (con *converter) buildJSONPathInternal(expr *exprpb.Expr, isFinalField bool
 
 	operand := selectExpr.GetOperand()
 	field := selectExpr.GetField()
+	// Each key of the path, the inner ones too, which visitSelect does not
+	// see (conformance SPEC.md, "Reserved words", JSON keys).
+	if err := con.validateJSONKey(field); err != nil {
+		return err
+	}
 
 	// Check if the operand is also a select expression (nested access)
 	if operandSelect := operand.GetSelectExpr(); operandSelect != nil {
@@ -466,7 +492,7 @@ func (con *converter) jsonTextAccessPath(expr *exprpb.Expr) ([]string, bool) {
 		return nil, false
 	}
 	field, err := extractFieldName(c.GetArgs()[1])
-	if err != nil {
+	if err != nil || con.validateJSONKey(field) != nil {
 		return nil, false
 	}
 	return []string{field}, true
