@@ -38,7 +38,7 @@ func TestHasUsesSchemaNotColumnName(t *testing.T) {
 		{
 			name:    "jsonb column not on the old name list",
 			celExpr: `has(rec.payload.active)`,
-			wantSQL: `rec.payload ? 'active'`,
+			wantSQL: `rec.payload->'active' IS NOT NULL`,
 		},
 		{
 			name:    "json column uses the arrow form",
@@ -99,5 +99,5 @@ func TestHasHonoursJSONVariables(t *testing.T) {
 
 	sql, err := cel2sql.Convert(ast, cel2sql.WithJSONVariables("tags"))
 	require.NoError(t, err)
-	assert.Equal(t, `tags ? 'colour'`, sql)
+	assert.Equal(t, `tags->'colour' IS NOT NULL`, sql)
 }

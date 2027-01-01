@@ -94,7 +94,7 @@ func TestJSONFieldNameEscaping_HasFunction(t *testing.T) {
 		{
 			name:        "has() with JSON field",
 			celExpr:     `has(rec.settings.theme)`,
-			wantSQL:     `rec.settings ? 'theme'`,
+			wantSQL:     `rec.settings->'theme' IS NOT NULL`,
 			description: "Existence check on JSON field",
 		},
 	}

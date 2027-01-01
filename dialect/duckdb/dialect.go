@@ -3,6 +3,7 @@ package duckdb
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/spandigital/cel2sql/v4/dialect"
@@ -384,14 +385,42 @@ func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error,
 		return err
 	}
 	for _, field := range path {
-		w.WriteString("->'")
-		w.WriteString(escapeJSONFieldName(field))
-		w.WriteString("'")
+		writeJSONStep(w, field, false)
 	}
 	fmt.Fprintf(w, "->>%d", index)
 	if wrap {
 		w.WriteString(")")
 	}
+	return nil
+}
+
+// writeJSONStep writes one step of a JSON access: ->'k' for a key and ->n
+// for a list index step (dialect.JSONPathIndex), with ->> where final.
+func writeJSONStep(w *strings.Builder, segment string, final bool) {
+	if final {
+		w.WriteString("->>")
+	} else {
+		w.WriteString("->")
+	}
+	if n, ok := dialect.JSONPathIndexOf(segment); ok {
+		w.WriteString(strconv.FormatInt(n, 10))
+		return
+	}
+	w.WriteString("'")
+	w.WriteString(escapeJSONFieldName(segment))
+	w.WriteString("'")
+}
+
+// WriteJSONObjectTest writes json_type(base->'a') = 'OBJECT', the value read
+// as JSON as WriteJSONPathAccess writes it (a path of two or more segments in
+// parentheses), and json_type(base) = 'OBJECT' for an empty path. It
+// implements dialect.JSONObjectTestWriter.
+func (d *Dialect) WriteJSONObjectTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
+	w.WriteString("json_type(")
+	if err := d.WriteJSONPathAccess(w, writeBase, path, false); err != nil {
+		return err
+	}
+	w.WriteString(") = 'OBJECT'")
 	return nil
 }
 
@@ -412,13 +441,7 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 		return err
 	}
 	for i, field := range path {
-		if isFinal && i == len(path)-1 {
-			w.WriteString("->>'")
-		} else {
-			w.WriteString("->'")
-		}
-		w.WriteString(escapeJSONFieldName(field))
-		w.WriteString("'")
+		writeJSONStep(w, field, isFinal && i == len(path)-1)
 	}
 	if wrap {
 		w.WriteString(")")
@@ -480,10 +503,7 @@ func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string
 		return err
 	}
 	w.WriteString(", '$")
-	for _, segment := range pathSegments {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(segment))
-	}
+	dialect.WriteJSONPathString(w, pathSegments, escapeJSONFieldName)
 	w.WriteString("')")
 	return nil
 }
@@ -873,9 +893,7 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 		return err
 	}
 	for _, field := range path {
-		w.WriteString("->'")
-		w.WriteString(escapeJSONFieldName(field))
-		w.WriteString("'")
+		writeJSONStep(w, field, false)
 	}
 	fmt.Fprintf(w, "->%d) = 'NULL'", index)
 	return nil

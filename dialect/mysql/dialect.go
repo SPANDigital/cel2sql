@@ -450,6 +450,14 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 // dialect.JSONPathAccessWriter: MySQL allows -> and ->> only directly after a
 // column, so the chain base->'$.a'->>'$.b' is a syntax error (1064).
 func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, isFinal bool) error {
+	return writeListIndexGuarded(w, writeBase, path, func() error {
+		return writeJSONPathAccess(w, writeBase, path, isFinal)
+	})
+}
+
+// writeJSONPathAccess writes the access of WriteJSONPathAccess, without the
+// guard of writeListIndexGuarded.
+func writeJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, isFinal bool) error {
 	if err := writeBase(); err != nil {
 		return err
 	}
@@ -458,11 +466,79 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 	} else {
 		w.WriteString("->'$")
 	}
-	for _, field := range path {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(field))
-	}
+	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	w.WriteString("'")
+	return nil
+}
+
+// WriteJSONObjectTest writes JSON_TYPE(base->'$.a') = 'OBJECT', and
+// JSON_TYPE(base) = 'OBJECT' for an empty path. It implements
+// dialect.JSONObjectTestWriter.
+func (d *Dialect) WriteJSONObjectTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
+	if dialect.JSONPathHasIndex(path) {
+		// The lists the path indexes are tested here, beside the parent.
+		if err := writeListIndexTests(w, writeBase, path); err != nil {
+			return err
+		}
+		w.WriteString(" AND ")
+	}
+	w.WriteString("JSON_TYPE(")
+	if len(path) == 0 {
+		if err := writeBase(); err != nil {
+			return err
+		}
+	} else if err := writeJSONPathAccess(w, writeBase, path, false); err != nil {
+		return err
+	}
+	w.WriteString(") = 'OBJECT'")
+	return nil
+}
+
+// writeListIndexGuarded writes what write writes, the read of path below the
+// JSON value writeBase writes. Where path holds a list index step, MySQL
+// reads [0] of a value that is not an array as the value itself, where CEL
+// fails, so the read is made only where each list indexed is an array:
+// CASE WHEN JSON_TYPE(base->'$.rows') = 'ARRAY' THEN <read> END (conformance
+// SPEC.md, "JSON key chains", A chain after a list index).
+func writeListIndexGuarded(w *strings.Builder, writeBase func() error, path []string, write func() error) error {
+	if !dialect.JSONPathHasIndex(path) {
+		return write()
+	}
+	w.WriteString("CASE WHEN ")
+	if err := writeListIndexTests(w, writeBase, path); err != nil {
+		return err
+	}
+	w.WriteString(" THEN ")
+	if err := write(); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// writeListIndexTests writes JSON_TYPE(base->'$.rows') = 'ARRAY' for each
+// list index step of path, joined by AND: JSON_TYPE(base) for an index at the
+// start of the path.
+func writeListIndexTests(w *strings.Builder, writeBase func() error, path []string) error {
+	first := true
+	for i, segment := range path {
+		if _, ok := dialect.JSONPathIndexOf(segment); !ok {
+			continue
+		}
+		if !first {
+			w.WriteString(" AND ")
+		}
+		first = false
+		w.WriteString("JSON_TYPE(")
+		if i == 0 {
+			if err := writeBase(); err != nil {
+				return err
+			}
+		} else if err := writeJSONPathAccess(w, writeBase, path[:i], false); err != nil {
+			return err
+		}
+		w.WriteString(") = 'ARRAY'")
+	}
 	return nil
 }
 
@@ -486,22 +562,21 @@ func (d *Dialect) GuardsBuiltListConcatOperand() bool { return true }
 // (conformance SPEC.md, "JSON lists"). It implements
 // dialect.JSONListIndexWriter.
 func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
-	if err := writeBase(); err != nil {
-		return err
-	}
-	w.WriteString("->>'")
-	writeJSONIndexPath(w, path, index)
-	w.WriteString("'")
-	return nil
+	return writeListIndexGuarded(w, writeBase, path, func() error {
+		if err := writeBase(); err != nil {
+			return err
+		}
+		w.WriteString("->>'")
+		writeJSONIndexPath(w, path, index)
+		w.WriteString("'")
+		return nil
+	})
 }
 
 // writeJSONIndexPath writes the JSON path $.a.b[n].
 func writeJSONIndexPath(w *strings.Builder, path []string, index int64) {
 	w.WriteString("$")
-	for _, field := range path {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(field))
-	}
+	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	fmt.Fprintf(w, "[%d]", index)
 }
 
@@ -548,15 +623,22 @@ func (d *Dialect) WriteJSONArrayLength(w *strings.Builder, writeExpr func() erro
 
 // WriteJSONExtractPath writes MySQL JSON path extraction using JSON_CONTAINS_PATH.
 func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string, writeRoot func() error) error {
+	return writeListIndexGuarded(w, writeRoot, pathSegments, func() error {
+		return d.WriteJSONExtractPathInObjectGuard(w, false, pathSegments, writeRoot)
+	})
+}
+
+// WriteJSONExtractPathInObjectGuard writes JSON_CONTAINS_PATH(root, 'one',
+// '$.a.b') without the guard of the lists a list index step reads, which
+// the object test around it (WriteJSONObjectTest) makes. It implements
+// dialect.JSONObjectGuardedExistenceWriter.
+func (d *Dialect) WriteJSONExtractPathInObjectGuard(w *strings.Builder, _ bool, pathSegments []string, writeRoot func() error) error {
 	w.WriteString("JSON_CONTAINS_PATH(")
 	if err := writeRoot(); err != nil {
 		return err
 	}
 	w.WriteString(", 'one', '$")
-	for _, segment := range pathSegments {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(segment))
-	}
+	dialect.WriteJSONPathString(w, pathSegments, escapeJSONFieldName)
 	w.WriteString("')")
 	return nil
 }
@@ -905,12 +987,18 @@ func (d *Dialect) WriteListSubquerySource(w *strings.Builder, writeElement, writ
 // implements dialect.JSONIndexNullTestWriter.
 func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string, index int64) error {
 	w.WriteString("JSON_TYPE(")
-	if err := writeBase(); err != nil {
+	if err := writeListIndexGuarded(w, writeBase, path, func() error {
+		if err := writeBase(); err != nil {
+			return err
+		}
+		w.WriteString("->'")
+		writeJSONIndexPath(w, path, index)
+		w.WriteString("'")
+		return nil
+	}); err != nil {
 		return err
 	}
-	w.WriteString("->'")
-	writeJSONIndexPath(w, path, index)
-	w.WriteString("') = 'NULL'")
+	w.WriteString(") = 'NULL'")
 	return nil
 }
 

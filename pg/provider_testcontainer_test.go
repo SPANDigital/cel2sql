@@ -162,7 +162,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_jsonb_simple_field",
 			celExpr:       `has(information_assets.metadata.corpus)`,
 			table:         "information_assets",
-			expectedSQL:   `information_assets.metadata ? 'corpus'`,
+			expectedSQL:   `information_assets.metadata->'corpus' IS NOT NULL`,
 			expectedCount: 6, // All records have metadata.corpus
 			description:   "Test has() for simple JSONB field existence",
 		},
@@ -186,7 +186,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_jsonb_nonexistent_field",
 			celExpr:       `has(information_assets.metadata.nonexistent)`,
 			table:         "information_assets",
-			expectedSQL:   `information_assets.metadata ? 'nonexistent'`,
+			expectedSQL:   `information_assets.metadata->'nonexistent' IS NOT NULL`,
 			expectedCount: 0, // No records have metadata.nonexistent
 			description:   "Test has() for non-existent JSONB field",
 		},
@@ -218,7 +218,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_documents_content_metadata",
 			celExpr:       `has(documents.content.metadata)`,
 			table:         "documents",
-			expectedSQL:   `documents.content ? 'metadata'`,
+			expectedSQL:   `documents.content->'metadata' IS NOT NULL`,
 			expectedCount: 3, // Documents with content.metadata
 			description:   "Test has() for documents content metadata",
 		},
@@ -250,7 +250,7 @@ func TestJSONHasFieldExpressions(t *testing.T) {
 			name:          "has_conditional_or",
 			celExpr:       `has(information_assets.metadata.nonexistent) || has(information_assets.metadata.corpus.section)`,
 			table:         "information_assets",
-			expectedSQL:   `information_assets.metadata ? 'nonexistent' OR jsonb_extract_path(information_assets.metadata, 'corpus', 'section') IS NOT NULL`,
+			expectedSQL:   `information_assets.metadata->'nonexistent' IS NOT NULL OR jsonb_extract_path(information_assets.metadata, 'corpus', 'section') IS NOT NULL`,
 			expectedCount: 6, // All records have corpus.section even though none have nonexistent
 			description:   "Test has() with OR condition",
 		},

@@ -311,6 +311,49 @@ func (d *Dialect) WriteJSONFieldAccess(w *strings.Builder, writeBase func() erro
 	return nil
 }
 
+// WriteJSONPathAccess writes the access of path below writeBase. It
+// implements dialect.JSONPathAccessWriter. A path of keys is written a key at
+// a time, as WriteJSONFieldAccess writes it: JSON_VALUE(JSON_QUERY(base,
+// '$.a'), '$.b'). A path with a list index step in it is one path, as an
+// index is (JSON_VALUE(doc, '$.labels[0]')): JSON_VALUE(base,
+// '$.rows[0].a.b'), JSON_QUERY where the value is read as JSON (conformance
+// SPEC.md, "JSON key chains", A chain after a list index).
+func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error, path []string, isFinal bool) error {
+	if !dialect.JSONPathHasIndex(path) {
+		access := writeBase
+		for i, field := range path {
+			prev, field, final := access, field, isFinal && i == len(path)-1
+			access = func() error { return d.WriteJSONFieldAccess(w, prev, field, final) }
+		}
+		return access()
+	}
+	if isFinal {
+		w.WriteString("JSON_VALUE(")
+	} else {
+		w.WriteString("JSON_QUERY(")
+	}
+	if err := writeBase(); err != nil {
+		return err
+	}
+	w.WriteString(", '$")
+	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
+	w.WriteString("')")
+	return nil
+}
+
+// WriteJSONObjectTest writes JSON_TYPE(JSON_QUERY(base, '$.a')) = 'object',
+// the value read as JSON as WriteJSONPathAccess reads it, and
+// JSON_TYPE(base) = 'object' for an empty path. It implements
+// dialect.JSONObjectTestWriter.
+func (d *Dialect) WriteJSONObjectTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
+	w.WriteString("JSON_TYPE(")
+	if err := d.WriteJSONPathAccess(w, writeBase, path, false); err != nil {
+		return err
+	}
+	w.WriteString(") = 'object'")
+	return nil
+}
+
 // WriteJSONListAsTypedList writes ARRAY(SELECT CAST(e AS INT64) FROM
 // UNNEST(JSON_VALUE_ARRAY(x)) AS e), a JSON list of numbers as an array of
 // its declared type (conformance SPEC.md, "JSON lists"). It implements
@@ -347,10 +390,7 @@ func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error,
 		return err
 	}
 	w.WriteString(", '$")
-	for _, field := range path {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(field))
-	}
+	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	fmt.Fprintf(w, "[%d]')", index)
 	return nil
 }
@@ -409,10 +449,7 @@ func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string
 		return err
 	}
 	w.WriteString(", '$")
-	for _, segment := range pathSegments {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(segment))
-	}
+	dialect.WriteJSONPathString(w, pathSegments, escapeJSONFieldName)
 	w.WriteString("') IS NOT NULL")
 	return nil
 }
@@ -816,10 +853,7 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 		return err
 	}
 	w.WriteString(", '$")
-	for _, field := range path {
-		w.WriteString(".")
-		w.WriteString(escapeJSONFieldName(field))
-	}
+	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	fmt.Fprintf(w, "[%d]')) = 'null'", index)
 	return nil
 }
@@ -843,13 +877,8 @@ func (d *Dialect) JSONNullTestIsNullForMissingOf(of dialect.Dialect) bool {
 // a missing key alike. JSON_TYPE takes JSON, so this assumes a JSON column
 // (conformance SPEC.md, "Missing keys and JSON null"; not executed there).
 func (d *Dialect) WriteJSONNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string) error {
-	access := writeBase
-	for _, field := range path {
-		prev, field := access, field
-		access = func() error { return d.WriteJSONFieldAccess(w, prev, field, false) }
-	}
 	w.WriteString("JSON_TYPE(")
-	if err := access(); err != nil {
+	if err := d.WriteJSONPathAccess(w, writeBase, path, false); err != nil {
 		return err
 	}
 	w.WriteString(") = 'null'")

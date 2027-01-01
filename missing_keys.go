@@ -573,6 +573,9 @@ func (con *converter) notOperandIsCase(expr *exprpb.Expr) bool {
 	if _, ok := con.foldedJSONValueIn[expr.GetId()]; ok && isBoolLiteral(expr) {
 		return true
 	}
+	if con.isGuardedJSONHas(expr) {
+		return true
+	}
 	if expr.GetComprehensionExpr() == nil {
 		return false
 	}
@@ -596,6 +599,9 @@ func (con *converter) notOperandIsCase(expr *exprpb.Expr) bool {
 // guard since conformance suite v0.20.0); elsewhere one that is neither
 // guarded nor an any-of.
 func (con *converter) existsOneIsBareComparison(expr *exprpb.Expr) bool {
+	if con.isGuardedJSONHas(expr) {
+		return true
+	}
 	if expr.GetComprehensionExpr() == nil {
 		return false
 	}
@@ -630,4 +636,22 @@ func (con *converter) writeFoldedJSONValueGuard(elem *exprpb.Expr) error {
 	}
 	con.str.WriteString(" THEN FALSE END")
 	return nil
+}
+
+// isGuardedJSONHas reports whether expr is a has() of a key of a JSON value
+// that, away from the top, is written as a CASE: in the guard of
+// writeJSONHasGuarded on a dialect.JSONObjectTestWriter, or, after a list
+// index, in the guard the dialect's form makes itself (MySQL, Spark).
+func (con *converter) isGuardedJSONHas(expr *exprpb.Expr) bool {
+	sel := expr.GetSelectExpr()
+	if sel == nil || !sel.GetTestOnly() || con.searchQuery() {
+		return false
+	}
+	if !con.isDirectJSONFieldAccess(sel.GetOperand(), sel.GetField()) && !con.hasJSONFieldInChain(expr) {
+		return false
+	}
+	if _, ok := con.dialect.(dialect.JSONObjectTestWriter); ok {
+		return true
+	}
+	return con.chainHasJSONPathIndex(expr)
 }

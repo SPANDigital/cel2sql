@@ -118,10 +118,10 @@ func TestJSONHasOnBigQueryAndSpark(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`has(doc.a.b.c)`: {
 			bigquery.New(): {sql: `JSON_QUERY(doc, '$.a.b.c') IS NOT NULL`},
-			spark.New():    {sql: `array_contains(json_object_keys(get_json_object(doc, '$.a.b')), 'c')`},
+			spark.New():    {sql: "map_contains_key(from_json(doc, 'STRUCT<`a`: STRUCT<`b`: MAP<STRING, STRING>>>').`a`.`b`, 'c')"},
 		},
 		`!has(doc.a.b)`: {
-			spark.New(): {sql: `NOT array_contains(json_object_keys(get_json_object(doc, '$.a')), 'b')`},
+			spark.New(): {sql: "NOT map_contains_key(from_json(doc, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b')"},
 		},
 	})
 }

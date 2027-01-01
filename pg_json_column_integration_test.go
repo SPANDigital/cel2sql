@@ -34,7 +34,9 @@ var jsonColumnChecks = []struct {
 }{
 	// A key whose value is JSON null is present.
 	{`has(docs.j.a.b)`, `has(docs.b.a.b)`, []int64{1, 2}},
-	{`!has(docs.j.a.b)`, `!has(docs.b.a.b)`, []int64{3, 4}},
+	// Row 4 has no a, where CEL's has(docs.j.a.b) fails: neither has() nor
+	// !has() selects it (conformance suite v0.33.0).
+	{`!has(docs.j.a.b)`, `!has(docs.b.a.b)`, []int64{3}},
 	{`has(docs.j.a)`, `has(docs.b.a)`, []int64{1, 2, 3}},
 	{`has(docs.j.a.b) && docs.id > 1`, `has(docs.b.a.b) && docs.id > 1`, []int64{2}},
 	{`size(docs.jtags) == 0`, `size(docs.btags) == 0`, []int64{2, 4}},

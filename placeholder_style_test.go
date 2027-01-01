@@ -163,12 +163,10 @@ func TestPlaceholderStyle_ConvertUnaffected(t *testing.T) {
 	assert.NotContains(t, styled, "?")
 }
 
-// PostgreSQL spells jsonb existence as the ? operator, which is indistinguishable
-// from a placeholder to a consumer that scans for ?. Converting must fail rather
-// than hand back SQL that would bind a value to an operator.
-func TestPlaceholderStyle_QuestionRejectsPostgresJSONBExistence(t *testing.T) {
-	// A deliberately unremarkable column name: the ? operator form is reached
-	// because the schema says jsonb, not because of what the column is called.
+// TestPlaceholderStyle_QuestionWithPostgresJSONBExistence: has() of a key of
+// a jsonb column is x->'k' IS NOT NULL (conformance suite v0.33.0), so it
+// writes no ? operator, and converts with question-mark placeholders.
+func TestPlaceholderStyle_QuestionWithPostgresJSONBExistence(t *testing.T) {
 	recordSchema := pg.NewSchema([]schema.FieldSchema{
 		{Name: "payload", Type: "jsonb", IsJSON: true, IsJSONB: true},
 	})
@@ -180,19 +178,13 @@ func TestPlaceholderStyle_QuestionRejectsPostgresJSONBExistence(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	ast, issues := env.Compile(`has(record.payload.active)`)
+	ast, issues := env.Compile(`has(record.payload.active) && record.payload.name == "x"`)
 	require.NoError(t, issues.Err())
 
-	schemas := provider.GetSchemas()
-
-	dialectResult, err := cel2sql.ConvertParameterized(ast, cel2sql.WithSchemas(schemas))
-	require.NoError(t, err, "the default style has no collision")
-	require.Contains(t, dialectResult.SQL, "?", "precondition: postgres emits the ? operator")
-
-	_, err = cel2sql.ConvertParameterized(ast,
-		cel2sql.WithSchemas(schemas),
+	result, err := cel2sql.ConvertParameterized(ast,
+		cel2sql.WithSchemas(provider.GetSchemas()),
 		cel2sql.WithPlaceholderStyle(cel2sql.PlaceholderQuestion))
-	require.Error(t, err)
-	assert.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
-	assert.Contains(t, err.Error(), "PlaceholderQuestion")
+	require.NoError(t, err)
+	assert.Equal(t, "record.payload->'active' IS NOT NULL AND record.payload->>'name' = ?", result.SQL)
+	assert.Len(t, result.Parameters, 1)
 }

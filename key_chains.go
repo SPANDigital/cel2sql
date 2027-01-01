@@ -2,8 +2,11 @@ package cel2sql
 
 import (
 	"fmt"
+	"math"
 
 	"cel.dev/cel-go/common/operators"
+
+	"github.com/spandigital/cel2sql/v4/dialect"
 
 	exprpb "google.golang.org/genproto/googleapis/api/expr/v1alpha1"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -49,6 +52,9 @@ type keyChainStep struct {
 func (con *converter) rewriteKeyChains(root *exprpb.Expr) error {
 	if con.jsonValues == nil {
 		con.jsonValues = make(map[int64]bool)
+	}
+	if con.jsonIndexSteps == nil {
+		con.jsonIndexSteps = make(map[int64]bool)
 	}
 	w := keyChainWalker{con: con, bound: make(map[string]int)}
 	return w.walk(root, 1)
@@ -109,7 +115,15 @@ func (w *keyChainWalker) walk(expr *exprpb.Expr, depth int) error {
 		if err := w.walk(c.GetAccuInit(), depth+1); err != nil {
 			return err
 		}
-		names := []string{c.GetIterVar(), c.GetIterVar2(), c.GetAccuVar()}
+		// The iteration variable is bound as the visitor binds it
+		// (bindIterVar), from the range just walked: over a JSON list of
+		// objects it is a JSON value, and a chain from it is a key chain
+		// (SPEC.md, "JSON key chains", Chains on loop elements). The other
+		// names a comprehension binds only hide what they name.
+		if iv := c.GetIterVar(); iv != "" {
+			defer w.con.bindIterVar(iv, c)()
+		}
+		names := []string{c.GetIterVar2(), c.GetAccuVar()}
 		for _, n := range names {
 			if n != "" {
 				w.bound[n]++
@@ -170,7 +184,9 @@ func (w *keyChainWalker) walkChain(top *exprpb.Expr, depth int) error {
 
 	// From the root up: whether the value each step applies to is JSON.
 	json := false
-	if ident := root.GetIdentExpr(); ident != nil && w.bound[ident.GetName()] == 0 && con.jsonVars[ident.GetName()] {
+	// A variable of the environment declared JSON, or an iteration variable
+	// bound to JSON values (isJSONVariable tells them apart).
+	if ident := root.GetIdentExpr(); ident != nil && w.bound[ident.GetName()] == 0 && con.isJSONVariable(ident.GetName()) {
 		json = true
 	}
 	for i := len(steps) - 1; i >= 0; i-- {
@@ -180,7 +196,7 @@ func (w *keyChainWalker) walkChain(top *exprpb.Expr, depth int) error {
 			// name elsewhere; only the keys below it are JSON keys.
 			if sel := s.node.GetSelectExpr(); sel != nil && i == len(steps)-1 && !sel.GetTestOnly() {
 				if ident := root.GetIdentExpr(); ident != nil && w.bound[ident.GetName()] == 0 &&
-					w.isTableJSONColumn(root, ident.GetName(), sel.GetField()) {
+					!con.iterVars[ident.GetName()] && w.isTableJSONColumn(root, ident.GetName(), sel.GetField()) {
 					json = true
 					con.jsonValues[s.node.GetId()] = true
 				}
@@ -195,7 +211,18 @@ func (w *keyChainWalker) walkChain(top *exprpb.Expr, depth int) error {
 		}
 		key := s.node.GetCallExpr().GetArgs()[1]
 		if !isStringLiteral(key) {
-			// A list index: the chain after it is left as it was.
+			// A list index that more steps follow is a step of the one
+			// JSON path, and the keys after it continue it (SPEC.md,
+			// "JSON key chains", A chain after a list index). The
+			// outermost index, and any other, keeps its own form.
+			if i > 0 && isListIndexKey(key) {
+				con.jsonIndexSteps[s.node.GetId()] = true
+				con.jsonValues[s.node.GetId()] = true
+				// An element of a dyn list is dyn, as for a field; the
+				// checker types tree["rows"][0] from its use.
+				w.selectType(s)
+				continue
+			}
 			json = false
 			continue
 		}
@@ -219,8 +246,8 @@ func (w *keyChainWalker) walkChain(top *exprpb.Expr, depth int) error {
 // dynType is the type of a field of a dyn value.
 var dynType = &exprpb.Type{TypeKind: &exprpb.Type_Dyn{Dyn: &emptypb.Empty{}}}
 
-// selectType gives the step s, a field selection below a JSON value, the
-// type of the field form: a field of a dyn value is dyn. The checker types
+// selectType gives the step s, a field selection or list index step below a
+// JSON value, the type of the field form: a field of a dyn value is dyn. The checker types
 // an index of a dyn value from how its result is used (tree["a"]["b"] ==
 // "x" makes tree["a"] a map of strings), which a field selection never is.
 func (w *keyChainWalker) selectType(s keyChainStep) {
@@ -239,4 +266,66 @@ func (w *keyChainWalker) isTableJSONColumn(root *exprpb.Expr, table, column stri
 		return false
 	}
 	return w.con.isFieldJSON(table, column)
+}
+
+// isJSONPathIndex reports whether expr is a list index step of a key chain
+// that more steps follow (rewriteKeyChains): a constant index into a JSON
+// list, kept as JSON, whose following keys continue the one path (SPEC.md,
+// "JSON key chains", A chain after a list index).
+func (con *converter) isJSONPathIndex(expr *exprpb.Expr) bool {
+	return isConstKeyIndex(expr) && con.jsonIndexSteps[expr.GetId()]
+}
+
+// chainHasJSONPathIndex reports whether a step of the chain expr, a run of
+// field selections and list index steps, is a list index step.
+func (con *converter) chainHasJSONPathIndex(expr *exprpb.Expr) bool {
+	for e := expr; e != nil; {
+		if con.isJSONPathIndex(e) {
+			return true
+		}
+		sel := e.GetSelectExpr()
+		if sel == nil {
+			return false
+		}
+		e = sel.GetOperand()
+	}
+	return false
+}
+
+// jsonIndexPathSteps splits expr, a list index step (isJSONPathIndex), into
+// the JSON value its path starts from and the path's segments, the index
+// last (dialect.JSONPathIndex). A dialect without dialect.JSONListIndexWriter
+// has no list index in a JSON path, and fails.
+func (con *converter) jsonIndexPathSteps(expr *exprpb.Expr) (func() error, []string, error) {
+	if _, ok := con.dialect.(dialect.JSONListIndexWriter); !ok {
+		return nil, nil, fmt.Errorf("%w: a key after a list index of a JSON value", ErrUnsupportedDialectFeature)
+	}
+	args := expr.GetCallExpr().GetArgs()
+	writeBase, path, err := con.jsonArrayPathSteps(args[0])
+	if err != nil {
+		return nil, nil, err
+	}
+	return writeBase, append(path, dialect.JSONPathIndex(jsonIndexValue(args[1]))), nil
+}
+
+// jsonIndexValue is the value of a constant list index: an int or a uint.
+func jsonIndexValue(key *exprpb.Expr) int64 {
+	c := key.GetConstExpr()
+	if u, ok := c.GetConstantKind().(*exprpb.Constant_Uint64Value); ok {
+		return int64(u.Uint64Value) //nolint:gosec // bounded by isListIndexKey
+	}
+	return c.GetInt64Value()
+}
+
+// isListIndexKey reports whether key is a constant list index that can be a
+// step of a JSON path: a non-negative int, or a uint that fits an int. No
+// rule covers a negative index into a JSON list.
+func isListIndexKey(key *exprpb.Expr) bool {
+	switch k := key.GetConstExpr().GetConstantKind().(type) {
+	case *exprpb.Constant_Int64Value:
+		return k.Int64Value >= 0
+	case *exprpb.Constant_Uint64Value:
+		return k.Uint64Value <= math.MaxInt64
+	}
+	return false
 }
