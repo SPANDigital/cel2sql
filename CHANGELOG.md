@@ -1,6 +1,20 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+The defects that conformance suite v0.34.0 found (its SPEC.md, "JSON key chains": `has()` inside an expression, An index reads only a list, `has()` of a key of an element, List indexes that read nothing; "JSON lists": Membership in a `dyn` value; "Computed list indexes": An index into a JSON list), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, and DuckDB 1.4.5, 1.5.6 and 2.0.0:
+- **`has()` inside an expression is the guarded form with no parentheses of its own**: `CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN ... END IS FALSE`.
+- **`has()` of a key of a loop element tests the element.** SQLite writes `CASE WHEN r.type = 'object' THEN ... END`; Spark, which reads the elements of a JSON list as text, fails with `ErrUnsupportedDialectFeature`.
+- **`in` over a `dyn` or `map` JSON value tests the elements of an array and the keys of an object**: `CASE jsonb_typeof(tree->'m') WHEN 'array' THEN ... WHEN 'object' THEN tree->'m'->'k' IS NOT NULL END`, on every SQL dialect; before, an object was read as a list.
+- **A trailing list index reads only an array** on PostgreSQL `jsonb` and MySQL: `CASE WHEN jsonb_typeof(doc->'labels') = 'array' THEN doc->'labels'->>0 END`, and the same for an index followed by another index. `->>0` of a `jsonb` scalar read the scalar, and MySQL's `[0]` of a non-array the value itself.
+- **A literal list index that is negative, a fraction, or 2147483648 or more reads nothing**: `tree.rows[-1].a.b == "s"` is `NULL = 's'`, keeping the forms around it. Before, a negative index, a fraction and a uint past the int range were refused (`ErrInvalidArguments`), and an index from 2147483648 to 2^63-1 was written into the path (`tree->'rows'->2147483648`, which PostgreSQL does not run: `jsonb -> bigint` does not exist). The index never reaches the SQL.
+- **A computed index into a JSON list is a step of the path**, checked for being an integral number in `0..2147483647`: `tree->'rows'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN ... END)->'a'->>'b'`; an int index is bounded the same way. Before, `tree.labels[age - 29]` was `tree->>'labels'[age - 29 + 1]`, which PostgreSQL does not run.
+- **Spark `from_json` of a key `_corrupt_record`** names another corrupt-record column, so the key is read.
+
+### Changed
+- **BEHAVIOUR CHANGE: changed SQL**: `has()` inside an expression; `has()` on a SQLite loop element; `in` over a dyn or map JSON value (all SQL dialects); a trailing list index on PostgreSQL `jsonb` and MySQL; list indexes that read nothing (now `NULL`, were refused); computed indexes into JSON lists. **Newly rejected** (`ErrUnsupportedDialectFeature`): `has()` of a key of a loop element on Spark; Spark membership in a JSON value whose path ends at a list index.
+- New in package `dialect` (all additive, optional): the interfaces `JSONLoopElementTestWriter` (SQLite, Spark), `JSONListIndexTypedWriter` and `JSONPathAccessTypedWriter` (PostgreSQL), `JSONDynMembershipWriter` (PostgreSQL, MySQL, SQLite, DuckDB, BigQuery, Spark), `JSONMapKeyMembershipCall` (Spark), `JSONNullTestOfWriter` (the six SQL dialects), `JSONValueNullTestOfWriter` (Spark) and `JSONComputedIndexWriter` (the six SQL dialects); the type `JSONComputedIndexForm` and its constants; the constant `MaxJSONListIndex`; and the helpers `WriteCoalescedFalse`, `CheckJSONComputedIndexPath`, `WriteBoundedIntIndex`, `WriteJSONNumberIndex` and `WriteConcatJSONPath`. The built-in dialects gain the methods of those interfaces.
+- **Conformance suite updated to v0.34.0**: 850 cases.
 
 ## [4.31.0] - 2027-01-01
 ### Fixed
