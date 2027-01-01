@@ -105,6 +105,18 @@ func TestGeneratedSQLAgainstPostgreSQL(t *testing.T) {
 			shouldWork:  true,
 			description: "Access deeply nested JSON field",
 		},
+		{
+			name:        "Mixed index and field JSON access",
+			celExpr:     `obj.metadata["settings"].theme == "dark"`,
+			shouldWork:  true,
+			description: "A key read by index is the field of that name (suite SPEC.md, JSON key chains)",
+		},
+		{
+			name:        "Index JSON access",
+			celExpr:     `obj.metadata["settings"]["theme"] == "dark"`,
+			shouldWork:  true,
+			description: "A chain of keys read by index",
+		},
 	}
 
 	for _, tt := range tests {

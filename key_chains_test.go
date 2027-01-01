@@ -230,3 +230,46 @@ func TestKeyChainHonoursCancelledContext(t *testing.T) {
 		require.ErrorIs(t, err, cel2sql.ErrContextCanceled, expr)
 	}
 }
+
+// TestKeyChainMeetsDialectRulesAsFieldDoes: the key-chain pass refuses only
+// keys that are not plain names; a dialect's own rules for a key (OpenSearch's
+// reserved words) are the field visitor's, so the index form gives the same
+// SQL or the same error as the field form on every dialect.
+func TestKeyChainMeetsDialectRulesAsFieldDoes(t *testing.T) {
+	env, opts := keyChainEnv(t)
+	for index, field := range map[string]string{
+		`[].exists(i, tree["score"] == "x")`: `[].exists(i, tree.score == "x")`,
+		`tree["select"] != "x"`:              `tree.select != "x"`,
+		`tree["select"] == "x"`:              `tree.select == "x"`,
+	} {
+		for name, d := range sevenDialects() {
+			want, wantErr := convertOn(t, env, field, d, opts...)
+			got, err := convertOn(t, env, index, d, opts...)
+			if wantErr != nil {
+				require.Error(t, err, "%s on %s", index, name)
+				assert.Equal(t, wantErr.Error(), err.Error(), "%s on %s", index, name)
+				continue
+			}
+			require.NoError(t, err, "%s on %s", index, name)
+			assert.Equal(t, want, got, "%s on %s", index, name)
+		}
+	}
+}
+
+// TestKeyChainSchemaByVariableName: the schema of a row is found as the field
+// form finds it, by the variable's name, whatever its object type is named.
+func TestKeyChainSchemaByVariableName(t *testing.T) {
+	provider := pg.NewTypeProvider(map[string]pg.Schema{"TestTable": pg.NewSchema([]pg.FieldSchema{
+		{Name: "metadata", Type: "jsonb", IsJSON: true, IsJSONB: true},
+	})})
+	env, err := cel.NewEnv(cel.CustomTypeProvider(provider), cel.Variable("obj", cel.ObjectType("TestTable")))
+	require.NoError(t, err)
+	schemas := map[string]pg.Schema{"obj": provider.GetSchemas()["TestTable"]}
+	for name, d := range sevenDialects() {
+		want, err := convertOn(t, env, `obj.metadata.settings.theme == "dark"`, d, cel2sql.WithSchemas(schemas))
+		require.NoError(t, err, name)
+		got, err := convertOn(t, env, `obj.metadata["settings"].theme == "dark"`, d, cel2sql.WithSchemas(schemas))
+		require.NoError(t, err, name)
+		assert.Equal(t, want, got, name)
+	}
+}

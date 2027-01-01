@@ -852,16 +852,14 @@ func (con *converter) isFieldJSON(tableName, fieldName string) bool {
 		return false
 	}
 
-	for _, field := range schema.Fields() {
-		if field.Name == fieldName {
-			con.logger.LogAttrs(context.Background(), slog.LevelDebug,
-				"field type lookup",
-				slog.String("table", tableName),
-				slog.String("field", fieldName),
-				slog.Bool("is_json", field.IsJSON),
-			)
-			return field.IsJSON
-		}
+	if field, found := schema.FindField(fieldName); found {
+		con.logger.LogAttrs(context.Background(), slog.LevelDebug,
+			"field type lookup",
+			slog.String("table", tableName),
+			slog.String("field", fieldName),
+			slog.Bool("is_json", field.IsJSON),
+		)
+		return field.IsJSON
 	}
 
 	con.logger.Debug("field not found in schema",

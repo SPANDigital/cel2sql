@@ -1,9 +1,7 @@
 package cel2sql
 
 import (
-	"context"
 	"fmt"
-	"log/slog"
 
 	"cel.dev/cel-go/common/operators"
 
@@ -202,7 +200,11 @@ func (w *keyChainWalker) walkChain(top *exprpb.Expr, depth int) error {
 			continue
 		}
 		name := key.GetConstExpr().GetStringValue()
-		if err := con.validateJSONKey(name); err != nil {
+		// Only the plain-name rule is checked here: the dialect's own rules
+		// for a key (OpenSearch's reserved words) are the field visitor's,
+		// which then sees this step as a field, so both spellings meet
+		// them alike.
+		if err := validateJSONKey(name); err != nil {
 			return err
 		}
 		s.node.ExprKind = &exprpb.Expr_SelectExpr{SelectExpr: &exprpb.Expr_Select{Operand: s.operand, Field: name}}
@@ -228,27 +230,13 @@ func (w *keyChainWalker) selectType(s keyChainStep) {
 }
 
 // isTableJSONColumn reports whether root, an identifier named table, is a
-// row of the schema of that name (its checked type is that object type) and
-// column is a JSON column of it. A variable of another type that shares its
-// name with a table, such as a CEL map, is not a row, and its index keeps
-// its own form. The column is found through the schema's index.
+// row (its checked type is an object type, not a CEL map) and column is a
+// JSON column of the schema the field form finds for it (isFieldJSON, keyed
+// by the variable's name). A CEL map that shares its name with a table is
+// not a row, and its index keeps its own form.
 func (w *keyChainWalker) isTableJSONColumn(root *exprpb.Expr, table, column string) bool {
-	if w.con.getType(root).GetMessageType() != table {
+	if w.con.getType(root).GetMessageType() == "" {
 		return false
 	}
-	s, ok := w.con.schemas[table]
-	if !ok {
-		return false
-	}
-	f, ok := s.FindField(column)
-	if !ok {
-		return false
-	}
-	w.con.logger.LogAttrs(context.Background(), slog.LevelDebug,
-		"field type lookup",
-		slog.String("table", table),
-		slog.String("field", column),
-		slog.Bool("is_json", f.IsJSON),
-	)
-	return f.IsJSON
+	return w.con.isFieldJSON(table, column)
 }
