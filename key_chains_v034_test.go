@@ -8,11 +8,17 @@ import (
 	"time"
 
 	"cel.dev/cel-go/cel"
+	"cel.dev/cel-go/ext"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect"
+	"github.com/spandigital/cel2sql/v4/dialect/bigquery"
+	"github.com/spandigital/cel2sql/v4/dialect/duckdb"
+	"github.com/spandigital/cel2sql/v4/dialect/mysql"
 	"github.com/spandigital/cel2sql/v4/dialect/postgres"
+	"github.com/spandigital/cel2sql/v4/dialect/spark"
 	"github.com/spandigital/cel2sql/v4/dialect/sqlite"
 	"github.com/spandigital/cel2sql/v4/pg"
 )
@@ -178,4 +184,156 @@ func TestV034NewPassesAreLinear(t *testing.T) {
 	t.Logf("1000: %v, 2000: %v, 4000: %v", times[1000], times[2000], times[4000])
 	assert.Less(t, times[4000], 3*times[2000]+100*time.Millisecond)
 	assert.Less(t, times[2000], 3*times[1000]+100*time.Millisecond)
+}
+
+// reviewEnv declares the variables of the review checks of suite v0.34.0:
+// tree and page as in keyChainEnv, a map<string, int> held in JSON, and the
+// columns name, key and value.
+func reviewEnv(t *testing.T) (*cel.Env, []cel2sql.ConvertOption) {
+	t.Helper()
+	env, opts := keyChainEnv(t,
+		cel.Variable("string_int_map", cel.MapType(cel.StringType, cel.IntType)),
+		cel.Variable("name", cel.StringType), cel.Variable("key", cel.StringType),
+		cel.Variable("value", cel.StringType), cel.Variable("k", cel.StringType),
+		cel.Variable("age", cel.IntType), ext.Strings(),
+		cel.ParserRecursionLimit(30000), cel.ParserExpressionSizeLimit(200000))
+	return env, append(opts, cel2sql.WithJSONVariables("tree", "page", "string_int_map"))
+}
+
+// TestV034TypedJSONIndexIsReadAsANumber: an int read from JSON, a key of a
+// map<string, int> held in JSON, is JSON text in SQL, and as a list index it
+// is read as a JSON number is, never compared as text with the bounds.
+func TestV034TypedJSONIndexIsReadAsANumber(t *testing.T) {
+	env, opts := reviewEnv(t)
+	sql, err := convertOn(t, env, `tree.labels[string_int_map.one] == "x"`, postgres.New(), opts...)
+	require.NoError(t, err)
+	assert.Equal(t, `CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->>(CASE WHEN jsonb_typeof(string_int_map->'one') = 'number' THEN CASE WHEN (string_int_map->>'one')::numeric BETWEEN 0 AND 2147483647 AND (string_int_map->>'one')::numeric = FLOOR((string_int_map->>'one')::numeric) THEN CAST((string_int_map->>'one')::numeric AS INTEGER) END END) END = 'x'`, sql)
+	sql, err = convertOn(t, env, `tree.labels[string_int_map.one] == "x"`, bigquery.New(), opts...)
+	require.NoError(t, err)
+	assert.NotContains(t, sql, `WHEN JSON_VALUE(string_int_map, '$.one') BETWEEN`)
+	assert.Contains(t, sql, `CAST(JSON_VALUE(string_int_map, '$.one') AS FLOAT64) BETWEEN 0 AND 2147483647`)
+}
+
+// TestV034MembershipValueIsNotCaptured: a value sought that names a column of
+// json_each, key or value, directly or through its column alias, is
+// evaluated outside the subquery over json_each on SQLite and DuckDB, false
+// for a NULL value; any other value keeps the subquery form.
+func TestV034MembershipValueIsNotCaptured(t *testing.T) {
+	env, opts := reviewEnv(t)
+	aliased := append(append([]cel2sql.ConvertOption{}, opts...), cel2sql.WithColumnAliases(map[string]string{"k": "value"}))
+	for _, tc := range []struct {
+		src  string
+		d    dialect.Dialect
+		opts []cel2sql.ConvertOption
+		want string
+	}{
+		{`key in page`, sqlite.New(), opts, `CASE WHEN json_type(page) = 'object' THEN COALESCE(key IN (SELECT key FROM json_each(page)), FALSE) END`},
+		{`value in tree.labels`, sqlite.New(), opts, `CASE json_type(tree, '$.labels') WHEN 'array' THEN COALESCE(value IN (SELECT value FROM json_each(json_extract(tree, '$.labels'))), FALSE) WHEN 'object' THEN COALESCE(value IN (SELECT key FROM json_each(json_extract(tree, '$.labels'))), FALSE) END`},
+		{`k in tree.labels`, duckdb.New(), aliased, `CASE json_type(tree->'labels') WHEN 'ARRAY' THEN COALESCE(value IN (SELECT json_extract_string(value, '$') FROM json_each(tree->'labels')), FALSE) WHEN 'OBJECT' THEN list_contains(json_keys(tree->'labels'), value) END`},
+		{`key.lowerAscii() in page`, sqlite.New(), opts, `CASE WHEN json_type(page) = 'object' THEN COALESCE(LOWER(key) IN (SELECT key FROM json_each(page)), FALSE) END`},
+		{`name in tree.labels`, sqlite.New(), opts, `CASE json_type(tree, '$.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE value = name) WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE key = name) END`},
+	} {
+		sql, err := convertOn(t, env, tc.src, tc.d, tc.opts...)
+		require.NoError(t, err, tc.src)
+		assert.Equal(t, tc.want, sql, tc.src)
+	}
+}
+
+// TestV034LoopElementUsedAsACollectionStaysJSON: v in r, r the element of a
+// comprehension over a JSON list, reads the element as JSON; SQLite takes its
+// type from json_each's type column, and Spark, whose elements are text,
+// refuses.
+func TestV034LoopElementUsedAsACollectionStaysJSON(t *testing.T) {
+	env, opts := reviewEnv(t)
+	src := `tree.rows.exists(r, "q" in r)`
+	sql, err := convertOn(t, env, src, postgres.New(), opts...)
+	require.NoError(t, err)
+	assert.Equal(t, `EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r WHERE CASE jsonb_typeof(r) WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(r))) WHEN 'object' THEN r->'q' IS NOT NULL END)`, sql)
+	sql, err = convertOn(t, env, src, sqlite.New(), opts...)
+	require.NoError(t, err)
+	assert.Equal(t, `EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows')) AS r WHERE CASE r.type WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(r.value) WHERE value = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(r.value) WHERE key = 'q') END)`, sql)
+	sql, err = convertOn(t, env, src, mysql.New(), opts...)
+	require.NoError(t, err)
+	assert.Contains(t, sql, `COLUMNS(value JSON PATH '$')`)
+	_, err = convertOn(t, env, src, spark.New(), opts...)
+	assert.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
+}
+
+// TestV034CompoundMembershipKeyIsOneOperand: a compound value sought in a map
+// is parenthesized: PostgreSQL's -> binds more tightly than ||.
+func TestV034CompoundMembershipKeyIsOneOperand(t *testing.T) {
+	env, opts := reviewEnv(t)
+	sql, err := convertOn(t, env, `(name + "x") in page`, postgres.New(), opts...)
+	require.NoError(t, err)
+	assert.Equal(t, `CASE WHEN jsonb_typeof(page) = 'object' THEN page->(name || 'x') IS NOT NULL END`, sql)
+	sql, err = convertOn(t, env, `"x" in page`, postgres.New(), opts...)
+	require.NoError(t, err)
+	assert.Equal(t, `CASE WHEN jsonb_typeof(page) = 'object' THEN page->'x' IS NOT NULL END`, sql)
+}
+
+// TestV034ComputedIndexHasOnLoopElement: has() through a computed index on a
+// loop element takes the test of the element, as any has() there does.
+func TestV034ComputedIndexHasOnLoopElement(t *testing.T) {
+	env, opts := reviewEnv(t)
+	src := `tree.rows.exists(r, has(r.children[age].a.b))`
+	sql, err := convertOn(t, env, src, sqlite.New(), opts...)
+	require.NoError(t, err)
+	assert.Equal(t, `EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows')) AS r WHERE CASE WHEN r.type = 'object' THEN json_type(r.value, '$.children[' || (CASE WHEN age BETWEEN 0 AND 2147483647 THEN age END) || '].a.b') IS NOT NULL END)`, sql)
+	_, err = convertOn(t, env, src, spark.New(), opts...)
+	assert.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature)
+}
+
+// TestV034HasThroughIndexesKeepsDepth: has(), membership and size() through a
+// computed, uint, double or out-of-range index count every step.
+func TestV034HasThroughIndexesKeepsDepth(t *testing.T) {
+	env, opts := reviewEnv(t)
+	for _, head := range []string{"tree.rows[0]", "tree.rows[age]", "tree.rows[1u]", "tree.rows[1.0]", "tree.rows[-1]", "tree.rows[tree.n]"} {
+		for _, n := range []int{98, 200} {
+			for _, form := range []string{"has(%s)", "!has(%s)", `"q" in %s`, "size(%s) == 1"} {
+				src := fmt.Sprintf(form, head+strings.Repeat(".a", n))
+				for name, d := range sevenDialects() {
+					_, err := convertOn(t, env, src, d, opts...)
+					if name == "opensearch" {
+						assert.Error(t, err, src)
+						continue
+					}
+					assert.ErrorIs(t, err, cel2sql.ErrMaxDepthExceeded, "%s on %s", src, name)
+				}
+			}
+		}
+	}
+}
+
+// TestV034JSONReadMembershipKey: a value sought read from JSON is one operand
+// of PostgreSQL's ->, which would otherwise continue its chain, and the
+// membership still follows the type of the value searched.
+func TestV034JSONReadMembershipKey(t *testing.T) {
+	env, opts := reviewEnv(t)
+	for src, want := range map[string]string{
+		`tree.a in page`:          `CASE WHEN jsonb_typeof(page) = 'object' THEN page->(tree->>'a') IS NOT NULL END`,
+		`tree.a.b in tree.labels`: `CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN (tree->'a'->>'b') = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'labels'))) WHEN 'object' THEN tree->'labels'->(tree->'a'->>'b') IS NOT NULL END`,
+	} {
+		sql, err := convertOn(t, env, src, postgres.New(), opts...)
+		require.NoError(t, err, src)
+		assert.Equal(t, want, sql, src)
+	}
+}
+
+// TestV034ComputedIndexOnTheRoot: a computed index right on a JSON column or
+// a JSON variable, with no key before it, is a step of the path.
+func TestV034ComputedIndexOnTheRoot(t *testing.T) {
+	env, opts := reviewEnv(t)
+	for _, tc := range []struct {
+		src  string
+		d    dialect.Dialect
+		want string
+	}{
+		{`t.doc[age].a == "x"`, postgres.New(), `t.doc->(CASE WHEN age BETWEEN 0 AND 2147483647 THEN CAST(age AS INTEGER) END)->>'a' = 'x'`},
+		{`tree[age] == "x"`, mysql.New(), `CASE WHEN JSON_TYPE(tree) = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$[', CASE WHEN age BETWEEN 0 AND 2147483647 THEN age END, ']'))) END = 'x'`},
+		{`t.raw[age] == "x"`, sqlite.New(), `json_extract(t.raw, '$[' || (CASE WHEN age BETWEEN 0 AND 2147483647 THEN age END) || ']') = 'x'`},
+	} {
+		sql, err := convertOn(t, env, tc.src, tc.d, opts...)
+		require.NoError(t, err, tc.src)
+		assert.Equal(t, tc.want, sql, tc.src)
+	}
 }

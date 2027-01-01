@@ -158,6 +158,23 @@ type JSONLoopElementTestWriter interface {
 	WriteJSONLoopElementObjectTest(w *strings.Builder, alias string) error
 }
 
+// JSONLoopElementMembershipWriter is an optional interface for a dialect
+// whose JSON loop element cannot be tested for its type from its value: on
+// SQLite json_each gives a string element as its text, which json_type would
+// parse, so a string holding JSON text would read as an array or an object.
+// It writes v in r, r the loop element itself (conformance SPEC.md, "JSON
+// lists", Membership in a dyn value).
+type JSONLoopElementMembershipWriter interface {
+	// WriteJSONLoopElementMembership writes the membership of the value
+	// writeKey writes in the element the iteration variable alias names,
+	// whose value writeX writes, as JSONDynMembershipWriter's
+	// WriteJSONDynMembership does, with the element's type read from the
+	// loop: SQLite CASE alias.type WHEN 'array' THEN ... WHEN 'object' THEN
+	// ... END. A dialect with no such test returns an error wrapping
+	// ErrUnsupportedFeature (Spark).
+	WriteJSONLoopElementMembership(w *strings.Builder, alias string, writeX, writeKey func() error, coalesce, outerKey bool) error
+}
+
 // WriteCoalescedFalse writes what write writes, in COALESCE(..., FALSE) where
 // coalesce is set: the membership of a list that holds a JSON null and not the
 // value is NULL, where CEL's in is false (conformance SPEC.md, "NULL

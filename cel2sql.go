@@ -1326,14 +1326,19 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		if isFieldAccessExpression(rhs) && con.isJSONArrayField(rhs) {
 			writeElem := func() error { return con.visitMaybeNested(lhs, lhsParen) }
 			if con.isNestedJSONAccess(rhs) {
-				return con.writeNestedJSONArrayMembership(rhs, writeElem,
+				return con.writeNestedJSONArrayMembership(rhs, lhs, writeElem,
 					func() error { return con.visitNestedJSONForArray(rhs) })
+			}
+			writeArray := func() error { return con.visitMaybeNested(rhs, rhsParen) }
+			// A value sought that names a column of json_each is evaluated
+			// outside the subquery that reads the array.
+			if ow, ok := con.dialect.(dialect.JSONOuterMembershipWriter); ok && con.mayNameJSONEachColumn(lhs) {
+				return ow.WriteJSONOuterMembership(&con.str, writeElem, writeArray, false)
 			}
 			// The value sought says what the elements are compared as, where
 			// the schema does not.
 			jsonFunc := con.getJSONArrayFunction(rhs, lhsType.GetPrimitive() == exprpb.Type_STRING)
-			return con.dialect.WriteJSONArrayMembership(&con.str, jsonFunc, writeElem,
-				func() error { return con.visitMaybeNested(rhs, rhsParen) })
+			return con.dialect.WriteJSONArrayMembership(&con.str, jsonFunc, writeElem, writeArray)
 		}
 		// A list-typed field of a JSON value, such as doc.labels where doc
 		// is a map<string, list<string>> held in one JSON column, or a dyn
@@ -3860,8 +3865,25 @@ func (con *converter) visitNestedJSONHas(expr *exprpb.Expr, top bool) error {
 	if !top {
 		form = dialect.JSONComputedIndexHasGuarded
 	}
-	if ok, err := con.writeJSONComputedRead(expr, form); ok {
-		return err
+	if _, _, computed := con.jsonComputedChain(expr); computed {
+		// On a loop element the element is tested first, as
+		// writeJSONHasGuarded tests it: SQLite's r.type, Spark's refusal.
+		lw, tested := con.dialect.(dialect.JSONLoopElementTestWriter)
+		alias := con.jsonLoopElementRoot(expr)
+		if !tested || alias == "" {
+			_, err := con.writeJSONComputedRead(expr, form)
+			return err
+		}
+		con.str.WriteString("CASE WHEN ")
+		if err := lw.WriteJSONLoopElementObjectTest(&con.str, alias); err != nil {
+			return err
+		}
+		con.str.WriteString(" THEN ")
+		if _, err := con.writeJSONComputedRead(expr, form); err != nil {
+			return err
+		}
+		con.str.WriteString(" END")
+		return nil
 	}
 	writeRoot, pathSegments, err := con.jsonHasPathSteps(expr)
 	if err != nil {

@@ -348,7 +348,7 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 // key holding null, which is present. JSON_KEYS is not used: it quotes a key
 // holding "special characters". It implements
 // dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce bool) error {
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, _ bool) error {
 	writeX := func() error { return d.WriteJSONPathAccess(w, writeBase, path, false) }
 	w.WriteString("CASE JSON_TYPE(")
 	if err := writeX(); err != nil {
@@ -370,7 +370,7 @@ func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase f
 
 // WriteJSONMapKeyMembership writes CASE WHEN JSON_TYPE(X) = 'object' THEN
 // X['q'] IS NOT NULL END. It implements dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error) error {
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, _ bool) error {
 	writeX := func() error { return d.WriteJSONPathAccess(w, writeBase, path, false) }
 	w.WriteString("CASE WHEN JSON_TYPE(")
 	if err := writeX(); err != nil {

@@ -469,13 +469,30 @@ type JSONDynMembershipWriter interface {
 	// list that holds a JSON null and not the value. isJSONB is false for a
 	// PostgreSQL json value. For PostgreSQL: CASE jsonb_typeof(X) WHEN
 	// 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(X))) WHEN
-	// 'object' THEN X->'q' IS NOT NULL END.
-	WriteJSONDynMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, coalesce bool) error
+	// 'object' THEN X->'q' IS NOT NULL END. outerKey says the value sought
+	// names a column that a subquery over X could read instead, such as
+	// key or value: a dialect whose test reads X in a subquery writes the
+	// value outside it (JSONOuterMembershipWriter).
+	WriteJSONDynMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, coalesce, outerKey bool) error
 	// WriteJSONMapKeyMembership writes the test that the key writeKey
 	// writes is a key of the map held in JSON at path below writeBase's
 	// value, NULL where that value is not an object. For PostgreSQL:
 	// CASE WHEN jsonb_typeof(X) = 'object' THEN X->'q' IS NOT NULL END.
-	WriteJSONMapKeyMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error) error
+	// outerKey is as for WriteJSONDynMembership.
+	WriteJSONMapKeyMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, outerKey bool) error
+}
+
+// JSONOuterMembershipWriter is an optional interface for a dialect whose
+// membership in a JSON array, or in the keys of a JSON object, reads X in a
+// subquery (SQLite's and DuckDB's json_each), where a column the value sought
+// names, key or value, would be read as a column of json_each. The converter
+// uses it where the value names such a column.
+type JSONOuterMembershipWriter interface {
+	// WriteJSONOuterMembership writes the membership with the value
+	// evaluated outside the subquery, false for a NULL value as the
+	// subquery's EXISTS is: for SQLite COALESCE(v IN (SELECT value FROM
+	// json_each(X)), FALSE), and SELECT key where ofKeys.
+	WriteJSONOuterMembership(w *strings.Builder, writeElem, writeX func() error, ofKeys bool) error
 }
 
 // JSONMapKeyMembershipCall is an optional interface for a

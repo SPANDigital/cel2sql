@@ -695,7 +695,7 @@ func (con *converter) jsonAccessRightOperandNeedsParens(operator string, expr *e
 		return false
 	}
 	_, isAccess := con.jsonTextAccessPath(expr)
-	return (isAccess || con.isJSONListIndex(expr)) && p.ParenthesizeJSONAccessRightOperand(operator)
+	return (isAccess || con.isJSONListIndex(expr) || con.isJSONComputedIndex(expr)) && p.ParenthesizeJSONAccessRightOperand(operator)
 }
 
 // isJSONListIndex reports whether expr is a constant index into a list held
@@ -771,7 +771,8 @@ func (con *converter) jsonListElementsAreText(expr *exprpb.Expr, objectUse bool)
 }
 
 // usesFieldsOf reports whether expr reads a field of the variable name, as
-// name.f, has(name.f) or name["f"]: whether name is used as an object. It is
+// name.f, has(name.f) or name["f"], or tests membership in it, v in name:
+// whether name is used as an object or a collection, kept as JSON. It is
 // conservative about shadowing: a nested comprehension that rebinds name still
 // counts.
 func usesFieldsOf(expr *exprpb.Expr, name string) bool {
@@ -786,6 +787,11 @@ func usesFieldsOf(expr *exprpb.Expr, name string) bool {
 		c := kind.CallExpr
 		if c.GetFunction() == operators.Index && len(c.GetArgs()) == 2 && isName(c.GetArgs()[0]) &&
 			c.GetArgs()[1].GetConstExpr().GetStringValue() != "" {
+			return true
+		}
+		// v in name uses name as a collection, a list or a map, which only
+		// the JSON value can be: its text cannot be tested for its type.
+		if c.GetFunction() == operators.In && len(c.GetArgs()) == 2 && isName(c.GetArgs()[1]) {
 			return true
 		}
 		if usesFieldsOf(c.GetTarget(), name) {
@@ -876,9 +882,14 @@ func (con *converter) writeJSONArrayLength(expr *exprpb.Expr, writeExpr func() e
 }
 
 // writeNestedJSONArrayMembership writes the test that the element writeElem
-// writes is in the JSON array that writeArray writes and that array is,
-// through dialect.JSONTypeWriter where the dialect has it.
-func (con *converter) writeNestedJSONArrayMembership(array *exprpb.Expr, writeElem, writeArray func() error) error {
+// writes, elem, is in the JSON array that writeArray writes and that array
+// is, through dialect.JSONTypeWriter where the dialect has it, and through
+// dialect.JSONOuterMembershipWriter where elem names a column of json_each
+// (mayNameJSONEachColumn).
+func (con *converter) writeNestedJSONArrayMembership(array, elem *exprpb.Expr, writeElem, writeArray func() error) error {
+	if ow, ok := con.dialect.(dialect.JSONOuterMembershipWriter); ok && con.mayNameJSONEachColumn(elem) {
+		return ow.WriteJSONOuterMembership(&con.str, writeElem, writeArray, false)
+	}
 	if tw, ok := con.dialect.(dialect.JSONTypeWriter); ok {
 		return tw.WriteNestedJSONArrayMembershipTyped(&con.str, !con.jsonRootIsPlainJSON(array), writeElem, writeArray)
 	}

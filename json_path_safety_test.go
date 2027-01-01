@@ -188,10 +188,10 @@ func TestDialectJSONPathWritersEscapeKeys(t *testing.T) {
 					}
 					if x, ok := d.(dialect.JSONDynMembershipWriter); ok {
 						check("WriteJSONDynMembership", func(w *strings.Builder, base func() error) error {
-							return x.WriteJSONDynMembership(w, isJSONB, base, path, func() error { w.WriteString("'q'"); return nil }, true)
+							return x.WriteJSONDynMembership(w, isJSONB, base, path, func() error { w.WriteString("'q'"); return nil }, true, false)
 						})
 						check("WriteJSONMapKeyMembership", func(w *strings.Builder, base func() error) error {
-							return x.WriteJSONMapKeyMembership(w, isJSONB, base, path, func() error { w.WriteString("'q'"); return nil })
+							return x.WriteJSONMapKeyMembership(w, isJSONB, base, path, func() error { w.WriteString("'q'"); return nil }, false)
 						})
 					}
 					if x, ok := d.(dialect.JSONComputedIndexWriter); ok {

@@ -454,14 +454,18 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 // WHEN 'OBJECT' THEN list_contains(json_keys(X), 'q') END, X the JSON value
 // as WriteJSONPathAccess reads it. It implements
 // dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce bool) error {
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, outerKey bool) error {
 	writeX := func() error { return d.WriteJSONPathAccess(w, writeBase, path, false) }
 	w.WriteString("CASE json_type(")
 	if err := writeX(); err != nil {
 		return err
 	}
 	w.WriteString(") WHEN 'ARRAY' THEN ")
-	if err := dialect.WriteCoalescedFalse(w, coalesce, func() error {
+	if outerKey {
+		if err := d.WriteJSONOuterMembership(w, writeKey, writeX, false); err != nil {
+			return err
+		}
+	} else if err := dialect.WriteCoalescedFalse(w, coalesce, func() error {
 		return d.WriteNestedJSONArrayMembership(w, writeKey, writeX)
 	}); err != nil {
 		return err
@@ -477,7 +481,7 @@ func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase f
 // WriteJSONMapKeyMembership writes CASE WHEN json_type(X) = 'OBJECT' THEN
 // list_contains(json_keys(X), 'q') END. It implements
 // dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error) error {
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, _ bool) error {
 	writeX := func() error { return d.WriteJSONPathAccess(w, writeBase, path, false) }
 	w.WriteString("CASE WHEN json_type(")
 	if err := writeX(); err != nil {
@@ -488,6 +492,28 @@ func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBas
 		return err
 	}
 	w.WriteString(" END")
+	return nil
+}
+
+// WriteJSONOuterMembership writes COALESCE(v IN (SELECT
+// json_extract_string(value, '$') FROM json_each(X)), FALSE), and
+// list_contains(json_keys(X), v) where ofKeys, which reads no subquery: the
+// value is evaluated outside the subquery, so a column it names, key or
+// value, is not read as a column of json_each. It is false for a NULL value,
+// as EXISTS (...) is. It implements dialect.JSONOuterMembershipWriter.
+func (d *Dialect) WriteJSONOuterMembership(w *strings.Builder, writeElem, writeX func() error, ofKeys bool) error {
+	if ofKeys {
+		return writeJSONKeysContains(w, writeX, writeElem)
+	}
+	w.WriteString("COALESCE(")
+	if err := writeElem(); err != nil {
+		return err
+	}
+	w.WriteString(" IN (SELECT json_extract_string(value, '$') FROM json_each(")
+	if err := writeX(); err != nil {
+		return err
+	}
+	w.WriteString(")), FALSE)")
 	return nil
 }
 

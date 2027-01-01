@@ -346,7 +346,7 @@ func (con *converter) writeJSONListMembership(elem, list *exprpb.Expr, elemParen
 				})
 			}
 		}
-		return con.writeNestedJSONArrayMembership(list, writeElem, writeList)
+		return con.writeNestedJSONArrayMembership(list, elem, writeElem, writeList)
 	}
 	cw, ok := con.dialect.(dialect.JSONListMembershipCoalescer)
 	coalesce := ok && cw.CoalesceJSONListMembership()
@@ -468,13 +468,26 @@ func (con *converter) writeJSONDynMembership(kind jsonMembershipKind, elem, list
 		}
 	}
 	isJSONB := !con.jsonRootIsPlainJSON(list)
-	writeKey := func() error { return con.visitMaybeNested(elem, elemParen) }
+	// A compound value sought is one operand: PostgreSQL's -> binds more
+	// tightly than ||, so page->name || 'x' would read page->name, and a
+	// value read from JSON would continue the chain: page->tree->>'a' reads
+	// page->tree (dialect.JSONAccessRightOperandParenthesizer, for ->).
+	keyParen := elemParen || isBinaryOrTernaryOperator(elem) || con.jsonAccessRightOperandNeedsParens("->", elem)
+	writeKey := func() error { return con.visitMaybeNested(elem, keyParen) }
+	outerKey := con.mayNameJSONEachColumn(elem)
 	if kind == jsonMembershipMap {
-		return mw.WriteJSONMapKeyMembership(&con.str, isJSONB, writeBase, path, writeKey)
+		return mw.WriteJSONMapKeyMembership(&con.str, isJSONB, writeBase, path, writeKey, outerKey)
 	}
 	cw, ok := con.dialect.(dialect.JSONListMembershipCoalescer)
 	coalesce := !top && ok && cw.CoalesceJSONListMembership()
-	return mw.WriteJSONDynMembership(&con.str, isJSONB, writeBase, path, writeKey, coalesce)
+	// The loop element itself takes its type from the loop where the
+	// dialect cannot read it from the value.
+	if ident := list.GetIdentExpr(); ident != nil && con.jsonLoopElementRoot(list) != "" {
+		if lw, ok := con.dialect.(dialect.JSONLoopElementMembershipWriter); ok {
+			return lw.WriteJSONLoopElementMembership(&con.str, ident.GetName(), writeBase, writeKey, coalesce, outerKey)
+		}
+	}
+	return mw.WriteJSONDynMembership(&con.str, isJSONB, writeBase, path, writeKey, coalesce, outerKey)
 }
 
 // writeJSONValueIsNotNull writes <value> IS NOT NULL for a JSON value read as

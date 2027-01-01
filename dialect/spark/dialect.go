@@ -502,7 +502,7 @@ func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string
 // gives for a string element holding JSON as for a list, has no form
 // (conformance SPEC.md, "JSON lists", Membership in a dyn value). It
 // implements dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce bool) error {
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, _ bool) error {
 	return d.writeFromJSONMembership(w, writeBase, path, func(readAs func(string) func() error) error {
 		readList, readMap := readAs("ARRAY<STRING>"), readAs("MAP<STRING, STRING>")
 		w.WriteString("CASE WHEN ")
@@ -527,7 +527,7 @@ func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase f
 // WriteJSONMapKeyMembership writes map_contains_key(M, 'q'), M the value read
 // as WriteJSONDynMembership reads it, NULL where it is not an object. It
 // implements dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error) error {
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, _ bool) error {
 	return d.writeFromJSONMembership(w, writeBase, path, func(readAs func(string) func() error) error {
 		return writeMapContainsKey(w, readAs("MAP<STRING, STRING>"), writeKey)
 	})
@@ -662,6 +662,15 @@ func writeCorruptRecordOption(w *strings.Builder, first string) {
 // the string (conformance SPEC.md, "has() on BigQuery and Spark").
 func (d *Dialect) WriteJSONLoopElementObjectTest(_ *strings.Builder, _ string) error {
 	return fmt.Errorf("%w: has() of a key of the element of a comprehension over a JSON list", dialect.ErrUnsupportedFeature)
+}
+
+// WriteJSONLoopElementMembership returns dialect.ErrUnsupportedFeature. It
+// implements dialect.JSONLoopElementMembershipWriter: the elements of a JSON
+// list are read as ARRAY<STRING>, which gives a string holding JSON text as
+// it gives an array or an object, so membership in the element cannot tell
+// them apart, where CEL fails on the string.
+func (d *Dialect) WriteJSONLoopElementMembership(_ *strings.Builder, _ string, _, _ func() error, _, _ bool) error {
+	return fmt.Errorf("%w: membership in the element of a comprehension over a JSON list", dialect.ErrUnsupportedFeature)
 }
 
 // writeFromJSONExistence writes map_contains_key(from_json(root, '<schema>')

@@ -66,17 +66,28 @@ func (con *converter) writeJSONComputedRead(expr *exprpb.Expr, form dialect.JSON
 
 // jsonComputedIndex returns the writer of K, the index of a computed step
 // that is NULL wherever CEL fails on the index itself: for an int or a uint,
-// the index bounded to 0..2147483647, and for a dyn JSON value, the JSON
-// number checked for being integral and in that range. Any other index, a
-// double or a dyn value not read from JSON, fails.
+// the index bounded to 0..2147483647, and for a value read from JSON by keys
+// (a dyn value, or an int of a map held in JSON), the JSON number checked for
+// being integral and in that range. Any other index, a double, an element of
+// a JSON list or a dyn value not read from JSON, fails.
 func (con *converter) jsonComputedIndex(cw dialect.JSONComputedIndexWriter, index *exprpb.Expr) (func() error, error) {
+	_, jsonRead := con.jsonTextAccessPath(index)
 	switch con.getType(index).GetPrimitive() {
 	case exprpb.Type_INT64, exprpb.Type_UINT64:
-		return func() error {
-			return cw.WriteJSONIntIndex(&con.str, func() error { return con.visit(index) })
-		}, nil
+		// An int read from JSON, a key of a map<string, int> held in JSON,
+		// is JSON text there (->> on PostgreSQL, a STRING on BigQuery), and
+		// is read as a JSON number is, below.
+		if !jsonRead && !con.isJSONListIndex(index) {
+			return func() error {
+				return cw.WriteJSONIntIndex(&con.str, func() error { return con.visit(index) })
+			}, nil
+		}
+	default:
+		if !isDynType(con.getType(index)) {
+			jsonRead = false
+		}
 	}
-	if !con.isDynJSONValue(index) || con.isDynJSONIndex(index) {
+	if !jsonRead {
 		return nil, fmt.Errorf("%w: a computed index into a JSON list that is neither an int nor a JSON number", ErrUnsupportedDialectFeature)
 	}
 	writeBase, path, err := con.jsonValueSteps(index)
@@ -123,4 +134,52 @@ func (con *converter) writeJSONNothingNullTest(value *exprpb.Expr, strict bool) 
 		return fmt.Errorf("%w: this use of a JSON value read through a list index that reads nothing", ErrUnsupportedDialectFeature)
 	}
 	return tw.WriteJSONNullTestOf(&con.str, isJSONB, writeNull)
+}
+
+// jsonEachColumns are the columns of the table json_each gives on SQLite and
+// DuckDB, which a column the value sought names would be read as inside a
+// subquery over json_each.
+var jsonEachColumns = map[string]bool{
+	"key": true, "value": true, "type": true, "atom": true, "id": true,
+	"parent": true, "fullkey": true, "path": true, "json": true, "root": true,
+}
+
+// mayNameJSONEachColumn reports whether expr names, by an identifier written
+// bare, a variable or an iteration variable whose SQL name (its column alias
+// where it has one) is a column of json_each, ASCII case ignored: inside a
+// subquery over json_each the name would read that column (converter uses
+// dialect.JSONOuterMembershipWriter there). It decides by the identifiers
+// of the expression, never by the SQL text.
+func (con *converter) mayNameJSONEachColumn(expr *exprpb.Expr) bool {
+	found := false
+	stack := []*exprpb.Expr{expr}
+	for len(stack) > 0 && !found {
+		e := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		switch k := e.GetExprKind().(type) {
+		case *exprpb.Expr_IdentExpr:
+			name := k.IdentExpr.GetName()
+			if alias, ok := con.columnAlias[name]; ok {
+				name = alias
+			}
+			found = jsonEachColumns[asciiLower(name)]
+		case *exprpb.Expr_SelectExpr:
+			stack = append(stack, k.SelectExpr.GetOperand())
+		case *exprpb.Expr_CallExpr:
+			if t := k.CallExpr.GetTarget(); t != nil {
+				stack = append(stack, t)
+			}
+			stack = append(stack, k.CallExpr.GetArgs()...)
+		case *exprpb.Expr_ListExpr:
+			stack = append(stack, k.ListExpr.GetElements()...)
+		case *exprpb.Expr_StructExpr:
+			for _, en := range k.StructExpr.GetEntries() {
+				stack = append(stack, en.GetMapKey(), en.GetValue())
+			}
+		case *exprpb.Expr_ComprehensionExpr:
+			c := k.ComprehensionExpr
+			stack = append(stack, c.GetIterRange(), c.GetAccuInit(), c.GetLoopCondition(), c.GetLoopStep(), c.GetResult())
+		}
+	}
+	return found
 }
