@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.29.0] - 2027-01-01
 ### Fixed
 The defects that conformance suite v0.31.0 found (its SPEC.md, "Reserved words" → "JSON keys", and "Limits" → "Column names"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
 - **A JSON key meets no reserved word.** A key is data inside a quoted string or path (`page->>'update'`, `'$.update'`), so `page.update == "now"` on MySQL and SQLite, `page.qualify` on MySQL, DuckDB and BigQuery, `product.metadata.specs.lateral` and `has(product.metadata.update)` now convert; they failed with `ErrInvalidFieldName`. A key read by index, `page["select"]`, is no longer checked against the root package's generic PostgreSQL-like list (nor its 63-character limit) on any dialect. A key must still be a plain name (letters, digits, underscore, not starting with a digit). OpenSearch, which writes a key bare as a segment of a dotted path, still refuses a key on its list (`page.score`, `page["select"]`), now for every key of a nested path too, with `ErrInvalidFieldName`.
