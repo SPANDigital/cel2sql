@@ -681,8 +681,8 @@ func (d *Dialect) MaxIdentifierLength() int {
 
 // ValidateLoopVariableName validates the name of a CEL loop variable as
 // ValidateFieldName does, but against 300 characters, BigQuery's limit on an
-// alias (dialect.LoopVariableNameValidator). ValidateFieldName keeps no
-// length check.
+// alias (dialect.LoopVariableNameValidator), the same as its limit on a
+// column name.
 func (d *Dialect) ValidateLoopVariableName(name string) error {
 	return validateLoopVariableName(name)
 }

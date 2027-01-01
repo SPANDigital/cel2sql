@@ -664,6 +664,14 @@ func (d *Dialect) ValidateJSONKey(name string) error {
 	return validateFieldName(name)
 }
 
+// ValidateLoopVariableName validates the name of a CEL loop variable as
+// ValidateFieldName does (format and reserved words), without the
+// 50,000-character limit on a field of a mapping, which a loop variable is
+// not (dialect.LoopVariableNameValidator).
+func (d *Dialect) ValidateLoopVariableName(name string) error {
+	return validateLoopVariableName(name)
+}
+
 // ReservedKeywords returns the set of reserved OpenSearch SQL keywords.
 func (d *Dialect) ReservedKeywords() map[string]bool {
 	return reservedSQLKeywords

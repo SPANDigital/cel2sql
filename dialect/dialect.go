@@ -919,7 +919,9 @@ type JSONKeyValidator interface {
 // parameter, never as a table column, so its length limit is the dialect's
 // limit on an alias (conformance SPEC.md, "Identifier length"). MySQL: 256
 // characters, where ValidateFieldName keeps 64, the limit on a column name;
-// BigQuery: 300, the same as its limit on a column name. A dialect without it
+// BigQuery: 300, the same as its limit on a column name; OpenSearch: none,
+// where ValidateFieldName keeps 50,000, its limit on a field of a mapping. A
+// dialect without it
 // validates loop variables with ValidateFieldName.
 type LoopVariableNameValidator interface {
 	// ValidateLoopVariableName validates name as ValidateFieldName does,

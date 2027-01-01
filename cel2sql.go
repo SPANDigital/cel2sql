@@ -3659,8 +3659,13 @@ func (con *converter) visitIdent(expr *exprpb.Expr) error {
 			return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
 		}
 	default:
-		if err := con.dialect.ValidateFieldName(identName); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
+		// The name written is the column alias where there is one, and
+		// the limits apply to it, not to the CEL name (conformance
+		// SPEC.md, "Limits", Column names); it is validated below.
+		if _, aliased := con.columnAlias[identName]; !aliased {
+			if err := con.dialect.ValidateFieldName(identName); err != nil {
+				return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
+			}
 		}
 	}
 

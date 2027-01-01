@@ -114,3 +114,52 @@ func TestColumnAliasMeetsColumnNameLimit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, strings.Repeat("y", 301)+" = 2", sql)
 }
+
+// TestColumnLimitIsOnTheAliasedName: a CEL name past the dialect's limit on a
+// column name converts when its column alias is within it, and a short CEL
+// name whose alias is past the limit fails (conformance SPEC.md, "Limits",
+// Column names: the SQL name, after column aliases).
+func TestColumnLimitIsOnTheAliasedName(t *testing.T) {
+	for name, tc := range map[string]struct {
+		d     dialect.Dialect
+		limit int
+	}{
+		"bigquery":   {bigquery.New(), 300},
+		"opensearch": {opensearch.New(), 50000},
+	} {
+		long := "v" + strings.Repeat("x", tc.limit)
+		env, err := cel.NewEnv(cel.Variable(long, cel.IntType), cel.Variable("short", cel.IntType))
+		require.NoError(t, err)
+
+		ast, iss := env.Compile(long + " == 2")
+		require.NoError(t, iss.Err())
+		_, err = cel2sql.Convert(ast, cel2sql.WithDialect(tc.d))
+		require.ErrorIs(t, err, cel2sql.ErrInvalidFieldName, "%s unaliased", name)
+		sql, err := cel2sql.Convert(ast, cel2sql.WithDialect(tc.d), cel2sql.WithColumnAliases(map[string]string{long: "col"}))
+		require.NoError(t, err, name)
+		assert.Equal(t, "col = 2", sql, name)
+
+		ast, iss = env.Compile("short == 2")
+		require.NoError(t, iss.Err())
+		_, err = cel2sql.Convert(ast, cel2sql.WithDialect(tc.d), cel2sql.WithColumnAliases(map[string]string{"short": long}))
+		require.ErrorIs(t, err, cel2sql.ErrInvalidFieldName, "%s alias past the limit", name)
+	}
+}
+
+// TestOpenSearchLoopVariableHasNoLengthLimit: OpenSearch's 50,000-character
+// limit is on a field of a mapping; a loop variable keeps only the format and
+// reserved-word checks.
+func TestOpenSearchLoopVariableHasNoLengthLimit(t *testing.T) {
+	env, err := cel.NewEnv()
+	require.NoError(t, err)
+	v := "x" + strings.Repeat("y", 50000)
+	ast, iss := env.Compile("[1].exists(" + v + ", true)")
+	require.NoError(t, iss.Err())
+	_, err = cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
+	require.NoError(t, err)
+
+	ast, iss = env.Compile("[1].exists(score, true)")
+	require.NoError(t, iss.Err())
+	_, err = cel2sql.Convert(ast, cel2sql.WithDialect(opensearch.New()))
+	require.ErrorIs(t, err, cel2sql.ErrInvalidFieldName)
+}
