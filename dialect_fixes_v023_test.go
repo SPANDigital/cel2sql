@@ -142,17 +142,17 @@ func TestV023Forms(t *testing.T) {
 	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
 		// A dyn JSON variable is a JSON list.
 		`"z" in labels`: {
-			postgres.New(): {sql: `'z' = ANY(ARRAY(SELECT jsonb_array_elements_text(labels)))`},
-			mysql.New():    {sql: `JSON_OVERLAPS(JSON_ARRAY('z'), labels)`},
-			bigquery.New(): {sql: `'z' IN UNNEST(JSON_VALUE_ARRAY(labels))`},
+			postgres.New(): {sql: `CASE jsonb_typeof(labels) WHEN 'array' THEN 'z' = ANY(ARRAY(SELECT jsonb_array_elements_text(labels))) WHEN 'object' THEN labels->'z' IS NOT NULL END`},
+			mysql.New():    {sql: `CASE JSON_TYPE(labels) WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('z'), labels) WHEN 'OBJECT' THEN 'z' MEMBER OF(JSON_KEYS(labels)) END`},
+			bigquery.New(): {sql: `CASE JSON_TYPE(labels) WHEN 'array' THEN 'z' IN UNNEST(JSON_VALUE_ARRAY(labels)) WHEN 'object' THEN labels['z'] IS NOT NULL END`},
 		},
 		`labels[0] == "x"`: {
-			postgres.New(): {sql: `labels->>0 = 'x'`},
+			postgres.New(): {sql: `CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->>0 END = 'x'`},
 			duckdb.New():   {sql: `labels->>0 = 'x'`},
-			mysql.New():    {sql: `labels->>'$[0]' = 'x'`},
+			mysql.New():    {sql: `CASE WHEN JSON_TYPE(labels) = 'ARRAY' THEN labels->>'$[0]' END = 'x'`},
 		},
 		`labels[0] > 2`: {
-			postgres.New(): {sql: `(labels->>0)::numeric > 2`},
+			postgres.New(): {sql: `(CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->>0 END)::numeric > 2`},
 			duckdb.New():   {sql: `(labels->>0)::DOUBLE > 2`},
 		},
 		`labels.exists(x, x == "z")`: {
@@ -166,7 +166,7 @@ func TestV023Forms(t *testing.T) {
 			bigquery.New(): {sql: `1 IN UNNEST(ARRAY(SELECT CAST(e AS INT64) FROM UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(nums, '$.list'))) AS e))`},
 		},
 		`nums.list[0] / 2 == 1`: {
-			postgres.New(): {sql: `CAST(nums->'list'->>0 AS BIGINT) / 2 = 1`},
+			postgres.New(): {sql: `CAST(CASE WHEN jsonb_typeof(nums->'list') = 'array' THEN nums->'list'->>0 END AS BIGINT) / 2 = 1`},
 			duckdb.New():   {sql: `CAST((nums->'list'->>0) AS BIGINT) // 2 = 1`},
 		},
 		// MySQL reads an element of a list of strings as text.

@@ -397,6 +397,16 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 	return nil
 }
 
+// WriteJSONPathAccessTyped writes what WriteJSONPathAccess writes, on jsonb
+// in the guard of each list read through a list index step that is the last
+// step or that another index follows (writeJSONBGuarded). It implements
+// dialect.JSONPathAccessTypedWriter.
+func (d *Dialect) WriteJSONPathAccessTyped(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, isFinal bool) error {
+	return writeJSONBGuarded(w, isJSONB, writeBase, jsonbGuardedLists(path), func() error {
+		return d.WriteJSONPathAccess(w, writeBase, path, isFinal)
+	})
+}
+
 // WriteJSONObjectTest writes jsonb_typeof(base->'a') = 'object',
 // json_typeof for a json value, and jsonb_typeof(base) for an empty path. It
 // implements dialect.JSONObjectTestWriter.
@@ -417,16 +427,182 @@ func (d *Dialect) WriteJSONObjectTest(w *strings.Builder, isJSONB bool, writeBas
 }
 
 // WriteJSONListIndex writes base->'a'->>n: the index is a step of the path,
-// read as text (conformance SPEC.md, "JSON lists"). It implements
-// dialect.JSONListIndexWriter.
+// read as text (conformance SPEC.md, "JSON lists"), as WriteJSONListIndexTyped
+// writes it for jsonb. It implements dialect.JSONListIndexWriter.
 func (d *Dialect) WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error {
+	return d.WriteJSONListIndexTyped(w, true, writeBase, path, index)
+}
+
+// WriteJSONListIndexTyped writes base->'a'->>n, guarded on jsonb by the test
+// that each list read through an index that is the last step or that another
+// index follows is an array: CASE WHEN jsonb_typeof(base->'a') = 'array' THEN
+// base->'a'->>n END. jsonb's -> and ->> with an integer read a scalar as a
+// list of one, where CEL fails; json's give NULL there, and take no test
+// (conformance SPEC.md, "JSON key chains", An index reads only a list). It
+// implements dialect.JSONListIndexTypedWriter.
+func (d *Dialect) WriteJSONListIndexTyped(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, index int64) error {
+	return writeJSONBIndexGuarded(w, isJSONB, writeBase, path, func() error {
+		if err := writeBase(); err != nil {
+			return err
+		}
+		for _, field := range path {
+			writeJSONStep(w, field, false)
+		}
+		w.WriteString("->>")
+		w.WriteString(strconv.FormatInt(index, 10))
+		return nil
+	})
+}
+
+// writeJSONValue writes the JSON value at path below base, base->'a'->'b',
+// the read through a last list index step guarded on jsonb as
+// WriteJSONListIndexTyped guards it: CASE WHEN jsonb_typeof(base->'grid') =
+// 'array' THEN base->'grid'->1 END.
+func writeJSONValue(w *strings.Builder, isJSONB bool, writeBase func() error, path []string) error {
+	return writeJSONBGuarded(w, isJSONB, writeBase, jsonbGuardedLists(path), func() error {
+		if err := writeBase(); err != nil {
+			return err
+		}
+		for _, segment := range path {
+			writeJSONStep(w, segment, false)
+		}
+		return nil
+	})
+}
+
+// WriteJSONDynMembership writes CASE jsonb_typeof(X) WHEN 'array' THEN
+// 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(X))) WHEN 'object' THEN
+// X->'q' IS NOT NULL END, with json_typeof and json_array_elements_text for a
+// json value. X->'q' is the JSON value null for a key holding null, which is
+// present, as in CEL. It implements dialect.JSONDynMembershipWriter.
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, coalesce bool) error {
+	writeX := func() error { return writeJSONValue(w, isJSONB, writeBase, path) }
+	w.WriteString("CASE ")
+	if err := writeJSONTypeof(w, isJSONB, writeX); err != nil {
+		return err
+	}
+	w.WriteString(" WHEN 'array' THEN ")
+	if err := dialect.WriteCoalescedFalse(w, coalesce, func() error {
+		return d.WriteNestedJSONArrayMembershipTyped(w, isJSONB, writeKey, writeX)
+	}); err != nil {
+		return err
+	}
+	w.WriteString(" WHEN 'object' THEN ")
+	if err := writeJSONKeyTest(w, writeX, writeKey); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// WriteJSONMapKeyMembership writes CASE WHEN jsonb_typeof(X) = 'object' THEN
+// X->'q' IS NOT NULL END. It implements dialect.JSONDynMembershipWriter.
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error) error {
+	writeX := func() error { return writeJSONValue(w, isJSONB, writeBase, path) }
+	w.WriteString("CASE WHEN ")
+	if err := writeJSONTypeof(w, isJSONB, writeX); err != nil {
+		return err
+	}
+	w.WriteString(" = 'object' THEN ")
+	if err := writeJSONKeyTest(w, writeX, writeKey); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// writeJSONTypeof writes jsonb_typeof(X), or json_typeof(X) for json.
+func writeJSONTypeof(w *strings.Builder, isJSONB bool, writeX func() error) error {
+	if isJSONB {
+		w.WriteString("jsonb_typeof(")
+	} else {
+		w.WriteString("json_typeof(")
+	}
+	if err := writeX(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// writeJSONKeyTest writes X->key IS NOT NULL, the key a value.
+func writeJSONKeyTest(w *strings.Builder, writeX, writeKey func() error) error {
+	if err := writeX(); err != nil {
+		return err
+	}
+	w.WriteString("->")
+	if err := writeKey(); err != nil {
+		return err
+	}
+	w.WriteString(" IS NOT NULL")
+	return nil
+}
+
+// writeJSONBIndexGuarded writes what write writes, a read through an index
+// into the list at path below base, as writeJSONBGuarded guards a read of
+// path followed by one more list index step.
+func writeJSONBIndexGuarded(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, write func() error) error {
+	return writeJSONBGuarded(w, isJSONB, writeBase, append(jsonbGuardedLists(path), path), write)
+}
+
+// jsonbGuardedLists returns the lists of path, a JSON path, that a list index
+// step reads where that step is the last of path or another index follows
+// it: the lists that writeJSONBGuarded tests. A key after an index finds
+// nothing in a scalar, and its list takes no test.
+func jsonbGuardedLists(path []string) [][]string {
+	var lists [][]string
+	for i, segment := range path {
+		if _, ok := dialect.JSONPathIndexOf(segment); !ok {
+			continue
+		}
+		if i+1 < len(path) {
+			if _, next := dialect.JSONPathIndexOf(path[i+1]); !next {
+				continue
+			}
+		}
+		lists = append(lists, path[:i])
+	}
+	return lists
+}
+
+// writeJSONBGuarded writes what write writes, on jsonb in the guard CASE
+// WHEN <tests> THEN <read> END, the test that each list of lists, a path below
+// base, is an array: jsonb_typeof(base->'grid') = 'array' AND
+// jsonb_typeof(base->'grid'->0) = 'array' for grid[0][1]. jsonb's -> and ->>
+// with an integer read a scalar as a list of one, where CEL fails; json's
+// give NULL there (conformance SPEC.md, "JSON key chains", An index reads
+// only a list). With no list, or on json, write stands alone.
+func writeJSONBGuarded(w *strings.Builder, isJSONB bool, writeBase func() error, lists [][]string, write func() error) error {
+	if !isJSONB || len(lists) == 0 {
+		return write()
+	}
+	w.WriteString("CASE WHEN ")
+	for i, list := range lists {
+		if i > 0 {
+			w.WriteString(" AND ")
+		}
+		if err := writeJSONBArrayTest(w, writeBase, list); err != nil {
+			return err
+		}
+	}
+	w.WriteString(" THEN ")
+	if err := write(); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// writeJSONBArrayTest writes jsonb_typeof(base->'a'...) = 'array'.
+func writeJSONBArrayTest(w *strings.Builder, writeBase func() error, path []string) error {
+	w.WriteString("jsonb_typeof(")
 	if err := writeBase(); err != nil {
 		return err
 	}
 	for _, field := range path {
 		writeJSONStep(w, field, false)
 	}
-	fmt.Fprintf(w, "->>%d", index)
+	w.WriteString(") = 'array'")
 	return nil
 }
 
@@ -935,13 +1111,30 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, isJSONB bool, write
 	} else {
 		w.WriteString("json_typeof(")
 	}
-	if err := writeBase(); err != nil {
+	if err := writeJSONBIndexGuarded(w, isJSONB, writeBase, path, func() error {
+		if err := writeBase(); err != nil {
+			return err
+		}
+		for _, field := range path {
+			writeJSONStep(w, field, false)
+		}
+		w.WriteString("->")
+		w.WriteString(strconv.FormatInt(index, 10))
+		return nil
+	}); err != nil {
 		return err
 	}
-	for _, field := range path {
-		writeJSONStep(w, field, false)
+	w.WriteString(") = 'null'")
+	return nil
+}
+
+// WriteJSONNullTestOf writes jsonb_typeof(<json>) = 'null', json_typeof for a json value. It implements
+// dialect.JSONNullTestOfWriter.
+func (d *Dialect) WriteJSONNullTestOf(w *strings.Builder, isJSONB bool, writeJSON func() error) error {
+	if err := writeJSONTypeof(w, isJSONB, writeJSON); err != nil {
+		return err
 	}
-	fmt.Fprintf(w, "->%d) = 'null'", index)
+	w.WriteString(" = 'null'")
 	return nil
 }
 

@@ -437,6 +437,70 @@ type JSONListIndexWriter interface {
 	WriteJSONListIndex(w *strings.Builder, writeBase func() error, path []string, index int64) error
 }
 
+// JSONListIndexTypedWriter is an optional interface for a JSONListIndexWriter
+// whose read of an element differs between PostgreSQL's jsonb and json
+// values. jsonb's ->> with an integer reads a scalar as a list of one
+// ('"x"'::jsonb->>0 is x), where CEL fails, so on jsonb the read is made
+// only where the list indexed is an array (conformance SPEC.md, "JSON key
+// chains", An index reads only a list). Where a dialect implements it the
+// converter calls it in place of WriteJSONListIndex.
+type JSONListIndexTypedWriter interface {
+	// WriteJSONListIndexTyped writes what WriteJSONListIndex writes, isJSONB
+	// false for a PostgreSQL json value.
+	WriteJSONListIndexTyped(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, index int64) error
+}
+
+// JSONDynMembershipWriter is an optional interface for a dialect that can
+// write membership in a JSON value whose type the schema does not give (a
+// dyn value: a dyn variable, a JSON column of a row, a key of either, an
+// element read at a list index), and in a map held in JSON. In CEL in over a
+// map tests its keys, over a list its elements, and fails over any other
+// value, so the membership is a CASE on the value's JSON type, NULL for any
+// other type and a missing value (conformance SPEC.md, "JSON lists",
+// Membership in a dyn value). The key sought is a value, never written into a
+// path, so it need not be a plain name. A dialect that does not implement it
+// gets the membership of a JSON list.
+type JSONDynMembershipWriter interface {
+	// WriteJSONDynMembership writes the membership of the value writeKey
+	// writes in the JSON value at path (zero or more segments, a list
+	// index step among them) below the JSON value writeBase writes: the
+	// elements where it is an array, the keys where it is an object. With
+	// coalesce, the list's test is COALESCE(<test>, FALSE), false for a
+	// list that holds a JSON null and not the value. isJSONB is false for a
+	// PostgreSQL json value. For PostgreSQL: CASE jsonb_typeof(X) WHEN
+	// 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(X))) WHEN
+	// 'object' THEN X->'q' IS NOT NULL END.
+	WriteJSONDynMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, coalesce bool) error
+	// WriteJSONMapKeyMembership writes the test that the key writeKey
+	// writes is a key of the map held in JSON at path below writeBase's
+	// value, NULL where that value is not an object. For PostgreSQL:
+	// CASE WHEN jsonb_typeof(X) = 'object' THEN X->'q' IS NOT NULL END.
+	WriteJSONMapKeyMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error) error
+}
+
+// JSONMapKeyMembershipCall is an optional interface for a
+// JSONDynMembershipWriter whose WriteJSONMapKeyMembership writes a function
+// call, which NOT takes without parentheses: Spark's
+// NOT map_contains_key(...).
+type JSONMapKeyMembershipCall interface {
+	// JSONMapKeyMembershipIsCall reports whether WriteJSONMapKeyMembership
+	// writes a function call.
+	JSONMapKeyMembershipIsCall() bool
+}
+
+// JSONPathAccessTypedWriter is an optional interface for a
+// JSONPathAccessWriter whose access differs between PostgreSQL's jsonb and
+// json values: on jsonb a read through a list index that is the last step of
+// the path, or that another index follows, is made only where the list
+// indexed is an array (conformance SPEC.md, "JSON key chains", An index reads
+// only a list). Where a dialect implements it the converter calls it in
+// place of WriteJSONPathAccess.
+type JSONPathAccessTypedWriter interface {
+	// WriteJSONPathAccessTyped writes what WriteJSONPathAccess writes,
+	// isJSONB false for a PostgreSQL json value.
+	WriteJSONPathAccessTyped(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, isFinal bool) error
+}
+
 // JSONAccessOperandParenthesizer is an optional interface for a dialect on
 // which a JSON field access must be written in parentheses when it is an
 // operand of an operator and something may stand to its left in the same
@@ -685,6 +749,48 @@ type JSONIndexNullTestWriter interface {
 	// writes is JSON null. isJSONB is false for a PostgreSQL json value.
 	// For PostgreSQL: jsonb_typeof(base->0) = 'null'.
 	WriteJSONIndexNullTest(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, index int64) error
+}
+
+// JSONComputedIndexWriter is an optional interface for a dialect that reads
+// a JSON list through an index that is not a constant, as a step of the JSON
+// path (conformance SPEC.md, "Computed list indexes", An index into a JSON
+// list). The index is K, an int that is NULL wherever CEL fails on the index
+// itself, written by WriteJSONIntIndex or WriteJSONNumberIndex.
+type JSONComputedIndexWriter interface {
+	// WriteJSONIntIndex writes K for an index whose CEL type is int:
+	// CASE WHEN i BETWEEN 0 AND 2147483647 THEN i END, i written by
+	// writeIndex.
+	WriteJSONIntIndex(w *strings.Builder, writeIndex func() error) error
+	// WriteJSONNumberIndex writes K for an index read from JSON at path
+	// below writeBase's value: CASE WHEN <JSON number> THEN CASE WHEN v
+	// BETWEEN 0 AND 2147483647 AND v = FLOOR(v) THEN CAST(v AS <int>) END END.
+	WriteJSONNumberIndex(w *strings.Builder, isJSONB bool, writeBase func() error, path []string) error
+	// WriteJSONComputedIndexRead writes form of the read of rest, the keys
+	// after the index, below the element K (writeIndex) of the list at list
+	// below writeBase's value: for PostgreSQL tree->'rows'->(K)->'a'->>'b'.
+	WriteJSONComputedIndexRead(w *strings.Builder, isJSONB bool, writeBase func() error, list []string, writeIndex func() error, rest []string, form JSONComputedIndexForm) error
+}
+
+// JSONNullTestOfWriter is an optional interface for a JSONNullTestWriter that
+// can test a JSON value given as an expression, rather than as a path below
+// a base: the converter writes the test of NULL, the JSON read through a list
+// index that reads nothing, keeping the form around it (conformance SPEC.md,
+// "JSON key chains", List indexes that read nothing).
+type JSONNullTestOfWriter interface {
+	// WriteJSONNullTestOf writes the condition that the JSON value writeJSON
+	// writes is JSON null, as WriteJSONNullTest writes it for a path. For
+	// PostgreSQL: jsonb_typeof(<json>) = 'null'; for Spark
+	// is_variant_null(<variant>).
+	WriteJSONNullTestOf(w *strings.Builder, isJSONB bool, writeJSON func() error) error
+}
+
+// JSONValueNullTestOfWriter is an optional interface for a
+// JSONValueNullTestWriter that can write its test of a JSON value given as an
+// expression, as JSONNullTestOfWriter does.
+type JSONValueNullTestOfWriter interface {
+	// WriteJSONValueNullTestOf writes what WriteJSONValueNullTest writes, of
+	// the value writeJSON writes.
+	WriteJSONValueNullTestOf(w *strings.Builder, isJSONB bool, writeJSON func() error) error
 }
 
 // JSONNullTestNullForMissing is an optional interface for a dialect whose

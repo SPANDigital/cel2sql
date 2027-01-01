@@ -449,6 +449,62 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 	return nil
 }
 
+// WriteJSONDynMembership writes CASE json_type(X) WHEN 'ARRAY' THEN EXISTS
+// (SELECT 1 FROM json_each(X) WHERE json_extract_string(value, '$') = 'q')
+// WHEN 'OBJECT' THEN list_contains(json_keys(X), 'q') END, X the JSON value
+// as WriteJSONPathAccess reads it. It implements
+// dialect.JSONDynMembershipWriter.
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce bool) error {
+	writeX := func() error { return d.WriteJSONPathAccess(w, writeBase, path, false) }
+	w.WriteString("CASE json_type(")
+	if err := writeX(); err != nil {
+		return err
+	}
+	w.WriteString(") WHEN 'ARRAY' THEN ")
+	if err := dialect.WriteCoalescedFalse(w, coalesce, func() error {
+		return d.WriteNestedJSONArrayMembership(w, writeKey, writeX)
+	}); err != nil {
+		return err
+	}
+	w.WriteString(" WHEN 'OBJECT' THEN ")
+	if err := writeJSONKeysContains(w, writeX, writeKey); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// WriteJSONMapKeyMembership writes CASE WHEN json_type(X) = 'OBJECT' THEN
+// list_contains(json_keys(X), 'q') END. It implements
+// dialect.JSONDynMembershipWriter.
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error) error {
+	writeX := func() error { return d.WriteJSONPathAccess(w, writeBase, path, false) }
+	w.WriteString("CASE WHEN json_type(")
+	if err := writeX(); err != nil {
+		return err
+	}
+	w.WriteString(") = 'OBJECT' THEN ")
+	if err := writeJSONKeysContains(w, writeX, writeKey); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// writeJSONKeysContains writes list_contains(json_keys(X), key).
+func writeJSONKeysContains(w *strings.Builder, writeX, writeKey func() error) error {
+	w.WriteString("list_contains(json_keys(")
+	if err := writeX(); err != nil {
+		return err
+	}
+	w.WriteString("), ")
+	if err := writeKey(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
 // ParenthesizeJSONAccessOperand implements
 // dialect.JSONAccessOperandParenthesizer. Before 2.0, DuckDB parses -> and
 // ->> with lower precedence than whatever stands to their left in the same
@@ -888,14 +944,35 @@ func (d *Dialect) WriteJSONArraySource(w *strings.Builder, asText bool, writeArr
 // WriteJSONIndexNullTest writes json_type(base->'a'->n) = 'NULL'. It
 // implements dialect.JSONIndexNullTestWriter.
 func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string, index int64) error {
+	// A chain of two steps or more is in parentheses, as in
+	// WriteJSONNullTest: json_type((tree->'labels'->0)).
+	wrap := len(path) > 0
 	w.WriteString("json_type(")
+	if wrap {
+		w.WriteString("(")
+	}
 	if err := writeBase(); err != nil {
 		return err
 	}
 	for _, field := range path {
 		writeJSONStep(w, field, false)
 	}
-	fmt.Fprintf(w, "->%d) = 'NULL'", index)
+	fmt.Fprintf(w, "->%d", index)
+	if wrap {
+		w.WriteString(")")
+	}
+	w.WriteString(") = 'NULL'")
+	return nil
+}
+
+// WriteJSONNullTestOf writes json_type(<json>) = 'NULL'. It implements
+// dialect.JSONNullTestOfWriter.
+func (d *Dialect) WriteJSONNullTestOf(w *strings.Builder, _ bool, writeJSON func() error) error {
+	w.WriteString("json_type(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(") = 'NULL'")
 	return nil
 }
 

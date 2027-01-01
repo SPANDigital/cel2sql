@@ -605,9 +605,19 @@ type converter struct {
 	// JSON value: a JSON column, or a step below one or below a JSON
 	// variable (key_chains.go).
 	jsonValues map[int64]bool
-	// jsonIndexSteps holds the list index steps of key chains that more
-	// steps follow, set by rewriteKeyChains (isJSONPathIndex).
+	// jsonIndexSteps holds the list index steps of key chains, set by
+	// rewriteKeyChains (isJSONPathIndex): a constant index into a JSON list,
+	// and the two kinds below.
 	jsonIndexSteps map[int64]bool
+	// jsonNothingSteps holds the list index steps of jsonIndexSteps whose
+	// constant reads nothing (isNothingIndexKey): every read through one is
+	// NULL (conformance SPEC.md, "JSON key chains", List indexes that read
+	// nothing).
+	jsonNothingSteps map[int64]bool
+	// jsonComputedSteps holds the list index steps of jsonIndexSteps whose
+	// index is not a constant (conformance SPEC.md, "Computed list indexes",
+	// An index into a JSON list).
+	jsonComputedSteps map[int64]bool
 	// plainJSONIterVars marks those of jsonIterVars whose values are
 	// PostgreSQL json rather than jsonb, such as the elements of a json
 	// column, on which the jsonb functions and the ? operator do not exist.
@@ -1182,12 +1192,6 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 		lhsParen = lhsParen || isLogicalNot(lhs)
 		rhsParen = rhsParen || isLogicalNot(rhs)
 	}
-	// So is a has() written as a CASE below the top (isGuardedJSONHas);
-	// an operand of AND or OR may be at the top, where it is not a CASE.
-	if !logical {
-		lhsParen = lhsParen || con.isGuardedJSONHas(lhs)
-		rhsParen = rhsParen || con.isGuardedJSONHas(rhs)
-	}
 
 	// A JSON value used as a number, compared or in arithmetic, is extracted
 	// as text and converted to a number (SPEC "JSON numbers"); the conversion
@@ -1287,6 +1291,14 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 			return err
 		}
 		return fmt.Errorf("%w: membership in a conditional of lists on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
+	}
+	// Membership in a dyn JSON value, or in a map held in JSON, is a CASE on
+	// the value's JSON type (SPEC.md, "JSON lists", Membership in a dyn
+	// value).
+	if fun == operators.In {
+		if kind := con.jsonDynMembershipKind(rhs); kind != jsonMembershipNone {
+			return con.writeJSONDynMembership(kind, lhs, rhs, lhsParen, top)
+		}
 	}
 	// Below the top of the condition, membership in a list column that may
 	// be NULL is guarded where the dialect's membership is false for a NULL
@@ -2870,7 +2882,7 @@ func (con *converter) visitCallFunc(expr *exprpb.Expr) error {
 				return nil
 			case isListType(argType):
 				return con.writeListSize(argExpr)
-			case argType.GetDyn() != nil && con.isJSONFieldAccess(argExpr):
+			case argType.GetDyn() != nil && (con.isJSONFieldAccess(argExpr) || con.isJSONPathIndex(argExpr)):
 				// A dyn value under a JSON column is taken to be a list, as
 				// membership and comprehensions over it take it: its size is
 				// the length of the JSON array, read as JSON (conformance
@@ -2958,6 +2970,17 @@ func (con *converter) visitCallListIndex(expr *exprpb.Expr) error {
 	l := args[0]
 	index := args[1]
 
+	// An index into a JSON list that reads nothing, or below one, is NULL;
+	// a computed one is a step of the path (conformance SPEC.md, "JSON key
+	// chains", List indexes that read nothing; "Computed list indexes", An
+	// index into a JSON list).
+	if con.chainReadsNothing(expr) {
+		return con.writeJSONNothingRead()
+	}
+	if ok, err := con.writeJSONComputedRead(expr, dialect.JSONComputedIndexText); ok {
+		return err
+	}
+
 	// Check for constant index
 	if constExpr := index.GetConstExpr(); constExpr != nil {
 		idx, err := constListIndex(constExpr)
@@ -2976,6 +2999,9 @@ func (con *converter) visitCallListIndex(expr *exprpb.Expr) error {
 			writeBase, path, err := con.jsonArrayPathSteps(l)
 			if err != nil {
 				return err
+			}
+			if tw, typed := con.dialect.(dialect.JSONListIndexTypedWriter); typed {
+				return tw.WriteJSONListIndexTyped(&con.str, !con.jsonRootIsPlainJSON(l), writeBase, path, idx)
 			}
 			return iw.WriteJSONListIndex(&con.str, writeBase, path, idx)
 		}
@@ -3100,6 +3126,11 @@ func (con *converter) visitCallUnary(expr *exprpb.Expr) error {
 	nested := isComplexOperator(args[0])
 	if fun == operators.LogicalNot && !con.searchQuery() && con.notOperandIsCase(args[0]) {
 		nested = true
+	}
+	// Membership in a map held in JSON that the dialect writes as a function
+	// call takes none (dialect.JSONMapKeyMembershipCall).
+	if fun == operators.LogicalNot && con.isJSONMapKeyMembershipCall(args[0]) {
+		nested = false
 	}
 	if con.searchQuery() {
 		switch {
@@ -3786,7 +3817,7 @@ func (con *converter) visitHasFunction(expr *exprpb.Expr, top bool) error {
 		writeHas := func() error {
 			return con.dialect.WriteJSONExistence(&con.str, isJSONB, field, writeBase)
 		}
-		return con.writeJSONHasGuarded(top, isJSONB, writeBase, nil, writeHas, writeHas)
+		return con.writeJSONHasGuarded(top, isJSONB, con.jsonLoopElementRoot(expr), writeBase, nil, writeHas, writeHas)
 	}
 
 	// Check if this is a nested JSON path (e.g., table.json_column.key.subkey)
@@ -3825,6 +3856,13 @@ func (con *converter) isDirectJSONFieldAccess(operand *exprpb.Expr, _ string) bo
 
 // visitNestedJSONHas handles has() for deeply nested JSON paths
 func (con *converter) visitNestedJSONHas(expr *exprpb.Expr, top bool) error {
+	form := dialect.JSONComputedIndexHas
+	if !top {
+		form = dialect.JSONComputedIndexHasGuarded
+	}
+	if ok, err := con.writeJSONComputedRead(expr, form); ok {
+		return err
+	}
 	writeRoot, pathSegments, err := con.jsonHasPathSteps(expr)
 	if err != nil {
 		return err
@@ -3842,7 +3880,7 @@ func (con *converter) visitNestedJSONHas(expr *exprpb.Expr, top bool) error {
 			return gw.WriteJSONExtractPathInObjectGuard(&con.str, isJSONB, pathSegments, writeRoot)
 		}
 	}
-	return con.writeJSONHasGuarded(top, isJSONB, writeRoot, pathSegments[:len(pathSegments)-1], writeHas, writeInGuard)
+	return con.writeJSONHasGuarded(top, isJSONB, con.jsonLoopElementRoot(expr), writeRoot, pathSegments[:len(pathSegments)-1], writeHas, writeInGuard)
 }
 
 // jsonHasPathSteps splits expr, the field selection of a has() of a path
@@ -3887,8 +3925,43 @@ func (con *converter) jsonHasPathSteps(expr *exprpb.Expr) (func() error, []strin
 // writeInGuard writes the form inside the guard, where a dialect whose form
 // guards itself (dialect.JSONObjectGuardedExistenceWriter) leaves its guard
 // to the object test.
-func (con *converter) writeJSONHasGuarded(top, isJSONB bool, writeBase func() error, parentPath []string, writeHas, writeInGuard func() error) error {
+//
+// loopAlias names the iteration variable at the root of the path where that
+// is an element of a comprehension over a JSON list (jsonLoopElementRoot). On
+// a dialect.JSONLoopElementTestWriter the test that the element is an object
+// comes first, at the top too, and away from the top joins the test of the
+// parent, or is the guard for one key (conformance SPEC.md, "JSON key
+// chains", has() on a loop element).
+func (con *converter) writeJSONHasGuarded(top, isJSONB bool, loopAlias string, writeBase func() error, parentPath []string, writeHas, writeInGuard func() error) error {
 	ow, ok := con.dialect.(dialect.JSONObjectTestWriter)
+	if lw, isLoop := con.dialect.(dialect.JSONLoopElementTestWriter); isLoop && loopAlias != "" {
+		var test strings.Builder
+		if err := lw.WriteJSONLoopElementObjectTest(&test, loopAlias); err != nil {
+			return err
+		}
+		con.str.WriteString("CASE WHEN ")
+		con.str.WriteString(test.String())
+		if top || !ok {
+			con.str.WriteString(" THEN ")
+			if err := writeHas(); err != nil {
+				return err
+			}
+			con.str.WriteString(" END")
+			return nil
+		}
+		if len(parentPath) > 0 {
+			con.str.WriteString(" AND ")
+			if err := ow.WriteJSONObjectTest(&con.str, isJSONB, writeBase, parentPath); err != nil {
+				return err
+			}
+		}
+		con.str.WriteString(" THEN ")
+		if err := writeInGuard(); err != nil {
+			return err
+		}
+		con.str.WriteString(" END")
+		return nil
+	}
 	if top || !ok {
 		return writeHas()
 	}
@@ -3902,6 +3975,32 @@ func (con *converter) writeJSONHasGuarded(top, isJSONB bool, writeBase func() er
 	}
 	con.str.WriteString(" END")
 	return nil
+}
+
+// jsonLoopElementRoot returns the name of the iteration variable at the root
+// of expr, a has() of a chain of keys and list indexes, where it ranges over
+// the elements of a JSON list (converter.jsonIterVars); "" otherwise. The
+// walk is iterative and bounded by the chain, which rewriteKeyChains has
+// checked against the depth limit.
+func (con *converter) jsonLoopElementRoot(expr *exprpb.Expr) string {
+	for e := expr; e != nil; {
+		if sel := e.GetSelectExpr(); sel != nil {
+			e = sel.GetOperand()
+			continue
+		}
+		if call := e.GetCallExpr(); call != nil && call.GetFunction() == operators.Index && len(call.GetArgs()) == 2 {
+			e = call.GetArgs()[0]
+			continue
+		}
+		if ident := e.GetIdentExpr(); ident != nil {
+			name := ident.GetName()
+			if con.iterVars[name] && con.jsonIterVars[name] {
+				return name
+			}
+		}
+		return ""
+	}
+	return ""
 }
 
 // visitJSONColumnReference visits a JSON column reference without adding JSON access operators

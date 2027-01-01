@@ -52,7 +52,7 @@ func (con *converter) isDynJSONIndex(expr *exprpb.Expr) bool {
 	if _, ok := con.dialect.(dialect.JSONIndexNullTestWriter); !ok {
 		return false
 	}
-	return isDynType(con.getType(expr)) && con.isJSONListIndex(expr)
+	return isDynType(con.getType(expr)) && (con.isJSONListIndex(expr) || con.isJSONComputedIndex(expr))
 }
 
 // jsonValueSteps splits the JSON value expr (jsonTextAccessPath) into the
@@ -150,6 +150,16 @@ func (con *converter) writeJSONNullTest(value *exprpb.Expr, valueTest bool) erro
 	}
 	vw, strict := con.dialect.(dialect.JSONValueNullTestWriter)
 	strict = strict && valueTest
+	if con.chainReadsNothing(value) {
+		return con.writeJSONNothingNullTest(value, valueTest)
+	}
+	if _, _, computed := con.jsonComputedChain(value); computed {
+		if strict {
+			return fmt.Errorf("%w: this use of a JSON value read through a computed list index", ErrUnsupportedDialectFeature)
+		}
+		_, err := con.writeJSONComputedRead(value, dialect.JSONComputedIndexNullTest)
+		return err
+	}
 	if con.isDynJSONIndex(value) {
 		args := value.GetCallExpr().GetArgs()
 		writeBase, path, err := con.jsonArrayPathSteps(args[0])
@@ -372,6 +382,99 @@ func (con *converter) writeJSONListMembership(elem, list *exprpb.Expr, elemParen
 	}
 	con.str.WriteString(" END")
 	return nil
+}
+
+// jsonMembershipKind says how in reads a JSON value (jsonDynMembershipKind).
+type jsonMembershipKind int
+
+const (
+	// jsonMembershipNone: the value is not one of the two below.
+	jsonMembershipNone jsonMembershipKind = iota
+	// jsonMembershipDyn: a JSON value whose type is dyn, a list or a map.
+	jsonMembershipDyn
+	// jsonMembershipMap: a value of a map type held in JSON.
+	jsonMembershipMap
+)
+
+// jsonDynMembershipKind reports how in reads list, on a dialect that
+// implements dialect.JSONDynMembershipWriter or is a search-query dialect: a
+// JSON value whose type is dyn (a dyn variable declared through
+// WithJSONVariables, the iteration variable of a comprehension over a JSON
+// list, a JSON column of a row, a key below any of them, an element read at a
+// constant list index) may be a list or a map, and a map-typed JSON variable
+// or key is a map held in JSON (conformance SPEC.md, "JSON lists",
+// Membership in a dyn value).
+func (con *converter) jsonDynMembershipKind(list *exprpb.Expr) jsonMembershipKind {
+	if _, ok := con.dialect.(dialect.JSONDynMembershipWriter); !ok && !con.searchQuery() {
+		return jsonMembershipNone
+	}
+	typ := con.getType(list)
+	dyn := isDynType(typ)
+	if !dyn && !isMapType(typ) {
+		return jsonMembershipNone
+	}
+	isJSON := false
+	switch {
+	case con.isJSONFieldAccess(list), con.isJSONPathIndex(list):
+		isJSON = true
+	case list.GetIdentExpr() != nil:
+		isJSON = con.isJSONVariable(list.GetIdentExpr().GetName())
+	default:
+		if table, column, ok := con.getTableAndFieldFromSelectChain(list); ok && !con.isJSONVariable(table) {
+			isJSON = con.isFieldJSON(table, column) && !con.isFieldArray(table, column)
+		}
+	}
+	switch {
+	case !isJSON:
+		return jsonMembershipNone
+	case dyn:
+		return jsonMembershipDyn
+	default:
+		return jsonMembershipMap
+	}
+}
+
+// isJSONMapKeyMembershipCall reports whether expr is membership in a map held
+// in JSON that the dialect writes as a function call
+// (dialect.JSONMapKeyMembershipCall).
+func (con *converter) isJSONMapKeyMembershipCall(expr *exprpb.Expr) bool {
+	c, ok := con.dialect.(dialect.JSONMapKeyMembershipCall)
+	if !ok || !c.JSONMapKeyMembershipIsCall() || callFunction(expr) != operators.In {
+		return false
+	}
+	args := expr.GetCallExpr().GetArgs()
+	return len(args) == 2 && !isEmptyListLiteral(args[1]) && con.jsonDynMembershipKind(args[1]) == jsonMembershipMap
+}
+
+// writeJSONDynMembership writes elem in list, list a JSON value that
+// jsonDynMembershipKind classified as kind, through
+// dialect.JSONDynMembershipWriter. Away from the top the list's test is
+// COALESCE(..., FALSE) on a dialect.JSONListMembershipCoalescer. A
+// search-query dialect has no form.
+func (con *converter) writeJSONDynMembership(kind jsonMembershipKind, elem, list *exprpb.Expr, elemParen, top bool) error {
+	mw, ok := con.dialect.(dialect.JSONDynMembershipWriter)
+	if !ok || con.searchQuery() {
+		return fmt.Errorf("%w: membership in a JSON value whose type is dyn or a map on the %s dialect", ErrUnsupportedDialectFeature, con.dialect.Name())
+	}
+	// A variable, or an iteration variable, is the JSON value itself.
+	writeBase, path := func() error { return con.visit(list) }, []string(nil)
+	if list.GetIdentExpr() == nil {
+		var err error
+		if writeBase, path, err = con.jsonArrayPathSteps(list); err != nil {
+			return err
+		}
+		if err := con.validateJSONPathKeys(list, path); err != nil {
+			return err
+		}
+	}
+	isJSONB := !con.jsonRootIsPlainJSON(list)
+	writeKey := func() error { return con.visitMaybeNested(elem, elemParen) }
+	if kind == jsonMembershipMap {
+		return mw.WriteJSONMapKeyMembership(&con.str, isJSONB, writeBase, path, writeKey)
+	}
+	cw, ok := con.dialect.(dialect.JSONListMembershipCoalescer)
+	coalesce := !top && ok && cw.CoalesceJSONListMembership()
+	return mw.WriteJSONDynMembership(&con.str, isJSONB, writeBase, path, writeKey, coalesce)
 }
 
 // writeJSONValueIsNotNull writes <value> IS NOT NULL for a JSON value read as
@@ -603,9 +706,6 @@ func (con *converter) notOperandIsCase(expr *exprpb.Expr) bool {
 // guard since conformance suite v0.20.0); elsewhere one that is neither
 // guarded nor an any-of.
 func (con *converter) existsOneIsBareComparison(expr *exprpb.Expr) bool {
-	if con.isGuardedJSONHas(expr) {
-		return true
-	}
 	if expr.GetComprehensionExpr() == nil {
 		return false
 	}

@@ -159,8 +159,8 @@ func (con *converter) visitNestedJSONForArray(expr *exprpb.Expr) error {
 	if con.isJSONListVariable(expr) {
 		return con.visit(expr)
 	}
-	selectExpr := expr.GetSelectExpr()
-	if selectExpr == nil {
+	// An element at a list index step is read as JSON through its path.
+	if expr.GetSelectExpr() == nil && !con.isJSONPathIndex(expr) {
 		return fmt.Errorf("%w: expected select expression for nested JSON access", ErrInvalidJSONPath)
 	}
 
@@ -174,7 +174,10 @@ func (con *converter) visitNestedJSONForArray(expr *exprpb.Expr) error {
 		if len(path) == 0 {
 			return writeBase()
 		}
-		return pw.WriteJSONPathAccess(&con.str, writeBase, path, false)
+		return con.writeJSONPathAccess(pw, expr, writeBase, path, false)
+	}
+	if expr.GetSelectExpr() == nil {
+		return fmt.Errorf("%w: a list index of a JSON value", ErrUnsupportedDialectFeature)
 	}
 	return con.buildJSONPathForArray(expr)
 }
@@ -398,6 +401,12 @@ func (con *converter) getJSONArrayFunction(expr *exprpb.Expr, untypedAsText bool
 // buildJSONPath constructs the full JSON path for nested field access
 func (con *converter) buildJSONPath(expr *exprpb.Expr) error {
 	con.logger.Debug("building JSON path for nested access")
+	if con.chainReadsNothing(expr) {
+		return con.writeJSONNothingRead()
+	}
+	if ok, err := con.writeJSONComputedRead(expr, dialect.JSONComputedIndexText); ok {
+		return err
+	}
 	if pw, ok := con.dialect.(dialect.JSONPathAccessWriter); ok {
 		writeBase, path, err := con.jsonPathSteps(expr)
 		if err != nil {
@@ -406,9 +415,19 @@ func (con *converter) buildJSONPath(expr *exprpb.Expr) error {
 		if err := con.validateJSONPathKeys(expr, path); err != nil {
 			return err
 		}
-		return pw.WriteJSONPathAccess(&con.str, writeBase, path, true)
+		return con.writeJSONPathAccess(pw, expr, writeBase, path, true)
 	}
 	return con.buildJSONPathInternal(expr, true)
+}
+
+// writeJSONPathAccess writes the access of path below writeBase's value,
+// the JSON value that expr reads, through dialect.JSONPathAccessTypedWriter
+// where the dialect has it.
+func (con *converter) writeJSONPathAccess(pw dialect.JSONPathAccessWriter, expr *exprpb.Expr, writeBase func() error, path []string, isFinal bool) error {
+	if tw, ok := con.dialect.(dialect.JSONPathAccessTypedWriter); ok {
+		return tw.WriteJSONPathAccessTyped(&con.str, !con.jsonRootIsPlainJSON(expr), writeBase, path, isFinal)
+	}
+	return pw.WriteJSONPathAccess(&con.str, writeBase, path, isFinal)
 }
 
 // jsonPathSteps splits the access that buildJSONPathInternal writes into its
@@ -516,6 +535,14 @@ func (con *converter) isJSONFieldAccess(expr *exprpb.Expr) bool {
 // with a constant key (page["title"]), which visitCallMapIndex writes.
 func (con *converter) jsonTextAccessPath(expr *exprpb.Expr) ([]string, bool) {
 	if con.isJSONFieldAccess(expr) {
+		// A read through a list index that reads nothing, or a computed
+		// one, is a JSON value whose path is not a list of segments.
+		if con.chainReadsNothing(expr) {
+			return nil, true
+		}
+		if _, _, ok := con.jsonComputedChain(expr); ok {
+			return nil, true
+		}
 		_, path, err := con.jsonPathSteps(expr)
 		if err != nil {
 			return nil, false
@@ -545,6 +572,14 @@ func (con *converter) jsonTextAccessPath(expr *exprpb.Expr) ([]string, bool) {
 func (con *converter) jsonAccessOperandNeedsParens(expr *exprpb.Expr) bool {
 	p, ok := con.dialect.(dialect.JSONAccessOperandParenthesizer)
 	if !ok {
+		return false
+	}
+	// NULL, and the read of a computed index, which the dialect writes in
+	// the parentheses it needs, take none here.
+	if con.chainReadsNothing(expr) {
+		return false
+	}
+	if _, _, ok := con.jsonComputedChain(expr); ok {
 		return false
 	}
 	path, isAccess := con.jsonTextAccessPath(expr)
@@ -686,7 +721,7 @@ func (con *converter) isJSONListIndex(expr *exprpb.Expr) bool {
 // product.metadata.labels, which CEL lets a comprehension or IN use as a list.
 func (con *converter) isJSONListAccess(expr *exprpb.Expr) bool {
 	typ := con.getType(expr)
-	return (isListType(typ) || isDynType(typ)) && (con.isJSONFieldAccess(expr) || con.isJSONListVariable(expr))
+	return (isListType(typ) || isDynType(typ)) && (con.isJSONFieldAccess(expr) || con.isJSONListVariable(expr) || con.isJSONPathIndex(expr))
 }
 
 // jsonValueIsJSONB reports whether the JSON value below which expr reads is

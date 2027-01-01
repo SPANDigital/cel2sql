@@ -341,6 +341,62 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 	return nil
 }
 
+// WriteJSONDynMembership writes CASE JSON_TYPE(X) WHEN 'array' THEN 'q' IN
+// UNNEST(JSON_VALUE_ARRAY(X)) WHEN 'object' THEN X['q'] IS NOT NULL END. The
+// JSON subscript operator takes the key as a STRING value, and is SQL NULL
+// where the key is missing or X is not an object, and the JSON null for a
+// key holding null, which is present. JSON_KEYS is not used: it quotes a key
+// holding "special characters". It implements
+// dialect.JSONDynMembershipWriter.
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce bool) error {
+	writeX := func() error { return d.WriteJSONPathAccess(w, writeBase, path, false) }
+	w.WriteString("CASE JSON_TYPE(")
+	if err := writeX(); err != nil {
+		return err
+	}
+	w.WriteString(") WHEN 'array' THEN ")
+	if err := dialect.WriteCoalescedFalse(w, coalesce, func() error {
+		return d.WriteNestedJSONArrayMembership(w, writeKey, writeX)
+	}); err != nil {
+		return err
+	}
+	w.WriteString(" WHEN 'object' THEN ")
+	if err := writeJSONSubscriptTest(w, writeX, writeKey); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// WriteJSONMapKeyMembership writes CASE WHEN JSON_TYPE(X) = 'object' THEN
+// X['q'] IS NOT NULL END. It implements dialect.JSONDynMembershipWriter.
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error) error {
+	writeX := func() error { return d.WriteJSONPathAccess(w, writeBase, path, false) }
+	w.WriteString("CASE WHEN JSON_TYPE(")
+	if err := writeX(); err != nil {
+		return err
+	}
+	w.WriteString(") = 'object' THEN ")
+	if err := writeJSONSubscriptTest(w, writeX, writeKey); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// writeJSONSubscriptTest writes X[key] IS NOT NULL.
+func writeJSONSubscriptTest(w *strings.Builder, writeX, writeKey func() error) error {
+	if err := writeX(); err != nil {
+		return err
+	}
+	w.WriteString("[")
+	if err := writeKey(); err != nil {
+		return err
+	}
+	w.WriteString("] IS NOT NULL")
+	return nil
+}
+
 // WriteJSONObjectTest writes JSON_TYPE(JSON_QUERY(base, '$.a')) = 'object',
 // the value read as JSON as WriteJSONPathAccess reads it, and
 // JSON_TYPE(base) = 'object' for an empty path. It implements
@@ -855,6 +911,17 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 	w.WriteString(", '$")
 	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	fmt.Fprintf(w, "[%d]')) = 'null'", index)
+	return nil
+}
+
+// WriteJSONNullTestOf writes JSON_TYPE(<json>) = 'null'. It implements
+// dialect.JSONNullTestOfWriter.
+func (d *Dialect) WriteJSONNullTestOf(w *strings.Builder, _ bool, writeJSON func() error) error {
+	w.WriteString("JSON_TYPE(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(") = 'null'")
 	return nil
 }
 

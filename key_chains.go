@@ -56,6 +56,12 @@ func (con *converter) rewriteKeyChains(root *exprpb.Expr) error {
 	if con.jsonIndexSteps == nil {
 		con.jsonIndexSteps = make(map[int64]bool)
 	}
+	if con.jsonNothingSteps == nil {
+		con.jsonNothingSteps = make(map[int64]bool)
+	}
+	if con.jsonComputedSteps == nil {
+		con.jsonComputedSteps = make(map[int64]bool)
+	}
 	w := keyChainWalker{con: con, bound: make(map[string]int)}
 	return w.walk(root, 1)
 }
@@ -81,7 +87,7 @@ func (w *keyChainWalker) walk(expr *exprpb.Expr, depth int) error {
 	case *exprpb.Expr_SelectExpr:
 		return w.walkChain(expr, depth)
 	case *exprpb.Expr_CallExpr:
-		if isConstKeyIndex(expr) {
+		if isConstKeyIndex(expr) || w.isComputedListIndex(expr) {
 			return w.walkChain(expr, depth)
 		}
 		if err := w.walk(k.CallExpr.GetTarget(), depth+1); err != nil {
@@ -166,7 +172,7 @@ func (w *keyChainWalker) walkChain(top *exprpb.Expr, depth int) error {
 		switch {
 		case e.GetSelectExpr() != nil:
 			operand = e.GetSelectExpr().GetOperand()
-		case isConstKeyIndex(e):
+		case isConstKeyIndex(e), w.isComputedListIndex(e):
 			operand = e.GetCallExpr().GetArgs()[0]
 		}
 		if operand == nil {
@@ -211,19 +217,27 @@ func (w *keyChainWalker) walkChain(top *exprpb.Expr, depth int) error {
 		}
 		key := s.node.GetCallExpr().GetArgs()[1]
 		if !isStringLiteral(key) {
-			// A list index that more steps follow is a step of the one
-			// JSON path, and the keys after it continue it (SPEC.md,
-			// "JSON key chains", A chain after a list index). The
-			// outermost index, and any other, keeps its own form.
-			if i > 0 && isListIndexKey(key) {
-				con.jsonIndexSteps[s.node.GetId()] = true
-				con.jsonValues[s.node.GetId()] = true
-				// An element of a dyn list is dyn, as for a field; the
-				// checker types tree["rows"][0] from its use.
-				w.selectType(s)
+			// A list index is a step of the one JSON path, and the keys
+			// after it continue it (SPEC.md, "JSON key chains", A chain
+			// after a list index): a constant index, one that reads
+			// nothing ("List indexes that read nothing"), and a computed
+			// one ("Computed list indexes", An index into a JSON list).
+			// The steps are told apart by their node, never by text.
+			switch {
+			case key.GetConstExpr() == nil:
+				con.jsonComputedSteps[s.node.GetId()] = true
+			case isListIndexKey(key):
+			case isNothingIndexKey(key):
+				con.jsonNothingSteps[s.node.GetId()] = true
+			default:
+				json = false
 				continue
 			}
-			json = false
+			con.jsonIndexSteps[s.node.GetId()] = true
+			con.jsonValues[s.node.GetId()] = true
+			// An element of a dyn list is dyn, as for a field; the
+			// checker types tree["rows"][0] from its use.
+			w.selectType(s)
 			continue
 		}
 		name := key.GetConstExpr().GetStringValue()
@@ -239,8 +253,41 @@ func (w *keyChainWalker) walkChain(top *exprpb.Expr, depth int) error {
 		w.selectType(s)
 	}
 
+	// The index of a computed step is an expression of its own, one level
+	// below the step.
+	for i, s := range steps {
+		if isConstKeyIndex(s.node) {
+			continue
+		}
+		if sel := s.node.GetSelectExpr(); sel != nil {
+			continue
+		}
+		if err := w.walk(s.node.GetCallExpr().GetArgs()[1], depth+i+1); err != nil {
+			return err
+		}
+	}
 	// The root, and the keys of indexes, which are constants.
 	return w.walk(root, rootDepth)
+}
+
+// isComputedListIndex reports whether expr is an index whose key is not a
+// constant and whose type may be a list index (an int, a uint, or a dyn or
+// double, as an index into a dyn list may be): a step of a chain, which is a
+// JSON path step where the list is JSON. A string key reads a map.
+func (w *keyChainWalker) isComputedListIndex(expr *exprpb.Expr) bool {
+	c := expr.GetCallExpr()
+	if c == nil || c.GetFunction() != operators.Index || c.GetTarget() != nil || len(c.GetArgs()) != 2 || c.GetArgs()[1].GetConstExpr() != nil {
+		return false
+	}
+	if isMapType(w.con.getType(c.GetArgs()[0])) {
+		return false
+	}
+	switch t := w.con.getType(c.GetArgs()[1]); t.GetPrimitive() {
+	case exprpb.Type_INT64, exprpb.Type_UINT64, exprpb.Type_DOUBLE:
+		return true
+	default:
+		return isDynType(t)
+	}
 }
 
 // dynType is the type of a field of a dyn value.
@@ -269,11 +316,14 @@ func (w *keyChainWalker) isTableJSONColumn(root *exprpb.Expr, table, column stri
 }
 
 // isJSONPathIndex reports whether expr is a list index step of a key chain
-// that more steps follow (rewriteKeyChains): a constant index into a JSON
-// list, kept as JSON, whose following keys continue the one path (SPEC.md,
-// "JSON key chains", A chain after a list index).
+// (rewriteKeyChains): an index into a JSON list, kept as JSON, whose
+// following keys continue the one path (SPEC.md, "JSON key chains", A chain
+// after a list index). Its index is a constant that reads an element, one
+// that reads nothing (isJSONNothingIndex) or an expression
+// (isJSONComputedIndex).
 func (con *converter) isJSONPathIndex(expr *exprpb.Expr) bool {
-	return isConstKeyIndex(expr) && con.jsonIndexSteps[expr.GetId()]
+	c := expr.GetCallExpr()
+	return c != nil && c.GetFunction() == operators.Index && len(c.GetArgs()) == 2 && con.jsonIndexSteps[expr.GetId()]
 }
 
 // chainHasJSONPathIndex reports whether a step of the chain expr, a run of
@@ -299,6 +349,12 @@ func (con *converter) chainHasJSONPathIndex(expr *exprpb.Expr) bool {
 func (con *converter) jsonIndexPathSteps(expr *exprpb.Expr) (func() error, []string, error) {
 	if _, ok := con.dialect.(dialect.JSONListIndexWriter); !ok {
 		return nil, nil, fmt.Errorf("%w: a key after a list index of a JSON value", ErrUnsupportedDialectFeature)
+	}
+	// A step that reads nothing, or whose index is computed, has no
+	// segment: the reads that take one write it themselves
+	// (chainReadsNothing, jsonComputedPathSteps), and any other fails.
+	if con.isJSONNothingIndex(expr) || con.isJSONComputedIndex(expr) {
+		return nil, nil, fmt.Errorf("%w: this use of a JSON value read through a list index that is not a constant in range", ErrUnsupportedDialectFeature)
 	}
 	args := expr.GetCallExpr().GetArgs()
 	writeBase, path, err := con.jsonArrayPathSteps(args[0])
@@ -335,19 +391,22 @@ func (con *converter) validateJSONPathKeys(expr *exprpb.Expr, path []string) err
 }
 
 // jsonIndexValue is the value of a constant list index that isListIndexKey
-// accepts: a non-negative int, a uint or an integral double. It is kept as a uint64, so no index
-// is converted to a narrower or signed type and none can wrap around.
+// accepts: an int, a uint or an integral double from 0 to maxJSONListIndex.
+// It is kept as a uint64, so no index is converted to a narrower or signed
+// type and none can wrap around.
 func jsonIndexValue(key *exprpb.Expr) uint64 {
 	switch k := key.GetConstExpr().GetConstantKind().(type) {
 	case *exprpb.Constant_Uint64Value:
-		return k.Uint64Value
+		if k.Uint64Value <= maxJSONListIndex {
+			return k.Uint64Value
+		}
 	case *exprpb.Constant_Int64Value:
-		if k.Int64Value >= 0 {
+		if k.Int64Value >= 0 && k.Int64Value <= maxJSONListIndex {
 			return uint64(k.Int64Value)
 		}
 	case *exprpb.Constant_DoubleValue:
-		// isListIndexKey accepts only an integral value in [0, 2^63).
-		if d := k.DoubleValue; d >= 0 && d < math.MaxInt64 && d == math.Trunc(d) {
+		// isListIndexKey accepts only an integral value in [0, 2^31).
+		if d := k.DoubleValue; d >= 0 && d <= maxJSONListIndex && d == math.Trunc(d) {
 			return uint64(d)
 		}
 	}
@@ -385,19 +444,69 @@ func constListIndex(c *exprpb.Constant) (int64, error) {
 	return c.GetInt64Value(), nil
 }
 
+// maxJSONListIndex is the largest list index a JSON path reads: PostgreSQL's
+// -> of jsonb takes an int4, and jsonb -> bigint does not exist (conformance
+// SPEC.md, "JSON key chains", List indexes that read nothing). No list
+// reaches it.
+const maxJSONListIndex = math.MaxInt32
+
 // isListIndexKey reports whether key is a constant list index that can be a
-// step of a JSON path: a non-negative int, a uint that fits an int, or a
-// double with such an integral value (tree.rows[1.0].a), as CEL accepts. No
-// rule covers a negative index into a JSON list.
+// step of a JSON path: an int, a uint or a double with an integral value
+// (tree.rows[1.0].a), as CEL accepts, from 0 to maxJSONListIndex.
 func isListIndexKey(key *exprpb.Expr) bool {
 	switch k := key.GetConstExpr().GetConstantKind().(type) {
 	case *exprpb.Constant_Int64Value:
-		return k.Int64Value >= 0
+		return k.Int64Value >= 0 && k.Int64Value <= maxJSONListIndex
 	case *exprpb.Constant_Uint64Value:
-		return k.Uint64Value <= math.MaxInt64
+		return k.Uint64Value <= maxJSONListIndex
 	case *exprpb.Constant_DoubleValue:
 		d := k.DoubleValue
-		return d >= 0 && d < math.MaxInt64 && d == math.Trunc(d)
+		return d >= 0 && d <= maxJSONListIndex && d == math.Trunc(d)
+	}
+	return false
+}
+
+// isNothingIndexKey reports whether key is a constant list index that CEL
+// accepts in the checker and fails on every list: an int, a uint or a double
+// that is negative, a fraction, or past maxJSONListIndex. A read through it
+// is written NULL (conformance SPEC.md, "JSON key chains", List indexes that
+// read nothing).
+func isNothingIndexKey(key *exprpb.Expr) bool {
+	switch key.GetConstExpr().GetConstantKind().(type) {
+	case *exprpb.Constant_Int64Value, *exprpb.Constant_Uint64Value, *exprpb.Constant_DoubleValue:
+		return !isListIndexKey(key)
+	}
+	return false
+}
+
+// isJSONNothingIndex reports whether expr is a list index step of a key
+// chain that reads nothing (isNothingIndexKey).
+func (con *converter) isJSONNothingIndex(expr *exprpb.Expr) bool {
+	return con.jsonNothingSteps[expr.GetId()] && con.isJSONPathIndex(expr)
+}
+
+// isJSONComputedIndex reports whether expr is a list index step of a key
+// chain whose index is not a constant.
+func (con *converter) isJSONComputedIndex(expr *exprpb.Expr) bool {
+	return con.jsonComputedSteps[expr.GetId()] && con.jsonIndexSteps[expr.GetId()]
+}
+
+// chainReadsNothing reports whether a step of the chain expr, a run of field
+// selections and list index steps, is a list index that reads nothing: every
+// read of expr is then NULL.
+func (con *converter) chainReadsNothing(expr *exprpb.Expr) bool {
+	for e := expr; e != nil; {
+		if con.isJSONNothingIndex(e) {
+			return true
+		}
+		switch {
+		case e.GetSelectExpr() != nil:
+			e = e.GetSelectExpr().GetOperand()
+		case con.isJSONPathIndex(e):
+			e = e.GetCallExpr().GetArgs()[0]
+		default:
+			return false
+		}
 	}
 	return false
 }

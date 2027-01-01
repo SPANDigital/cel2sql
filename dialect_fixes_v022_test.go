@@ -52,8 +52,8 @@ func TestNullListConcatenationEdges(t *testing.T) {
 func TestJSONListIndexNestedPath(t *testing.T) {
 	runFixes(t, fixesEnv(t), fixesOpts, map[string]map[dialect.Dialect]fixWant{
 		`doc.a.b[1] == "x"`: {
-			postgres.New(): {sql: `doc->'a'->'b'->>1 = 'x'`},
-			mysql.New():    {sql: `doc->>'$.a.b[1]' = 'x'`},
+			postgres.New(): {sql: `CASE WHEN jsonb_typeof(doc->'a'->'b') = 'array' THEN doc->'a'->'b'->>1 END = 'x'`},
+			mysql.New():    {sql: `CASE WHEN JSON_TYPE(doc->'$.a.b') = 'ARRAY' THEN doc->>'$.a.b[1]' END = 'x'`},
 			sqlite.New():   {sql: `json_extract(doc, '$.a.b[1]') = 'x'`},
 			duckdb.New():   {sql: `(doc->'a'->'b'->>1) = 'x'`},
 			bigquery.New(): {sql: `JSON_VALUE(doc, '$.a.b[1]') = 'x'`},
@@ -222,15 +222,15 @@ func TestJSONListIndexReadAsAField(t *testing.T) {
 	opts := []cel2sql.ConvertOption{cel2sql.WithJSONVariables("nums", "doc")}
 	runFixes(t, env, opts, map[string]map[dialect.Dialect]fixWant{
 		`nums.list[0] == 1`: {
-			postgres.New(): {sql: `(nums->'list'->>0)::numeric = 1`},
-			mysql.New():    {sql: `(nums->>'$.list[0]') + 0 = 1`},
+			postgres.New(): {sql: `(CASE WHEN jsonb_typeof(nums->'list') = 'array' THEN nums->'list'->>0 END)::numeric = 1`},
+			mysql.New():    {sql: `(CASE WHEN JSON_TYPE(nums->'$.list') = 'ARRAY' THEN nums->>'$.list[0]' END) + 0 = 1`},
 			duckdb.New():   {sql: `(nums->'list'->>0)::DOUBLE = 1`},
 			sqlite.New():   {sql: `(json_extract(nums, '$.list[0]')) + 0 = 1`},
 			bigquery.New(): {sql: `CAST(JSON_VALUE(nums, '$.list[0]') AS FLOAT64) = 1`},
 			spark.New():    {sql: `(get_json_object(nums, '$.list[0]')) + 0 = 1`},
 		},
 		`"prefix" + doc.labels[0] == "px"`: {
-			postgres.New(): {sql: `'prefix' || (doc->'labels'->>0) = 'px'`},
+			postgres.New(): {sql: `'prefix' || (CASE WHEN jsonb_typeof(doc->'labels') = 'array' THEN doc->'labels'->>0 END) = 'px'`},
 			duckdb.New():   {sql: `'prefix' || (doc->'labels'->>0) = 'px'`},
 		},
 		// The empty operand is gone before membership is classified, so the
