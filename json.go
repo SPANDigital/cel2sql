@@ -25,6 +25,10 @@ const (
 // This function checks if the operand represents a JSON/JSONB field using schema
 // information or the WithJSONVariables option for flat JSONB variables.
 func (con *converter) shouldUseJSONPath(operand *exprpb.Expr, _ string) bool {
+	// Classified once, for the whole chain, by rewriteKeyChains.
+	if con.jsonValues[operand.GetId()] {
+		return true
+	}
 	// Check if the operand is a flat variable declared as JSONB via WithJSONVariables
 	if identExpr := operand.GetIdentExpr(); identExpr != nil {
 		if con.isJSONVariable(identExpr.GetName()) {
@@ -108,6 +112,10 @@ func (con *converter) isJSONListVariable(expr *exprpb.Expr) bool {
 
 // hasJSONFieldInChain checks if there's a JSON field anywhere in the select expression chain
 func (con *converter) hasJSONFieldInChain(expr *exprpb.Expr) bool {
+	// Classified once, for the whole chain, by rewriteKeyChains.
+	if expr.GetSelectExpr() != nil && con.jsonValues[expr.GetId()] {
+		return true
+	}
 	if selectExpr := expr.GetSelectExpr(); selectExpr != nil {
 		operand := selectExpr.GetOperand()
 

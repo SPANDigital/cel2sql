@@ -377,6 +377,10 @@ func Convert(ast *cel.Ast, opts ...ConvertOption) (string, error) {
 		maxOutputLen: options.maxOutputLen,
 	}
 
+	if err := un.rewriteKeyChains(checkedExpr.Expr); err != nil {
+		options.logger.Error("conversion failed", slog.Any("error", err))
+		return "", err
+	}
 	root := un.foldEmptyLists(checkedExpr.Expr)
 	un.collectFreeNames(root)
 	un.renameFoldedLoopVars(root)
@@ -471,6 +475,10 @@ func ConvertParameterized(ast *cel.Ast, opts ...ConvertOption) (*Result, error) 
 		placeholderStyle: options.placeholderStyle,
 	}
 
+	if err := un.rewriteKeyChains(checkedExpr.Expr); err != nil {
+		options.logger.Error("conversion failed", slog.Any("error", err))
+		return nil, err
+	}
 	root := un.foldEmptyLists(checkedExpr.Expr)
 	un.collectFreeNames(root)
 	un.renameFoldedLoopVars(root)
@@ -593,6 +601,10 @@ type converter struct {
 	// values rather than rows or scalars, so field access on them extracts
 	// from the document instead of naming a composite field.
 	jsonIterVars map[string]bool
+	// jsonValues marks the selections that rewriteKeyChains found to be a
+	// JSON value: a JSON column, or a step below one or below a JSON
+	// variable (key_chains.go).
+	jsonValues map[int64]bool
 	// plainJSONIterVars marks those of jsonIterVars whose values are
 	// PostgreSQL json rather than jsonb, such as the elements of a json
 	// column, on which the jsonb functions and the ? operator do not exist.
