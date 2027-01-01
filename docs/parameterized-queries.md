@@ -457,7 +457,7 @@ _, err2 := cel2sql.ConvertParameterized(ast) // Error: invalid field name
 ```
 
 **Field name validation rules:**
-- Maximum 63 characters (PostgreSQL NAMEDATALEN-1)
+- At most the dialect's column-name limit (63 on PostgreSQL, NAMEDATALEN-1; 64 on MySQL; 300 on BigQuery; none on SQLite, DuckDB and Spark)
 - Must start with letter or underscore
 - Only alphanumeric characters and underscores
 - Cannot be SQL reserved keywords

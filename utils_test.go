@@ -7,7 +7,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestValidateFieldName(t *testing.T) {
+// TestValidateJSONKey: a key of a JSON value written inside a quoted path must
+// be a plain name, and meets no reserved word and no column-name limit
+// (conformance SPEC.md, "Reserved words", JSON keys).
+func TestValidateJSONKey(t *testing.T) {
 	tests := []struct {
 		name        string
 		fieldName   string
@@ -132,128 +135,108 @@ func TestValidateFieldName(t *testing.T) {
 			errContains: "cannot be empty",
 		},
 
-		// Invalid field names - too long
+		// Long keys: no limit on the length of a column applies
 		{
-			name:        "exceeds max length (64 chars)",
-			fieldName:   strings.Repeat("a", 64),
-			wantErr:     true,
-			errContains: "exceeds PostgreSQL maximum identifier length",
+			name:      "exceeds max length (64 chars)",
+			fieldName: strings.Repeat("a", 64),
+			wantErr:   false,
 		},
 		{
-			name:        "way too long (200 chars)",
-			fieldName:   strings.Repeat("a", 200),
-			wantErr:     true,
-			errContains: "exceeds PostgreSQL maximum identifier length",
+			name:      "way too long (200 chars)",
+			fieldName: strings.Repeat("a", 200),
+			wantErr:   false,
 		},
 
-		// Invalid field names - reserved SQL keywords
+		// Reserved words: no list applies to a key
 		{
-			name:        "reserved keyword: select",
-			fieldName:   "select",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: select",
+			fieldName: "select",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: SELECT (uppercase)",
-			fieldName:   "SELECT",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: SELECT (uppercase)",
+			fieldName: "SELECT",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: from",
-			fieldName:   "from",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: from",
+			fieldName: "from",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: where",
-			fieldName:   "where",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: where",
+			fieldName: "where",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: and",
-			fieldName:   "and",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: and",
+			fieldName: "and",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: or",
-			fieldName:   "or",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: or",
+			fieldName: "or",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: not",
-			fieldName:   "not",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: not",
+			fieldName: "not",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: null",
-			fieldName:   "null",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: null",
+			fieldName: "null",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: true",
-			fieldName:   "true",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: true",
+			fieldName: "true",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: false",
-			fieldName:   "false",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: false",
+			fieldName: "false",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: union",
-			fieldName:   "union",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: union",
+			fieldName: "union",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: drop",
-			fieldName:   "drop",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: drop",
+			fieldName: "drop",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: insert",
-			fieldName:   "insert",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: insert",
+			fieldName: "insert",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: update",
-			fieldName:   "update",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: update",
+			fieldName: "update",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: delete",
-			fieldName:   "delete",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: delete",
+			fieldName: "delete",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: table",
-			fieldName:   "table",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: table",
+			fieldName: "table",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: create",
-			fieldName:   "create",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: create",
+			fieldName: "create",
+			wantErr:   false,
 		},
 		{
-			name:        "reserved keyword: alter",
-			fieldName:   "alter",
-			wantErr:     true,
-			errContains: "reserved SQL keyword",
+			name:      "reserved keyword: alter",
+			fieldName: "alter",
+			wantErr:   false,
 		},
 
 		// Edge cases
@@ -276,22 +259,23 @@ func TestValidateFieldName(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateFieldName(tt.fieldName)
+			err := validateJSONKey(tt.fieldName)
 
 			if tt.wantErr {
-				require.Error(t, err, "validateFieldName() should return error for: %s", tt.fieldName)
+				require.Error(t, err, "validateJSONKey() should return error for: %s", tt.fieldName)
 				if tt.errContains != "" {
 					require.Contains(t, err.Error(), tt.errContains, "error message should contain expected text")
 				}
 			} else {
-				require.NoError(t, err, "validateFieldName() should not return error for valid field name: %s", tt.fieldName)
+				require.NoError(t, err, "validateJSONKey() should not return error for: %s", tt.fieldName)
 			}
 		})
 	}
 }
 
-func TestValidateFieldName_AllReservedKeywords(t *testing.T) {
-	// Test a sample of the reserved keywords to ensure they're all properly rejected
+func TestValidateJSONKey_ReservedWordsAccepted(t *testing.T) {
+	// The words of the generic list the root package used to check keys
+	// against are accepted as keys, in any case.
 	sampleKeywords := []string{
 		"all", "and", "any", "array", "as", "case", "cast", "check",
 		"create", "cross", "current_date", "default", "delete", "distinct",
@@ -300,28 +284,14 @@ func TestValidateFieldName_AllReservedKeywords(t *testing.T) {
 		"left", "like", "limit", "natural", "not", "null", "offset", "on",
 		"or", "order", "outer", "primary", "references", "right", "select",
 		"table", "then", "to", "true", "union", "unique", "update", "user",
-		"using", "when", "where", "with",
+		"using", "when", "where", "with", "qualify", "lateral",
 	}
 
 	for _, keyword := range sampleKeywords {
 		t.Run("keyword_"+keyword, func(t *testing.T) {
-			// Test lowercase
-			err := validateFieldName(keyword)
-			require.Error(t, err, "Should reject reserved keyword: %s", keyword)
-			require.Contains(t, err.Error(), "reserved SQL keyword")
-
-			// Test uppercase
-			err = validateFieldName(strings.ToUpper(keyword))
-			require.Error(t, err, "Should reject reserved keyword (uppercase): %s", strings.ToUpper(keyword))
-			require.Contains(t, err.Error(), "reserved SQL keyword")
-
-			// Test mixed case (capitalize first letter)
-			if len(keyword) > 0 {
-				mixedCase := strings.ToUpper(keyword[:1]) + keyword[1:]
-				err = validateFieldName(mixedCase)
-				require.Error(t, err, "Should reject reserved keyword (mixed case): %s", mixedCase)
-				require.Contains(t, err.Error(), "reserved SQL keyword")
-			}
+			require.NoError(t, validateJSONKey(keyword))
+			require.NoError(t, validateJSONKey(strings.ToUpper(keyword)))
+			require.NoError(t, validateJSONKey(strings.ToUpper(keyword[:1])+keyword[1:]))
 		})
 	}
 }

@@ -42,9 +42,21 @@ zero_terms_query
 `)
 )
 
-// validateFieldName validates that a field name is a bare OpenSearch SQL
-// identifier. OpenSearch documents no identifier length limit, so none is
-// enforced.
-func validateFieldName(name string) error {
+// maxOpenSearchFieldNameLength is OpenSearch's limit on the name of a field
+// of a mapping, counted for each segment of a path: the default of
+// index.mapping.field_name_length.limit, 50,000 (conformance SPEC.md,
+// "Limits", Column names).
+const maxOpenSearchFieldNameLength = 50000
+
+// validateLoopVariableName validates a loop variable's name as
+// validateFieldName does, without the length limit: the limit is on a field
+// of a mapping, and a loop variable is never one.
+func validateLoopVariableName(name string) error {
 	return identsafe.ValidateFieldName(name, "OpenSearch", 0, fieldNameRegexp, reservedSQLKeywords)
+}
+
+// validateFieldName validates that a field name is a bare OpenSearch SQL
+// identifier of at most 50,000 characters.
+func validateFieldName(name string) error {
+	return identsafe.ValidateFieldName(name, "OpenSearch", maxOpenSearchFieldNameLength, fieldNameRegexp, reservedSQLKeywords)
 }

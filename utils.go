@@ -76,81 +76,36 @@ func isFieldAccessExpression(expr *exprpb.Expr) bool {
 	return false
 }
 
-// Field name validation and extraction
+// JSON key validation and extraction
 
-const (
-	// maxPostgreSQLIdentifierLength is the maximum length for PostgreSQL identifiers
-	// PostgreSQL's NAMEDATALEN is 64 bytes (including null terminator), so max usable length is 63
-	maxPostgreSQLIdentifierLength = 63
-)
+// jsonKeyRegexp is the form of a JSON key that the converter writes: a plain
+// name, so that it can be written inside a quoted path without escaping.
+var jsonKeyRegexp = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
-var (
-	// fieldNameRegexp validates PostgreSQL identifier format
-	fieldNameRegexp = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
-
-	// reservedSQLKeywords contains SQL keywords that should not be used as unquoted identifiers
-	// This is a subset of PostgreSQL reserved keywords that could cause issues
-	reservedSQLKeywords = map[string]bool{
-		"all": true, "analyse": true, "analyze": true, "and": true, "any": true,
-		"array": true, "as": true, "asc": true, "asymmetric": true, "both": true,
-		"case": true, "cast": true, "check": true, "collate": true, "column": true,
-		"constraint": true, "create": true, "cross": true, "current_catalog": true,
-		"current_date": true, "current_role": true, "current_time": true,
-		"current_timestamp": true, "current_user": true, "default": true,
-		"deferrable": true, "desc": true, "distinct": true, "do": true, "else": true,
-		"end": true, "except": true, "false": true, "fetch": true, "for": true,
-		"foreign": true, "from": true, "grant": true, "group": true, "having": true,
-		"in": true, "initially": true, "inner": true, "intersect": true, "into": true,
-		"is": true, "join": true, "leading": true, "left": true, "like": true,
-		"limit": true, "localtime": true, "localtimestamp": true, "natural": true,
-		"not": true, "null": true, "offset": true, "on": true, "only": true,
-		"or": true, "order": true, "outer": true, "overlaps": true, "placing": true,
-		"primary": true, "references": true, "returning": true, "right": true,
-		"select": true, "session_user": true, "similar": true, "some": true,
-		"symmetric": true, "table": true, "then": true, "to": true, "trailing": true,
-		"true": true, "union": true, "unique": true, "user": true, "using": true,
-		"variadic": true, "when": true, "where": true, "window": true, "with": true,
-		// Additional keywords that commonly cause issues
-		"alter": true, "delete": true, "drop": true, "insert": true, "update": true,
-	}
-)
-
-// validateFieldName validates that a field name follows PostgreSQL naming conventions
-// and is safe to use in SQL queries without quoting
-func validateFieldName(name string) error {
-	// Check length (PostgreSQL max identifier length is 63 characters)
-	if len(name) > maxPostgreSQLIdentifierLength {
-		return fmt.Errorf("%w: field name \"%s\" exceeds PostgreSQL maximum identifier length of %d characters", ErrInvalidFieldName, name, maxPostgreSQLIdentifierLength)
-	}
-
-	// Check if empty
+// validateJSONKey validates a key of a JSON value (conformance SPEC.md,
+// "Reserved words", JSON keys) on a dialect that writes keys as data inside
+// a quoted string or path: it must be a plain name, and no reserved word and
+// no limit on the length of a column applies to it. A dialect that writes a
+// key bare implements dialect.JSONKeyValidator instead
+// (converter.validateJSONKey).
+func validateJSONKey(name string) error {
 	if len(name) == 0 {
-		return fmt.Errorf("%w: field name cannot be empty", ErrInvalidFieldName)
+		return fmt.Errorf("%w: JSON key cannot be empty", ErrInvalidFieldName)
 	}
-
-	// Check format (must start with letter or underscore, contain only alphanumeric and underscore)
-	if !fieldNameRegexp.MatchString(name) {
-		return fmt.Errorf("%w: field name \"%s\" must start with a letter or underscore and contain only alphanumeric characters and underscores", ErrInvalidFieldName, name)
+	if !jsonKeyRegexp.MatchString(name) {
+		return fmt.Errorf("%w: JSON key \"%s\" must start with a letter or underscore and contain only alphanumeric characters and underscores", ErrInvalidFieldName, name)
 	}
-
-	// Check for reserved SQL keywords (case-insensitive)
-	if reservedSQLKeywords[strings.ToLower(name)] {
-		return fmt.Errorf("%w: field name \"%s\" is a reserved SQL keyword and cannot be used without quoting", ErrInvalidFieldName, name)
-	}
-
 	return nil
 }
 
-// extractFieldName extracts a field name from a string literal expression
+// extractFieldName extracts the key of a map index from a string literal
+// expression. The caller validates it, as a JSON key or as a field name
+// depending on how it is written.
 func extractFieldName(node *exprpb.Expr) (string, error) {
 	if !isStringLiteral(node) {
 		return "", fmt.Errorf("%w: expected string literal for field name, got %T", ErrInvalidFieldName, node.ExprKind)
 	}
-	fieldName := node.GetConstExpr().GetStringValue()
-	if err := validateFieldName(fieldName); err != nil {
-		return "", err
-	}
-	return fieldName, nil
+	return node.GetConstExpr().GetStringValue(), nil
 }
 
 // Numeric comparison utilities

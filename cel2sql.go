@@ -2912,7 +2912,14 @@ func (con *converter) visitCallMapIndex(expr *exprpb.Expr) error {
 		return err
 	}
 	if identExpr := m.GetIdentExpr(); identExpr != nil && con.isJSONVariable(identExpr.GetName()) {
+		if err := con.validateJSONKey(fieldName); err != nil {
+			return err
+		}
 		return con.dialect.WriteJSONFieldAccess(&con.str, func() error { return con.visit(m) }, fieldName, true)
+	}
+	// Written bare below, as the name of a field.
+	if err := con.dialect.ValidateFieldName(fieldName); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
 	}
 	nested := isBinaryOrTernaryOperator(m)
 	if err := con.visitMaybeNested(m, nested); err != nil {
@@ -3652,8 +3659,13 @@ func (con *converter) visitIdent(expr *exprpb.Expr) error {
 			return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
 		}
 	default:
-		if err := con.dialect.ValidateFieldName(identName); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
+		// The name written is the column alias where there is one, and
+		// the limits apply to it, not to the CEL name (conformance
+		// SPEC.md, "Limits", Column names); it is validated below.
+		if _, aliased := con.columnAlias[identName]; !aliased {
+			if err := con.dialect.ValidateFieldName(identName); err != nil {
+				return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
+			}
 		}
 	}
 
@@ -3696,9 +3708,18 @@ func (con *converter) visitList(expr *exprpb.Expr) error {
 func (con *converter) visitSelect(expr *exprpb.Expr) error {
 	sel := expr.GetSelectExpr()
 
-	// Validate field name for security (prevent SQL injection)
+	// Validate field name for security (prevent SQL injection). A key of a
+	// JSON value, the field of a JSON operand (has() included), is not a
+	// field name: it is data inside a quoted path, and no reserved word or
+	// limit on a column applies to it (conformance SPEC.md, "Reserved
+	// words", JSON keys).
 	fieldName := sel.GetField()
-	if err := con.dialect.ValidateFieldName(fieldName); err != nil {
+	jsonKey := con.shouldUseJSONPath(sel.GetOperand(), fieldName)
+	if jsonKey {
+		if err := con.validateJSONKey(fieldName); err != nil {
+			return err
+		}
+	} else if err := con.dialect.ValidateFieldName(fieldName); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidFieldName, err)
 	}
 
@@ -3709,7 +3730,7 @@ func (con *converter) visitSelect(expr *exprpb.Expr) error {
 
 	// Check if we should use JSON path operators
 	// We need to determine if the operand is a JSON/JSONB field
-	if con.shouldUseJSONPath(sel.GetOperand(), fieldName) {
+	if jsonKey {
 		// Use the specialized JSON path builder for nested access
 		return con.buildJSONPath(expr)
 	}
@@ -3778,6 +3799,11 @@ func (con *converter) isDirectJSONFieldAccess(operand *exprpb.Expr, _ string) bo
 func (con *converter) visitNestedJSONHas(expr *exprpb.Expr) error {
 	// Get the root JSON column and remaining path segments
 	rootColumn, pathSegments := con.getJSONRootAndPath(expr)
+	for _, key := range pathSegments {
+		if err := con.validateJSONKey(key); err != nil {
+			return err
+		}
+	}
 
 	writeRoot := func() error { return con.visitJSONColumnReference(rootColumn) }
 	if tw, ok := con.dialect.(dialect.JSONTypeWriter); ok {

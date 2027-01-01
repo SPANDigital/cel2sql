@@ -37,7 +37,13 @@ func validateLoopVariableName(name string) error {
 	return identsafe.ValidateFieldName(name, "BigQuery", maxBigQueryAliasLength, fieldNameRegexp, reservedSQLKeywords)
 }
 
-// validateFieldName validates that a field name follows BigQuery naming conventions.
+// maxBigQueryColumnNameLength is BigQuery's limit on the length of a column
+// name, 300 characters (GoogleSQL for BigQuery, "Column names"; conformance
+// SPEC.md, "Limits", Column names).
+const maxBigQueryColumnNameLength = 300
+
+// validateFieldName validates that a field name follows BigQuery naming
+// conventions, and is at most 300 characters long.
 func validateFieldName(name string) error {
-	return identsafe.ValidateFieldName(name, "BigQuery", 0, fieldNameRegexp, reservedSQLKeywords)
+	return identsafe.ValidateFieldName(name, "BigQuery", maxBigQueryColumnNameLength, fieldNameRegexp, reservedSQLKeywords)
 }

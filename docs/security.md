@@ -50,15 +50,16 @@ user OR 1=1
 All field names are validated against strict rules before SQL generation:
 
 **Validation Rules:**
-1. **Length**: Maximum 63 characters (PostgreSQL `NAMEDATALEN-1`)
+1. **Length**: The dialect's limit on a column name (conformance SPEC.md, "Limits", Column names): 63 bytes on PostgreSQL (`NAMEDATALEN-1`), 64 on MySQL, 300 on BigQuery, 50,000 on OpenSearch, none on SQLite, DuckDB and Spark. A loop variable meets the dialect's limit on an alias instead
 2. **Format**: Must start with letter or underscore (`[a-zA-Z_]`)
 3. **Characters**: Only alphanumeric and underscore (`[a-zA-Z0-9_]*`)
 4. **Reserved words**: Blocks the dialect's reserved words (see [Reserved Keywords](#reserved-keywords))
 5. **Empty**: Empty strings are rejected
 
 **Implementation:**
-- Validation occurs in `utils.go:validateFieldName()`
+- Validation occurs in each dialect's `ValidateFieldName()` (`dialect/<name>/validation.go`)
 - Applied in `cel2sql.go:visitSelect()` and `visitIdent()`
+- A key of a JSON value is not a field name: it is written inside a quoted string or path, so it must only be a plain name (rules 2, 3 and 5), and no reserved word or length limit applies (`utils.go:validateJSONKey()`). OpenSearch, which writes a key bare as a segment of a dotted path, checks it as a field name (`dialect.JSONKeyValidator`)
 
 ### Examples
 

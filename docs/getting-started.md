@@ -409,7 +409,7 @@ field'; DROP TABLE users--
 ```
 
 **Protections:**
-- Maximum field name length (63 chars)
+- Maximum field name length: the dialect's column-name limit (63 on PostgreSQL, 64 on MySQL, 300 on BigQuery)
 - Alphanumeric + underscore only
 - Blocks SQL reserved keywords
 - Prevents common injection patterns

@@ -5562,3 +5562,161 @@
   rows:
     dataset: people
     ids: [1]
+
+- id: json/key_reserved_word_update
+  note: |-
+    A JSON key that is a reserved word, update, on the lists of MySQL and SQLite. A JSON key is not a field name: it is written inside a quoted string or path, page->>'update' or '$.update', where no word is reserved, so it converts on every SQL dialect (SPEC.md, "Reserved words", "JSON keys"). OpenSearch writes the key bare, as a segment of the path page.update, and update is not on its list. page.update is later and now on rows 1 and 2, so row 2 is selected. Before v0.31.0 the suite did not say whether a JSON key is checked against a list of reserved words, and libraries checked some keys against their lists.
+  cel: |-
+    page.update == "now"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      page->>'update' = 'now'
+    mysql: |-
+      page->>'$.update' = 'now'
+    sqlite: |-
+      json_extract(page, '$.update') = 'now'
+    duckdb: |-
+      page->>'update' = 'now'
+    bigquery: |-
+      JSON_VALUE(page, '$.update') = 'now'
+    spark: |-
+      get_json_object(page, '$.update') = 'now'
+    opensearch: |-
+      page.update = 'now'
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: json/key_reserved_word_select_index
+  note: |-
+    A JSON key read by index, page["select"], that is reserved on every dialect: select is on the lists of PostgreSQL, MySQL, SQLite, DuckDB, BigQuery, Spark and OpenSearch. Written inside a quoted string or path, it converts on every SQL dialect, as page.select would (SPEC.md, "Reserved words", "JSON keys"). OpenSearch writes the key bare, page.select, where the SQL plugin's current engine does not take select as a name, so conversion fails there with invalid-field-name. page.select is yes and no on rows 2 and 3, so row 2 is selected. Before v0.31.0 the suite did not say whether a JSON key is checked against a list of reserved words.
+  cel: |-
+    page["select"] == "yes"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      page->>'select' = 'yes'
+    mysql: |-
+      page->>'$.select' = 'yes'
+    sqlite: |-
+      json_extract(page, '$.select') = 'yes'
+    duckdb: |-
+      page->>'select' = 'yes'
+    bigquery: |-
+      JSON_VALUE(page, '$.select') = 'yes'
+    spark: |-
+      get_json_object(page, '$.select') = 'yes'
+  error:
+    kind: invalid-field-name
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: json/key_reserved_word_score
+  note: |-
+    A JSON key that is on OpenSearch's list of reserved words alone, score. OpenSearch writes the key bare, page.score, and the SQL plugin's current engine does not take score as a name, so conversion fails there with invalid-field-name, as for a column named score (basic/field_named_score). Every other dialect writes the key inside a quoted string or path and converts (SPEC.md, "Reserved words", "JSON keys"). page.score is high on row 2 alone, so row 2 is selected. Before v0.31.0 the suite did not say whether a JSON key is checked against a list of reserved words.
+  cel: |-
+    page.score == "high"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      page->>'score' = 'high'
+    mysql: |-
+      page->>'$.score' = 'high'
+    sqlite: |-
+      json_extract(page, '$.score') = 'high'
+    duckdb: |-
+      page->>'score' = 'high'
+    bigquery: |-
+      JSON_VALUE(page, '$.score') = 'high'
+    spark: |-
+      get_json_object(page, '$.score') = 'high'
+  error:
+    kind: invalid-field-name
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: json/key_reserved_word_qualify
+  note: |-
+    A JSON key that is reserved on MySQL, DuckDB and BigQuery, qualify, which libraries refused as a loop variable there (comprehensions/reserved_word_qualify_loop_variable). As a JSON key it is written inside a quoted string or path, and converts on every dialect; OpenSearch writes it bare, page.qualify, and qualify is not on its list (SPEC.md, "Reserved words", "JSON keys"). page.qualify is top and low on rows 2 and 3, so row 3 is selected. Before v0.31.0 the suite did not say whether a JSON key is checked against a list of reserved words.
+  cel: |-
+    page.qualify == "low"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      page->>'qualify' = 'low'
+    mysql: |-
+      page->>'$.qualify' = 'low'
+    sqlite: |-
+      json_extract(page, '$.qualify') = 'low'
+    duckdb: |-
+      page->>'qualify' = 'low'
+    bigquery: |-
+      JSON_VALUE(page, '$.qualify') = 'low'
+    spark: |-
+      get_json_object(page, '$.qualify') = 'low'
+    opensearch: |-
+      page.qualify = 'low'
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: json/key_reserved_word_has
+  note: |-
+    has() of a JSON key that is a reserved word, update, on the lists of MySQL and SQLite. The key is written inside a quoted string or path, product.metadata ? 'update' or '$.update', and converts on every SQL dialect (SPEC.md, "Reserved words", "JSON keys"). On OpenSearch has() of a key of a JSON column fails with unsupported-dialect-feature whatever the key (json/json_has_field); update is not on its list. metadata.update is v2 on row 1 and JSON null on row 4, a key that is present, so rows 1 and 4 are selected. Before v0.31.0 the suite did not say whether a JSON key is checked against a list of reserved words.
+  cel: has(product.metadata.update)
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.metadata ? 'update'
+    mysql: |-
+      JSON_CONTAINS_PATH(product.metadata, 'one', '$.update')
+    sqlite: |-
+      json_type(product.metadata, '$.update') IS NOT NULL
+    duckdb: |-
+      json_exists(product.metadata, '$.update')
+    bigquery: |-
+      JSON_QUERY(product.metadata, '$.update') IS NOT NULL
+    spark: |-
+      array_contains(json_object_keys(product.metadata), 'update')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: product
+    ids: [1, 4]
+
+- id: json/key_reserved_word_nested
+  note: |-
+    A nested JSON key that is a reserved word, lateral, on the lists of PostgreSQL, MySQL, DuckDB, BigQuery and Spark, one key below specs. Each key of the path is written inside a quoted string or path, product.metadata->'specs'->>'lateral' or '$.specs.lateral', and converts on every SQL dialect (SPEC.md, "Reserved words", "JSON keys"). OpenSearch writes the path bare, product.metadata.specs.lateral, and lateral is not on its list. metadata.specs.lateral is yes and no on rows 1 and 2, so row 2 is selected. Before v0.31.0 the suite did not say whether a JSON key is checked against a list of reserved words.
+  cel: |-
+    product.metadata.specs.lateral == "no"
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      product.metadata->'specs'->>'lateral' = 'no'
+    mysql: |-
+      product.metadata->>'$.specs.lateral' = 'no'
+    sqlite: |-
+      json_extract(product.metadata, '$.specs.lateral') = 'no'
+    duckdb: |-
+      (product.metadata->'specs'->>'lateral') = 'no'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(product.metadata, '$.specs'), '$.lateral') = 'no'
+    spark: |-
+      get_json_object(product.metadata, '$.specs.lateral') = 'no'
+    opensearch: |-
+      product.metadata.specs.lateral = 'no'
+  rows:
+    dataset: product
+    ids: [2]
