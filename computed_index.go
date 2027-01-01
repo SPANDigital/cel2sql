@@ -142,6 +142,9 @@ func (con *converter) writeJSONNothingNullTest(value *exprpb.Expr, strict bool) 
 var jsonEachColumns = map[string]bool{
 	"key": true, "value": true, "type": true, "atom": true, "id": true,
 	"parent": true, "fullkey": true, "path": true, "json": true, "root": true,
+	// SQLite's table-valued functions also have a rowid, by each of its
+	// names.
+	"rowid": true, "_rowid_": true, "oid": true,
 }
 
 // mayNameJSONEachColumn reports whether expr names, by an identifier written

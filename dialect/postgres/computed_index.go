@@ -118,3 +118,13 @@ func (d *Dialect) WriteJSONComputedIndexRead(w *strings.Builder, isJSONB bool, w
 	w.WriteString(" END")
 	return nil
 }
+
+// WriteJSONScalarText implements dialect.JSONScalarTextWriter.
+func (d *Dialect) WriteJSONScalarText(w *strings.Builder, writeJSON func() error) error {
+	w.WriteString("(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(" #>> '{}')")
+	return nil
+}

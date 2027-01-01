@@ -158,6 +158,18 @@ type JSONLoopElementTestWriter interface {
 	WriteJSONLoopElementObjectTest(w *strings.Builder, alias string) error
 }
 
+// JSONScalarTextWriter is an optional interface for a dialect whose JSON
+// loop element, kept as JSON where the body also reads keys of it or tests
+// membership in it, is JSON and not a scalar: compared or in arithmetic, the
+// element is read as the text of the scalar it holds, as a JSON access with
+// ->> is (conformance SPEC.md, "JSON lists"). PostgreSQL has no = between
+// jsonb and text.
+type JSONScalarTextWriter interface {
+	// WriteJSONScalarText writes the text of the JSON scalar writeJSON
+	// writes. PostgreSQL: (x #>> '{}').
+	WriteJSONScalarText(w *strings.Builder, writeJSON func() error) error
+}
+
 // JSONLoopElementMembershipWriter is an optional interface for a dialect
 // whose JSON loop element cannot be tested for its type from its value: on
 // SQLite json_each gives a string element as its text, which json_type would

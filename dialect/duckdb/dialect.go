@@ -454,7 +454,7 @@ func (d *Dialect) WriteJSONPathAccess(w *strings.Builder, writeBase func() error
 // WHEN 'OBJECT' THEN list_contains(json_keys(X), 'q') END, X the JSON value
 // as WriteJSONPathAccess reads it. It implements
 // dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, outerKey bool) error {
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, outerKey, nullableKey bool) error {
 	writeX := func() error { return d.WriteJSONPathAccess(w, writeBase, path, false) }
 	w.WriteString("CASE json_type(")
 	if err := writeX(); err != nil {
@@ -471,7 +471,7 @@ func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase f
 		return err
 	}
 	w.WriteString(" WHEN 'OBJECT' THEN ")
-	if err := writeJSONKeysContains(w, writeX, writeKey); err != nil {
+	if err := dialect.WriteCoalescedFalse(w, nullableKey, func() error { return writeJSONKeysContains(w, writeX, writeKey) }); err != nil {
 		return err
 	}
 	w.WriteString(" END")
@@ -481,14 +481,14 @@ func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase f
 // WriteJSONMapKeyMembership writes CASE WHEN json_type(X) = 'OBJECT' THEN
 // list_contains(json_keys(X), 'q') END. It implements
 // dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, _ bool) error {
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, _, nullableKey bool) error {
 	writeX := func() error { return d.WriteJSONPathAccess(w, writeBase, path, false) }
 	w.WriteString("CASE WHEN json_type(")
 	if err := writeX(); err != nil {
 		return err
 	}
 	w.WriteString(") = 'OBJECT' THEN ")
-	if err := writeJSONKeysContains(w, writeX, writeKey); err != nil {
+	if err := dialect.WriteCoalescedFalse(w, nullableKey, func() error { return writeJSONKeysContains(w, writeX, writeKey) }); err != nil {
 		return err
 	}
 	w.WriteString(" END")

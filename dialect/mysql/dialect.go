@@ -533,7 +533,7 @@ func writeJSONValue(w *strings.Builder, writeBase func() error, path []string) e
 // OF(JSON_KEYS(X)) END. JSON_KEYS gives the keys as they are, so a key
 // holding a dot or a quote is found, where a path built from it would read
 // another step. It implements dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, _ bool) error {
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, _, nullableKey bool) error {
 	writeX := func() error { return writeJSONValue(w, writeBase, path) }
 	w.WriteString("CASE JSON_TYPE(")
 	if err := writeX(); err != nil {
@@ -546,7 +546,7 @@ func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase f
 		return err
 	}
 	w.WriteString(" WHEN 'OBJECT' THEN ")
-	if err := writeKeyMemberOf(w, writeX, writeKey); err != nil {
+	if err := dialect.WriteCoalescedFalse(w, nullableKey, func() error { return writeKeyMemberOf(w, writeX, writeKey) }); err != nil {
 		return err
 	}
 	w.WriteString(" END")
@@ -556,14 +556,14 @@ func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase f
 // WriteJSONMapKeyMembership writes CASE WHEN JSON_TYPE(X) = 'OBJECT' THEN
 // 'q' MEMBER OF(JSON_KEYS(X)) END. It implements
 // dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, _ bool) error {
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, _, nullableKey bool) error {
 	writeX := func() error { return writeJSONValue(w, writeBase, path) }
 	w.WriteString("CASE WHEN JSON_TYPE(")
 	if err := writeX(); err != nil {
 		return err
 	}
 	w.WriteString(") = 'OBJECT' THEN ")
-	if err := writeKeyMemberOf(w, writeX, writeKey); err != nil {
+	if err := dialect.WriteCoalescedFalse(w, nullableKey, func() error { return writeKeyMemberOf(w, writeX, writeKey) }); err != nil {
 		return err
 	}
 	w.WriteString(" END")

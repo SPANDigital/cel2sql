@@ -195,7 +195,7 @@ func reviewEnv(t *testing.T) (*cel.Env, []cel2sql.ConvertOption) {
 		cel.Variable("string_int_map", cel.MapType(cel.StringType, cel.IntType)),
 		cel.Variable("name", cel.StringType), cel.Variable("key", cel.StringType),
 		cel.Variable("value", cel.StringType), cel.Variable("k", cel.StringType),
-		cel.Variable("age", cel.IntType), ext.Strings(),
+		cel.Variable("age", cel.IntType), cel.Variable("rowid", cel.StringType), ext.Strings(),
 		cel.ParserRecursionLimit(30000), cel.ParserExpressionSizeLimit(200000))
 	return env, append(opts, cel2sql.WithJSONVariables("tree", "page", "string_int_map"))
 }
@@ -310,8 +310,8 @@ func TestV034HasThroughIndexesKeepsDepth(t *testing.T) {
 func TestV034JSONReadMembershipKey(t *testing.T) {
 	env, opts := reviewEnv(t)
 	for src, want := range map[string]string{
-		`tree.a in page`:          `CASE WHEN jsonb_typeof(page) = 'object' THEN page->(tree->>'a') IS NOT NULL END`,
-		`tree.a.b in tree.labels`: `CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN (tree->'a'->>'b') = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'labels'))) WHEN 'object' THEN tree->'labels'->(tree->'a'->>'b') IS NOT NULL END`,
+		`tree.a in page`:          `CASE WHEN tree->>'a' IS NOT NULL THEN CASE WHEN jsonb_typeof(page) = 'object' THEN page->(tree->>'a') IS NOT NULL END END`,
+		`tree.a.b in tree.labels`: `CASE WHEN tree->'a'->>'b' IS NOT NULL THEN CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN (tree->'a'->>'b') = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'labels'))) WHEN 'object' THEN tree->'labels'->(tree->'a'->>'b') IS NOT NULL END END`,
 	} {
 		sql, err := convertOn(t, env, src, postgres.New(), opts...)
 		require.NoError(t, err, src)
@@ -331,6 +331,85 @@ func TestV034ComputedIndexOnTheRoot(t *testing.T) {
 		{`t.doc[age].a == "x"`, postgres.New(), `t.doc->(CASE WHEN age BETWEEN 0 AND 2147483647 THEN CAST(age AS INTEGER) END)->>'a' = 'x'`},
 		{`tree[age] == "x"`, mysql.New(), `CASE WHEN JSON_TYPE(tree) = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$[', CASE WHEN age BETWEEN 0 AND 2147483647 THEN age END, ']'))) END = 'x'`},
 		{`t.raw[age] == "x"`, sqlite.New(), `json_extract(t.raw, '$[' || (CASE WHEN age BETWEEN 0 AND 2147483647 THEN age END) || ']') = 'x'`},
+	} {
+		sql, err := convertOn(t, env, tc.src, tc.d, opts...)
+		require.NoError(t, err, tc.src)
+		assert.Equal(t, tc.want, sql, tc.src)
+	}
+}
+
+// TestV034MissingSoughtValueInDyn: a value sought read from a missing JSON
+// key is where CEL fails, so the test is NULL and its negation selects no
+// row, not the FALSE of an EXISTS, of COALESCE(..., FALSE) or of
+// JSON_ARRAY(NULL), which would also find a JSON null on MySQL.
+func TestV034MissingSoughtValueInDyn(t *testing.T) {
+	env, opts := reviewEnv(t)
+	for _, tc := range []struct {
+		d    dialect.Dialect
+		want string
+	}{
+		{postgres.New(), `NOT (CASE WHEN jsonb_typeof(tree->'k') = 'null' THEN FALSE ELSE CASE WHEN tree->>'k' IS NOT NULL THEN CASE jsonb_typeof(tree->'o') WHEN 'array' THEN COALESCE((tree->>'k') = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'o'))), FALSE) WHEN 'object' THEN tree->'o'->(tree->>'k') IS NOT NULL END END END)`},
+		{mysql.New(), `NOT (CASE WHEN JSON_TYPE(tree->'$.k') = 'NULL' THEN FALSE ELSE CASE WHEN tree->>'$.k' IS NOT NULL THEN CASE JSON_TYPE(tree->'$.o') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY(tree->>'$.k'), tree->'$.o') WHEN 'OBJECT' THEN tree->>'$.k' MEMBER OF(JSON_KEYS(tree->'$.o')) END END END)`},
+		{sqlite.New(), `NOT (CASE WHEN json_type(tree, '$.k') = 'null' THEN FALSE ELSE CASE WHEN json_extract(tree, '$.k') IS NOT NULL THEN CASE json_type(tree, '$.o') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.o')) WHERE value = json_extract(tree, '$.k')) WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.o')) WHERE key = json_extract(tree, '$.k')) END END END)`},
+		{duckdb.New(), `NOT (CASE WHEN json_type(tree->'k') = 'NULL' THEN FALSE ELSE CASE WHEN (tree->>'k') IS NOT NULL THEN CASE json_type(tree->'o') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(tree->'o') WHERE json_extract_string(value, '$') = (tree->>'k')) WHEN 'OBJECT' THEN list_contains(json_keys(tree->'o'), (tree->>'k')) END END END)`},
+	} {
+		sql, err := convertOn(t, env, `!(tree.k in tree.o)`, tc.d, opts...)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, sql)
+	}
+}
+
+// TestV034JSONLoopElementAsScalar: a loop element kept as JSON, as membership
+// in it keeps it, is read as the text of its scalar where it is compared or
+// in arithmetic: PostgreSQL has no = between jsonb and text.
+func TestV034JSONLoopElementAsScalar(t *testing.T) {
+	env, opts := reviewEnv(t)
+	for _, tc := range []struct {
+		src  string
+		d    dialect.Dialect
+		want string
+	}{
+		{`tree.rows.exists(r, r == "x" || "q" in r)`, postgres.New(), `EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r WHERE (r #>> '{}') = 'x' OR CASE jsonb_typeof(r) WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(r))) WHEN 'object' THEN r->'q' IS NOT NULL END)`},
+		{`tree.rows.exists(r, r == 1 || has(r.a))`, postgres.New(), `EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r WHERE (r #>> '{}')::numeric = 1 OR r->'a' IS NOT NULL)`},
+		{`tree.rows.exists(r, r == "x" || "q" in r)`, mysql.New(), `(SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r WHERE JSON_UNQUOTE(r.value) = 'x' OR CASE JSON_TYPE(r.value) WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), r.value) WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(r.value)) END) > 0`},
+		{`tree.rows.exists(r, r == "x" || "q" in r)`, duckdb.New(), `EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE (r ->> '$') = 'x' OR CASE json_type(r) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(r) WHERE json_extract_string(value, '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys(r), 'q') END)`},
+		{`tree.rows.exists(r, r == "x" || "q" in r)`, bigquery.New(), `EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE JSON_VALUE(r) = 'x' OR CASE JSON_TYPE(r) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(r)) WHEN 'object' THEN r['q'] IS NOT NULL END)`},
+		// An element read as text is left as it is.
+		{`tree.rows.exists(r, r == "x")`, postgres.New(), `EXISTS (SELECT 1 FROM jsonb_array_elements_text(tree->'rows') AS r WHERE r = 'x')`},
+	} {
+		sql, err := convertOn(t, env, tc.src, tc.d, opts...)
+		require.NoError(t, err, tc.src)
+		assert.Equal(t, tc.want, sql, tc.src)
+	}
+}
+
+// TestV034SQLiteRowidIsAJSONEachColumn: SQLite's json_each also has a rowid,
+// by the names rowid, _rowid_ and oid, which a column of the same name
+// sought inside the subquery would read.
+func TestV034SQLiteRowidIsAJSONEachColumn(t *testing.T) {
+	env, opts := reviewEnv(t)
+	sql, err := convertOn(t, env, `rowid in page`, sqlite.New(), opts...)
+	require.NoError(t, err)
+	assert.Equal(t, `CASE WHEN json_type(page) = 'object' THEN COALESCE(rowid IN (SELECT key FROM json_each(page)), FALSE) END`, sql)
+}
+
+// TestV034NullColumnSoughtInAJSONObject: a NULL column is CEL's null, in no
+// object, so the key test is FALSE below the top where MySQL's MEMBER OF,
+// DuckDB's list_contains and Spark's map_contains_key give NULL; a value
+// that is not an object still gives NULL.
+func TestV034NullColumnSoughtInAJSONObject(t *testing.T) {
+	env, opts := reviewEnv(t)
+	for _, tc := range []struct {
+		src  string
+		d    dialect.Dialect
+		want string
+	}{
+		{`!(name in page)`, mysql.New(), `NOT (CASE WHEN JSON_TYPE(page) = 'OBJECT' THEN COALESCE(name MEMBER OF(JSON_KEYS(page)), FALSE) END)`},
+		{`!(name in tree.o)`, mysql.New(), `NOT (CASE JSON_TYPE(tree->'$.o') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY(name), tree->'$.o') WHEN 'OBJECT' THEN COALESCE(name MEMBER OF(JSON_KEYS(tree->'$.o')), FALSE) END)`},
+		{`!(name in page)`, duckdb.New(), `NOT (CASE WHEN json_type(page) = 'OBJECT' THEN COALESCE(list_contains(json_keys(page), name), FALSE) END)`},
+		{`!(name in page)`, spark.New(), `NOT COALESCE(map_contains_key(from_json(page, 'MAP<STRING, STRING>'), name), CASE WHEN from_json(page, 'MAP<STRING, STRING>') IS NOT NULL THEN FALSE END)`},
+		// At the top NULL and FALSE select the same rows.
+		{`name in page`, mysql.New(), `CASE WHEN JSON_TYPE(page) = 'OBJECT' THEN name MEMBER OF(JSON_KEYS(page)) END`},
 	} {
 		sql, err := convertOn(t, env, tc.src, tc.d, opts...)
 		require.NoError(t, err, tc.src)

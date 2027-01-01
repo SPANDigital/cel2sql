@@ -475,19 +475,42 @@ func (con *converter) writeJSONDynMembership(kind jsonMembershipKind, elem, list
 	keyParen := elemParen || isBinaryOrTernaryOperator(elem) || con.jsonAccessRightOperandNeedsParens("->", elem)
 	writeKey := func() error { return con.visitMaybeNested(elem, keyParen) }
 	outerKey := con.mayNameJSONEachColumn(elem)
-	if kind == jsonMembershipMap {
-		return mw.WriteJSONMapKeyMembership(&con.str, isJSONB, writeBase, path, writeKey, outerKey)
-	}
-	cw, ok := con.dialect.(dialect.JSONListMembershipCoalescer)
-	coalesce := !top && ok && cw.CoalesceJSONListMembership()
-	// The loop element itself takes its type from the loop where the
-	// dialect cannot read it from the value.
-	if ident := list.GetIdentExpr(); ident != nil && con.jsonLoopElementRoot(list) != "" {
-		if lw, ok := con.dialect.(dialect.JSONLoopElementMembershipWriter); ok {
-			return lw.WriteJSONLoopElementMembership(&con.str, ident.GetName(), writeBase, writeKey, coalesce, outerKey)
+	// A NULL column is CEL's null, in no object: FALSE, not the NULL of
+	// some dialects' key tests, away from the top (conformance SPEC.md,
+	// "NULL columns").
+	nullableKey := !top && con.isNullableColumn(elem)
+	writeForm := func() error {
+		if kind == jsonMembershipMap {
+			return mw.WriteJSONMapKeyMembership(&con.str, isJSONB, writeBase, path, writeKey, outerKey, nullableKey)
 		}
+		cw, ok := con.dialect.(dialect.JSONListMembershipCoalescer)
+		coalesce := !top && ok && cw.CoalesceJSONListMembership()
+		// The loop element itself takes its type from the loop where the
+		// dialect cannot read it from the value.
+		if ident := list.GetIdentExpr(); ident != nil && con.jsonLoopElementRoot(list) != "" {
+			if lw, ok := con.dialect.(dialect.JSONLoopElementMembershipWriter); ok {
+				return lw.WriteJSONLoopElementMembership(&con.str, ident.GetName(), writeBase, writeKey, coalesce, outerKey)
+			}
+		}
+		return mw.WriteJSONDynMembership(&con.str, isJSONB, writeBase, path, writeKey, coalesce, outerKey, nullableKey)
 	}
-	return mw.WriteJSONDynMembership(&con.str, isJSONB, writeBase, path, writeKey, coalesce, outerKey)
+	// A value sought read from JSON is NULL where its key is missing, where
+	// CEL fails: the test is then NULL, not the FALSE of an EXISTS, of
+	// COALESCE(..., FALSE) or of -> (conformance SPEC.md, "Missing keys and
+	// JSON null"). MySQL's JSON_ARRAY(NULL) would even find a JSON null.
+	if _, isJSONRead := con.jsonTextAccessPath(elem); isJSONRead || con.isDynJSONIndex(elem) || con.isJSONComputedIndex(elem) {
+		con.str.WriteString("CASE WHEN ")
+		if err := con.writeJSONValueIsNotNull(elem); err != nil {
+			return err
+		}
+		con.str.WriteString(" THEN ")
+		if err := writeForm(); err != nil {
+			return err
+		}
+		con.str.WriteString(" END")
+		return nil
+	}
+	return writeForm()
 }
 
 // writeJSONValueIsNotNull writes <value> IS NOT NULL for a JSON value read as

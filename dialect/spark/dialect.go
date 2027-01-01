@@ -502,7 +502,7 @@ func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string
 // gives for a string element holding JSON as for a list, has no form
 // (conformance SPEC.md, "JSON lists", Membership in a dyn value). It
 // implements dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, _ bool) error {
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, _, nullableKey bool) error {
 	return d.writeFromJSONMembership(w, writeBase, path, func(readAs func(string) func() error) error {
 		readList, readMap := readAs("ARRAY<STRING>"), readAs("MAP<STRING, STRING>")
 		w.WriteString("CASE WHEN ")
@@ -516,7 +516,7 @@ func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase f
 			return err
 		}
 		w.WriteString(" ELSE ")
-		if err := writeMapContainsKey(w, readMap, writeKey); err != nil {
+		if err := writeMapContainsKeyOf(w, readMap, writeKey, nullableKey); err != nil {
 			return err
 		}
 		w.WriteString(" END")
@@ -527,9 +527,9 @@ func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase f
 // WriteJSONMapKeyMembership writes map_contains_key(M, 'q'), M the value read
 // as WriteJSONDynMembership reads it, NULL where it is not an object. It
 // implements dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, _ bool) error {
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, _, nullableKey bool) error {
 	return d.writeFromJSONMembership(w, writeBase, path, func(readAs func(string) func() error) error {
-		return writeMapContainsKey(w, readAs("MAP<STRING, STRING>"), writeKey)
+		return writeMapContainsKeyOf(w, readAs("MAP<STRING, STRING>"), writeKey, nullableKey)
 	})
 }
 
@@ -624,8 +624,23 @@ func writeArrayContains(w *strings.Builder, writeA, writeKey func() error) error
 	return nil
 }
 
-// writeMapContainsKey writes map_contains_key(M, key).
-func writeMapContainsKey(w *strings.Builder, writeM, writeKey func() error) error {
+// writeMapContainsKeyOf writes map_contains_key(M, k) and, where nullableKey,
+// COALESCE(map_contains_key(M, k), CASE WHEN M IS NOT NULL THEN FALSE END):
+// a NULL key, a NULL column, is in no map, while M stays NULL where the
+// value is not an object.
+func writeMapContainsKeyOf(w *strings.Builder, writeM, writeKey func() error, nullableKey bool) error {
+	if nullableKey {
+		w.WriteString("COALESCE(")
+		if err := writeMapContainsKeyOf(w, writeM, writeKey, false); err != nil {
+			return err
+		}
+		w.WriteString(", CASE WHEN ")
+		if err := writeM(); err != nil {
+			return err
+		}
+		w.WriteString(" IS NOT NULL THEN FALSE END)")
+		return nil
+	}
 	w.WriteString("map_contains_key(")
 	if err := writeM(); err != nil {
 		return err

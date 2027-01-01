@@ -472,14 +472,18 @@ type JSONDynMembershipWriter interface {
 	// 'object' THEN X->'q' IS NOT NULL END. outerKey says the value sought
 	// names a column that a subquery over X could read instead, such as
 	// key or value: a dialect whose test reads X in a subquery writes the
-	// value outside it (JSONOuterMembershipWriter).
-	WriteJSONDynMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, coalesce, outerKey bool) error
+	// value outside it (JSONOuterMembershipWriter). nullableKey says the
+	// value sought is a column that may be NULL, away from the top of a
+	// condition: CEL's null is in no object, so a dialect whose key test is
+	// NULL for a NULL key coalesces it to FALSE (MySQL's MEMBER OF, DuckDB's
+	// list_contains).
+	WriteJSONDynMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, coalesce, outerKey, nullableKey bool) error
 	// WriteJSONMapKeyMembership writes the test that the key writeKey
 	// writes is a key of the map held in JSON at path below writeBase's
 	// value, NULL where that value is not an object. For PostgreSQL:
 	// CASE WHEN jsonb_typeof(X) = 'object' THEN X->'q' IS NOT NULL END.
-	// outerKey is as for WriteJSONDynMembership.
-	WriteJSONMapKeyMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, outerKey bool) error
+	// outerKey and nullableKey are as for WriteJSONDynMembership.
+	WriteJSONMapKeyMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, outerKey, nullableKey bool) error
 }
 
 // JSONOuterMembershipWriter is an optional interface for a dialect whose

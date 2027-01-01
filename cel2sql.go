@@ -568,6 +568,10 @@ type converter struct {
 	// that are beside a string, as an operand of a concatenation or of a
 	// comparison, and so are read as text.
 	textOperands map[int64]bool
+	// jsonScalarElems holds the ids of the JSON loop elements, kept as
+	// JSON, that are operands read as the text of their scalar
+	// (dialect.JSONScalarTextWriter).
+	jsonScalarElems map[int64]bool
 	// freeNames are the variables of the environment the expression names
 	// (collectFreeNames).
 	freeNames map[string]bool
@@ -1196,6 +1200,10 @@ func (con *converter) writeCallBinary(expr *exprpb.Expr, whole, top bool) error 
 	// A JSON value used as a number, compared or in arithmetic, is extracted
 	// as text and converted to a number (SPEC "JSON numbers"); the conversion
 	// brings its own parentheses.
+	if isNumericComparison(fun) || isArithmeticOperator(fun) {
+		con.markJSONScalarElem(lhs)
+		con.markJSONScalarElem(rhs)
+	}
 	lhsNumber := con.isJSONNumberOperand(fun, lhs, rhs)
 	rhsNumber := con.isJSONNumberOperand(fun, rhs, lhs)
 
@@ -3026,6 +3034,23 @@ func (con *converter) visitCallListIndex(expr *exprpb.Expr) error {
 	return con.dialect.WriteListIndex(&con.str, writeList, writeIndex)
 }
 
+// markJSONScalarElem marks expr, a JSON loop element kept as JSON that is the
+// operand of a comparison or of arithmetic, as read as the text of its
+// scalar (dialect.JSONScalarTextWriter).
+func (con *converter) markJSONScalarElem(expr *exprpb.Expr) {
+	ident := expr.GetIdentExpr()
+	if ident == nil || !con.iterVars[ident.GetName()] || !con.jsonIterVars[ident.GetName()] || !con.objectIterVars[ident.GetName()] {
+		return
+	}
+	if _, ok := con.dialect.(dialect.JSONScalarTextWriter); !ok {
+		return
+	}
+	if con.jsonScalarElems == nil {
+		con.jsonScalarElems = map[int64]bool{}
+	}
+	con.jsonScalarElems[expr.GetId()] = true
+}
+
 // markTextOperand marks expr, an operand of a concatenation of strings, as
 // read as text where its type is dyn (converter.textOperands).
 func (con *converter) markTextOperand(expr *exprpb.Expr) {
@@ -3730,6 +3755,9 @@ func (con *converter) visitIdent(expr *exprpb.Expr) error {
 	// An iteration variable is the dialect's to write: its alias may name a
 	// row rather than a value, depending on what the source bound it to.
 	if con.iterVars[identName] {
+		if sw, ok := con.dialect.(dialect.JSONScalarTextWriter); ok && con.jsonScalarElems[expr.GetId()] {
+			return sw.WriteJSONScalarText(&con.str, func() error { return con.dialect.WriteIterVarRef(&con.str, identName) })
+		}
 		return con.dialect.WriteIterVarRef(&con.str, identName)
 	}
 

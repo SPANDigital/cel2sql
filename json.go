@@ -605,7 +605,7 @@ func (con *converter) isJSONNumberOperand(fun string, expr, other *exprpb.Expr) 
 	if !isNumericComparison(fun) && !isArithmeticOperator(fun) {
 		return false
 	}
-	if _, ok := con.jsonTextAccessPath(expr); !ok && !con.isJSONListIndex(expr) {
+	if _, ok := con.jsonTextAccessPath(expr); !ok && !con.isJSONListIndex(expr) && !con.jsonScalarElems[expr.GetId()] {
 		return false
 	}
 	return isNumericType(con.getType(expr)) || (other != nil && isNumericType(con.getType(other)))

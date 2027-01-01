@@ -475,7 +475,7 @@ func writeJSONValue(w *strings.Builder, isJSONB bool, writeBase func() error, pa
 // X->'q' IS NOT NULL END, with json_typeof and json_array_elements_text for a
 // json value. X->'q' is the JSON value null for a key holding null, which is
 // present, as in CEL. It implements dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, coalesce, _ bool) error {
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, coalesce, _, _ bool) error {
 	writeX := func() error { return writeJSONValue(w, isJSONB, writeBase, path) }
 	w.WriteString("CASE ")
 	if err := writeJSONTypeof(w, isJSONB, writeX); err != nil {
@@ -497,7 +497,7 @@ func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, isJSONB bool, write
 
 // WriteJSONMapKeyMembership writes CASE WHEN jsonb_typeof(X) = 'object' THEN
 // X->'q' IS NOT NULL END. It implements dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, _ bool) error {
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, isJSONB bool, writeBase func() error, path []string, writeKey func() error, _, _ bool) error {
 	writeX := func() error { return writeJSONValue(w, isJSONB, writeBase, path) }
 	w.WriteString("CASE WHEN ")
 	if err := writeJSONTypeof(w, isJSONB, writeX); err != nil {

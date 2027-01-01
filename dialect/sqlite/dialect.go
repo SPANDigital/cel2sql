@@ -471,7 +471,7 @@ func (d *Dialect) WriteJSONObjectTest(w *strings.Builder, _ bool, writeBase func
 // THEN EXISTS (SELECT 1 FROM json_each(X) WHERE key = 'q') END, X
 // json_extract(base, '$.a'), or base itself for an empty path. It
 // implements dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, outerKey bool) error {
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, outerKey, _ bool) error {
 	writeX := d.jsonValueWriter(w, writeBase, path)
 	w.WriteString("CASE ")
 	if err := writeJSONType(w, writeBase, path); err != nil {
@@ -499,7 +499,7 @@ func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase f
 // WriteJSONMapKeyMembership writes CASE WHEN json_type(base, '$.a') =
 // 'object' THEN EXISTS (SELECT 1 FROM json_each(X) WHERE key = 'q') END. It
 // implements dialect.JSONDynMembershipWriter.
-func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, outerKey bool) error {
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, outerKey, _ bool) error {
 	w.WriteString("CASE WHEN ")
 	if err := writeJSONType(w, writeBase, path); err != nil {
 		return err
