@@ -1,6 +1,7 @@
 package cel2sql_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -189,4 +190,43 @@ func TestKeyChainColumnChecks(t *testing.T) {
 		append(opts, cel2sql.WithColumnAliases(map[string]string{"tree": "doc_tree"}))...)
 	require.NoError(t, err)
 	assert.Equal(t, `doc_tree->'a'->>'b' = 'x'`, sql)
+}
+
+// TestKeyChainNeedsARowOfTheSchema: an index below a schema JSON column is a
+// field only where the root is a row of that schema. A CEL map that shares
+// its name with a table keeps the output it had before key chains.
+func TestKeyChainNeedsARowOfTheSchema(t *testing.T) {
+	provider := pg.NewTypeProvider(map[string]pg.Schema{"t": pg.NewSchema([]pg.FieldSchema{
+		{Name: "doc", Type: "jsonb", IsJSON: true, IsJSONB: true},
+	})})
+	env, err := cel.NewEnv(cel.Variable("t", cel.MapType(cel.StringType, cel.DynType)))
+	require.NoError(t, err)
+	opts := []cel2sql.ConvertOption{cel2sql.WithSchemas(provider.GetSchemas())}
+	for expr, want := range map[string]string{
+		`t.doc["a"] == "x"`:  `t.doc[1] = 'x'`,
+		`has(t.doc["a"].b)`: `t.doc[1].b IS NOT NULL`,
+	} {
+		sql, err := convertOn(t, env, expr, postgres.New(), opts...)
+		require.NoError(t, err, expr)
+		assert.Equal(t, want, sql, expr)
+	}
+}
+
+// TestKeyChainHonoursCancelledContext: the key-chain pass runs before the
+// visitor, and a cancelled context stops it with the context's error, even
+// where the expression would otherwise fail for another reason.
+func TestKeyChainHonoursCancelledContext(t *testing.T) {
+	env, opts := keyChainEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, expr := range []string{`tree.a["b c"] == "x"`, `tree["a"]["b"] == "x"`} {
+		_, err := convertOn(t, env, expr, postgres.New(), append(opts, cel2sql.WithContext(ctx))...)
+		require.ErrorIs(t, err, cel2sql.ErrContextCanceled, expr)
+		require.ErrorIs(t, err, context.Canceled, expr)
+		require.NotErrorIs(t, err, cel2sql.ErrInvalidFieldName, expr)
+		ast, iss := env.Compile(expr)
+		require.NoError(t, iss.Err())
+		_, err = cel2sql.ConvertParameterized(ast, append(opts, cel2sql.WithContext(ctx))...)
+		require.ErrorIs(t, err, cel2sql.ErrContextCanceled, expr)
+	}
 }

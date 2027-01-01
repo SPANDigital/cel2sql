@@ -1,7 +1,9 @@
 package cel2sql
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 
 	"cel.dev/cel-go/common/operators"
 
@@ -64,6 +66,12 @@ type keyChainWalker struct {
 func (w *keyChainWalker) walk(expr *exprpb.Expr, depth int) error {
 	if expr == nil {
 		return nil
+	}
+	// The visitor checks the context only once it starts; this pass runs
+	// before it, so a cancelled conversion stops here with the context's
+	// error rather than walking on or failing for another reason.
+	if err := w.con.checkContext(); err != nil {
+		return err
 	}
 	switch k := expr.GetExprKind().(type) {
 	case *exprpb.Expr_SelectExpr:
@@ -174,7 +182,7 @@ func (w *keyChainWalker) walkChain(top *exprpb.Expr, depth int) error {
 			// name elsewhere; only the keys below it are JSON keys.
 			if sel := s.node.GetSelectExpr(); sel != nil && i == len(steps)-1 && !sel.GetTestOnly() {
 				if ident := root.GetIdentExpr(); ident != nil && w.bound[ident.GetName()] == 0 &&
-					con.isFieldJSON(ident.GetName(), sel.GetField()) {
+					w.isTableJSONColumn(root, ident.GetName(), sel.GetField()) {
 					json = true
 					con.jsonValues[s.node.GetId()] = true
 				}
@@ -217,4 +225,30 @@ func (w *keyChainWalker) selectType(s keyChainStep) {
 	if isDynType(w.con.getType(s.operand)) {
 		w.con.typeMap[s.node.GetId()] = dynType
 	}
+}
+
+// isTableJSONColumn reports whether root, an identifier named table, is a
+// row of the schema of that name (its checked type is that object type) and
+// column is a JSON column of it. A variable of another type that shares its
+// name with a table, such as a CEL map, is not a row, and its index keeps
+// its own form. The column is found through the schema's index.
+func (w *keyChainWalker) isTableJSONColumn(root *exprpb.Expr, table, column string) bool {
+	if w.con.getType(root).GetMessageType() != table {
+		return false
+	}
+	s, ok := w.con.schemas[table]
+	if !ok {
+		return false
+	}
+	f, ok := s.FindField(column)
+	if !ok {
+		return false
+	}
+	w.con.logger.LogAttrs(context.Background(), slog.LevelDebug,
+		"field type lookup",
+		slog.String("table", table),
+		slog.String("field", column),
+		slog.Bool("is_json", f.IsJSON),
+	)
+	return f.IsJSON
 }
