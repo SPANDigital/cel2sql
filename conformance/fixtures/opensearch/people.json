@@ -211,6 +211,15 @@
               }
             }
           },
+          "grid": {
+            "type": "keyword"
+          },
+          "labels": {
+            "type": "keyword"
+          },
+          "n": {
+            "type": "double"
+          },
           "rows": {
             "type": "nested",
             "properties": {

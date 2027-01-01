@@ -1022,15 +1022,15 @@
 
 - id: comprehensions/exists_not_equals_json_list_index
   note: |-
-    An element compared by != with an index into a list held in JSON, inside a comprehension. The index is read as at the top (json/json_list_index): x != doc->'labels'->>0 on PostgreSQL, where the Go library wrote x != doc->>'labels'[1]. On Spark the index is an operand that can fail, and is tested (SPEC.md, "Comprehensions on Spark"). Rows 1 and 3 have a first label that differs from an element; rows 15 and 16 have elements and no doc, and CEL fails there.
+    An element compared by != with an index into a list held in JSON, inside a comprehension. The index is read as at the top (json/json_list_index): x != doc->'labels'->>0 on PostgreSQL, where the Go library wrote x != doc->>'labels'[1]. On Spark the index is an operand that can fail, and is tested (SPEC.md, "Comprehensions on Spark"). Rows 1 and 3 have a first label that differs from an element; rows 15 and 16 have elements and no doc, and CEL fails there. From v0.34.0 a read at a list index that is the last step, or that is followed by another index, is made only where the list is an array, on PostgreSQL (jsonb) and MySQL (SPEC.md, "JSON key chains", "An index reads only a list"); the rows are the same.
   cel: string_list.exists(x, x != doc.labels[0])
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x != doc->'labels'->>0)
+      EXISTS (SELECT 1 FROM UNNEST(string_list) AS x WHERE x != CASE WHEN jsonb_typeof(doc->'labels') = 'array' THEN doc->'labels'->>0 END)
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value != doc->>'$.labels[0]') > 0
+      (SELECT COUNT(*) FROM JSON_TABLE(string_list, '$[*]' COLUMNS(value TEXT PATH '$')) AS x WHERE x.value != CASE WHEN JSON_TYPE(doc->'$.labels') = 'ARRAY' THEN doc->>'$.labels[0]' END) > 0
     sqlite: |-
       EXISTS (SELECT 1 FROM json_each(string_list) AS x WHERE x.value != json_extract(doc, '$.labels[0]'))
     duckdb: |-
