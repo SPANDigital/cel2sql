@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.32.0] - 2027-01-01
 ### Fixed
 The defects that conformance suite v0.34.0 found (its SPEC.md, "JSON key chains": `has()` inside an expression, An index reads only a list, `has()` of a key of an element, List indexes that read nothing; "JSON lists": Membership in a `dyn` value; "Computed list indexes": An index into a JSON list), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite, and DuckDB 1.4.5, 1.5.6 and 2.0.0:
 - **`has()` inside an expression is the guarded form with no parentheses of its own**: `CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN ... END IS FALSE`.
