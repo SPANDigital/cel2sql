@@ -1,6 +1,16 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+The defects that conformance suite v0.32.0 found (its SPEC.md, "JSON key chains" and "Limits" → "Depth and length" → "Steps of a chain"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
+- **A key read by index with a string literal is the field of that name.** On a JSON variable, a `dyn` variable declared through `WithJSONVariables` or a schema JSON column, `tree["a"]["b"]`, `tree.a["b"]`, `tree["a"].b`, `tree["a"].c.d` and `product.metadata["specs"].color` now give exactly the SQL of the field chain `tree.a.b` (`tree->'a'->>'b'` on PostgreSQL, `tree->>'$.a.b'` on MySQL, `tree.a.b` on OpenSearch), in every context: `==`, `!=` and negated `==` with the JSON null test, numeric comparison with its cast, `has()` (a key holding JSON null is present), `size()`, `in`, the range of `exists()`/`all()`, a list index after the chain and string functions. The index was read as a list index (`tree->>0.b`, `product.metadata[1].color`), which fails on the engines; OpenSearch refused it ("list indexing"). The PostgreSQL function family follows the root column (`json_typeof` for a `json` column).
+- **Every step of a chain counts toward the depth limit.** The steps of a JSON field chain were not counted, so `tree.a…a == "x"` with 99, 200 or more keys, and `has()` of 200 fields, converted. Each field or index step is now one level (the root at depth 1), so 98 keys convert and 99 fail with `ErrMaxDepthExceeded`, in both forms. A chain is collected once, and fails as soon as it passes the limit.
+- **A key that is not a plain name fails with `ErrInvalidFieldName` at any step of a chain**: `tree.a["b c"]` was read as a list index and converted.
+
+### Changed
+- **BEHAVIOUR CHANGE: newly rejected** (`ErrMaxDepthExceeded`): JSON field chains deeper than the depth limit (`WithMaxDepth`, default 100), counting each step; (`ErrInvalidFieldName`): a key that is not a plain name read by index anywhere in a chain on a JSON value (`tree.a["b c"]`). **Changed SQL**: a string-literal index on a JSON value (JSON variable, `dyn` JSON variable or schema JSON column) is written as the field of that name, on every dialect; it was written as a list index. **Newly accepted** on OpenSearch: such index chains, written as the field chain's dotted path. **Who is affected:** callers who index JSON values with string literals, or whose JSON field chains are near the depth limit. A string index after a numeric list index (`t.rows[0]["a"]`), and on an iteration variable, is written as before.
+- Go API compatible: no interface or function signature changed.
+- **Conformance suite updated to v0.32.0**: 708 cases. The fixtures add the JSON columns `people.tree`, `product.tree` (jsonb) and `product.tree_json` (json), and `default` gains `tree: dyn`; the runner needed no change. `conformance/gaps.yaml` is empty.
 
 ## [4.29.0] - 2027-01-01
 ### Fixed

@@ -170,6 +170,36 @@
       "tags": {
         "type": "keyword"
       },
+      "tree": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "object",
+            "properties": {
+              "b": {
+                "type": "keyword"
+              },
+              "c": {
+                "type": "object",
+                "properties": {
+                  "d": {
+                    "type": "keyword"
+                  }
+                }
+              },
+              "labels": {
+                "type": "keyword"
+              },
+              "n": {
+                "type": "double"
+              }
+            }
+          },
+          "z": {
+            "type": "double"
+          }
+        }
+      },
       "updated_at": {
         "type": "date"
       }

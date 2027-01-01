@@ -232,3 +232,117 @@
   rows:
     dataset: people
     ids: [2]
+
+- id: limits/key_chain_index_over_limit
+  note: |-
+    200 constant string keys read by index, tree["a"]["a"]..., compared with a string. Each key is a step of the chain and one level of depth, as any node of the syntax tree is (SPEC.md, "Limits", "Depth and length"), so the expression is 202 deep and fails with limit-exceeded on every dialect. It must not crash. Before v0.32.0 a chain of keys escaped the limit in some libraries, which converted it to one long JSON path.
+  cel: |-
+    tree["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: limit-exceeded
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: limits/key_chain_field_over_limit
+  note: |-
+    200 keys read as fields, tree.a.a..., compared with a string: 202 deep, and limit-exceeded on every dialect (SPEC.md, "Limits", "Depth and length"). Before v0.32.0 some libraries did not count the steps of a field chain, and converted it.
+  cel: |-
+    tree.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: limit-exceeded
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: limits/key_chain_has_over_limit
+  note: |-
+    has() over 200 keys read as fields. The argument of has() is the chain, whose last step is the test, so the expression is 201 deep, and fails with limit-exceeded on every dialect (SPEC.md, "Limits", "Depth and length"). OpenSearch is not asserted: has() of a JSON key fails there with unsupported-dialect-feature at any depth (SPEC.md, "OpenSearch", has()), and either failure may come first.
+  cel: has(tree.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a)
+  env: default
+  requires: [json]
+  error:
+    kind: limit-exceeded
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark]
+  unsupported:
+    opensearch: has() of a JSON key fails on OpenSearch with unsupported-dialect-feature at any depth, and either failure may come first.
+
+- id: limits/key_chain_field_at_depth_limit
+  note: |-
+    98 keys read as fields, compared with a string: the == is one level, each key one, and the variable one, 100 in all, the default depth limit, so the expression converts (SPEC.md, "Limits", "Depth and length"). limits/key_chain_field_past_depth_limit is the next one, one key more. No row holds a path so deep, and the condition selects nothing; the rows check runs the SQL on each engine.
+  cel: |-
+    tree.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a == "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->>'a' = 'x'
+    mysql: |-
+      tree->>'$.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a' = 'x'
+    sqlite: |-
+      json_extract(tree, '$.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a') = 'x'
+    duckdb: |-
+      (tree->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->>'a') = 'x'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a') = 'x'
+    spark: |-
+      get_json_object(tree, '$.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a') = 'x'
+    opensearch: |-
+      tree.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a = 'x'
+  rows:
+    dataset: people
+    ids: []
+    except:
+      opensearch: |-
+        The index of people on OpenSearch maps only the keys its documents hold (dynamic strict), and a path of 98 keys is not among them, so the plugin refuses the query ("can't resolve Symbol(namespace=FIELD_NAME, name=tree.a.a...) in type env", 3.5.0); the text is still checked.
+
+- id: limits/key_chain_field_past_depth_limit
+  note: |-
+    99 keys read as fields, compared with a string: 101 deep, one past the default depth limit of 100, so conversion fails with limit-exceeded on every dialect (SPEC.md, "Limits", "Depth and length"). limits/key_chain_field_at_depth_limit, one key fewer, converts.
+  cel: |-
+    tree.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: limit-exceeded
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: limits/key_chain_index_at_depth_limit
+  note: |-
+    98 keys read by index, compared with a string: the == is one level, each key one, and the variable one, 100 in all, the default depth limit, so the expression converts (SPEC.md, "Limits", "Depth and length"). limits/key_chain_index_past_depth_limit is the next one, one key more. No row holds a path so deep, and the condition selects nothing; the rows check runs the SQL on each engine. The SQL is that of the field chain, limits/key_chain_field_at_depth_limit.
+  cel: |-
+    tree["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"] == "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->>'a' = 'x'
+    mysql: |-
+      tree->>'$.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a' = 'x'
+    sqlite: |-
+      json_extract(tree, '$.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a') = 'x'
+    duckdb: |-
+      (tree->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->'a'->>'a') = 'x'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a'), '$.a') = 'x'
+    spark: |-
+      get_json_object(tree, '$.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a') = 'x'
+    opensearch: |-
+      tree.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a = 'x'
+  rows:
+    dataset: people
+    ids: []
+    except:
+      opensearch: |-
+        The index of people on OpenSearch maps only the keys its documents hold (dynamic strict), and a path of 98 keys is not among them, so the plugin refuses the query ("can't resolve Symbol(namespace=FIELD_NAME, name=tree.a.a...) in type env", 3.5.0); the text is still checked.
+
+- id: limits/key_chain_index_past_depth_limit
+  note: |-
+    99 keys read by index, compared with a string: 101 deep, one past the default depth limit of 100, so conversion fails with limit-exceeded on every dialect (SPEC.md, "Limits", "Depth and length"). limits/key_chain_index_at_depth_limit, one key fewer, converts.
+  cel: |-
+    tree["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"]["a"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: limit-exceeded
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
