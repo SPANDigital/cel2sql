@@ -47,28 +47,28 @@ func TestV024Forms(t *testing.T) {
 		// An element of a JSON list whose type says nothing of its elements
 		// gets the JSON-null test (SPEC.md, "Missing keys and JSON null").
 		`labels[0] != "x"`: {
-			postgres.New(): {sql: `CASE WHEN jsonb_typeof(labels->0) = 'null' THEN TRUE ELSE labels->>0 != 'x' END`},
-			mysql.New():    {sql: `CASE WHEN JSON_TYPE(labels->'$[0]') = 'NULL' THEN TRUE ELSE labels->>'$[0]' != 'x' END`},
+			postgres.New(): {sql: `CASE WHEN jsonb_typeof(CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->0 END) = 'null' THEN TRUE ELSE CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->>0 END != 'x' END`},
+			mysql.New():    {sql: `CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(labels) = 'ARRAY' THEN labels->'$[0]' END) = 'NULL' THEN TRUE ELSE CASE WHEN JSON_TYPE(labels) = 'ARRAY' THEN labels->>'$[0]' END != 'x' END`},
 			sqlite.New():   {sql: `CASE WHEN json_type(labels, '$[0]') = 'null' THEN TRUE ELSE json_extract(labels, '$[0]') != 'x' END`},
 			duckdb.New():   {sql: `CASE WHEN json_type(labels->0) = 'NULL' THEN TRUE ELSE (labels->>0) != 'x' END`},
 			bigquery.New(): {sql: `CASE WHEN JSON_TYPE(JSON_QUERY(labels, '$[0]')) = 'null' THEN TRUE ELSE JSON_VALUE(labels, '$[0]') != 'x' END`},
 			spark.New():    {sql: `CASE WHEN is_variant_null(variant_get(parse_json(labels), '$[0]')) THEN TRUE ELSE get_json_object(labels, '$[0]') != 'x' END`},
 		},
 		`!(labels[0] == "x")`: {
-			postgres.New(): {sql: `NOT (CASE WHEN jsonb_typeof(labels->0) = 'null' THEN FALSE ELSE labels->>0 = 'x' END)`},
+			postgres.New(): {sql: `NOT (CASE WHEN jsonb_typeof(CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->0 END) = 'null' THEN FALSE ELSE CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->>0 END = 'x' END)`},
 		},
 		`doc.labels[1] != "x"`: {
-			postgres.New(): {sql: `CASE WHEN jsonb_typeof(doc->'labels'->1) = 'null' THEN TRUE ELSE doc->'labels'->>1 != 'x' END`},
-			mysql.New():    {sql: `CASE WHEN JSON_TYPE(doc->'$.labels[1]') = 'NULL' THEN TRUE ELSE doc->>'$.labels[1]' != 'x' END`},
+			postgres.New(): {sql: `CASE WHEN jsonb_typeof(CASE WHEN jsonb_typeof(doc->'labels') = 'array' THEN doc->'labels'->1 END) = 'null' THEN TRUE ELSE CASE WHEN jsonb_typeof(doc->'labels') = 'array' THEN doc->'labels'->>1 END != 'x' END`},
+			mysql.New():    {sql: `CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(doc->'$.labels') = 'ARRAY' THEN doc->'$.labels[1]' END) = 'NULL' THEN TRUE ELSE CASE WHEN JSON_TYPE(doc->'$.labels') = 'ARRAY' THEN doc->>'$.labels[1]' END != 'x' END`},
 			sqlite.New():   {sql: `CASE WHEN json_type(doc, '$.labels[1]') = 'null' THEN TRUE ELSE json_extract(doc, '$.labels[1]') != 'x' END`},
-			duckdb.New():   {sql: `CASE WHEN json_type(doc->'labels'->1) = 'NULL' THEN TRUE ELSE (doc->'labels'->>1) != 'x' END`},
+			duckdb.New():   {sql: `CASE WHEN json_type((doc->'labels'->1)) = 'NULL' THEN TRUE ELSE (doc->'labels'->>1) != 'x' END`},
 		},
 		`labels[0] != 5`: {
-			postgres.New(): {sql: `CASE WHEN jsonb_typeof(labels->0) = 'null' THEN TRUE ELSE (labels->>0)::numeric != 5 END`},
+			postgres.New(): {sql: `CASE WHEN jsonb_typeof(CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->0 END) = 'null' THEN TRUE ELSE (CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->>0 END)::numeric != 5 END`},
 		},
 		// At the top == keeps its form.
 		`labels[0] == "x"`: {
-			postgres.New(): {sql: `labels->>0 = 'x'`},
+			postgres.New(): {sql: `CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->>0 END = 'x'`},
 		},
 		// all() over map() of a list that may be NULL is guarded by its NULL
 		// test, exists() below the top too; not a list column on BigQuery.

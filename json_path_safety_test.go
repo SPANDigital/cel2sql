@@ -172,6 +172,42 @@ func TestDialectJSONPathWritersEscapeKeys(t *testing.T) {
 						return x.WriteJSONListIndex(w, base, path, 0)
 					})
 				}
+				// The writers of suite v0.34.0's forms.
+				for _, isJSONB := range []bool{true, false} {
+					if x, ok := d.(dialect.JSONListIndexTypedWriter); ok {
+						check("WriteJSONListIndexTyped", func(w *strings.Builder, base func() error) error {
+							return x.WriteJSONListIndexTyped(w, isJSONB, base, path, 0)
+						})
+					}
+					if x, ok := d.(dialect.JSONPathAccessTypedWriter); ok {
+						for _, final := range []bool{true, false} {
+							check("WriteJSONPathAccessTyped", func(w *strings.Builder, base func() error) error {
+								return x.WriteJSONPathAccessTyped(w, isJSONB, base, path, final)
+							})
+						}
+					}
+					if x, ok := d.(dialect.JSONDynMembershipWriter); ok {
+						check("WriteJSONDynMembership", func(w *strings.Builder, base func() error) error {
+							return x.WriteJSONDynMembership(w, isJSONB, base, path, func() error { w.WriteString("'q'"); return nil }, true, false, false)
+						})
+						check("WriteJSONMapKeyMembership", func(w *strings.Builder, base func() error) error {
+							return x.WriteJSONMapKeyMembership(w, isJSONB, base, path, func() error { w.WriteString("'q'"); return nil }, false, false)
+						})
+					}
+					if x, ok := d.(dialect.JSONComputedIndexWriter); ok {
+						check("WriteJSONNumberIndex", func(w *strings.Builder, base func() error) error {
+							return x.WriteJSONNumberIndex(w, isJSONB, base, path)
+						})
+						for _, form := range []dialect.JSONComputedIndexForm{dialect.JSONComputedIndexText, dialect.JSONComputedIndexNullTest, dialect.JSONComputedIndexHas, dialect.JSONComputedIndexHasGuarded} {
+							check("WriteJSONComputedIndexRead list", func(w *strings.Builder, base func() error) error {
+								return x.WriteJSONComputedIndexRead(w, isJSONB, base, path, func() error { w.WriteString("k"); return nil }, []string{"b"}, form)
+							})
+							check("WriteJSONComputedIndexRead rest", func(w *strings.Builder, base func() error) error {
+								return x.WriteJSONComputedIndexRead(w, isJSONB, base, []string{"rows"}, func() error { w.WriteString("k"); return nil }, path, form)
+							})
+						}
+					}
+				}
 			}
 		}
 	}
@@ -208,14 +244,52 @@ func TestListIndexNeverWraps(t *testing.T) {
 	} {
 		sameOnEveryDialect(t, env, opts, pair[0], pair[1])
 	}
-	for _, src := range []string{
-		`tree.rows[9223372036854775808u] == "x"`, `tree.rows[18446744073709551615u] == "x"`,
-		`tree.rows[18446744073709551615u].a == "x"`, `tree.rows[18446744073709551615u] == null`,
-		`tree.rows[1.5] == "x"`, `tree.rows[1e300] == "x"`,
+	// An index that reads nothing, negative, a fraction or past 2^31-1,
+	// is a read written NULL (conformance SPEC.md, "JSON key chains", List
+	// indexes that read nothing): the index itself never reaches the SQL.
+	for _, tc := range []struct{ src, index string }{
+		{`tree.rows[9223372036854775808u] == "x"`, "9223372036854775808"},
+		{`tree.rows[18446744073709551615u] == "x"`, "18446744073709551615"},
+		{`tree.rows[18446744073709551615u].a == "x"`, "18446744073709551615"},
+		{`tree.rows[18446744073709551615u] == null`, "18446744073709551615"},
+		{`tree.rows[2147483648].a == "x"`, "2147483648"},
+		{`tree.rows[-1].a == "x"`, "-1"},
+		{`tree.rows[1.5] == "x"`, "1.5"},
+		{`tree.rows[1e300] == "x"`, "e300"},
 	} {
 		for name, d := range sevenDialects() {
-			_, err := convertOn(t, env, src, d, opts...)
-			assert.ErrorIs(t, err, cel2sql.ErrInvalidArguments, "%s on %s", src, name)
+			sql, err := convertOn(t, env, tc.src, d, opts...)
+			if name == "opensearch" {
+				assert.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature, "%s on %s", tc.src, name)
+				continue
+			}
+			if assert.NoError(t, err, "%s on %s", tc.src, name) {
+				assert.Contains(t, sql, "NULL", "%s on %s", tc.src, name)
+				assert.NotContains(t, sql, tc.index, "%s on %s", tc.src, name)
+			}
+		}
+	}
+}
+
+// TestComputedIndexWritersRefuseKeysThatAreNotPlain: the writers of a read
+// through a computed list index put the keys into a path string or a quoted
+// name, so each refuses a key that is not a plain name, and a segment that is
+// an index step, whatever the dialect.
+func TestComputedIndexWritersRefuseKeysThatAreNotPlain(t *testing.T) {
+	for name, d := range sevenDialects() {
+		x, ok := d.(dialect.JSONComputedIndexWriter)
+		if !ok {
+			continue
+		}
+		for _, key := range []string{"a'b", "[0]", "a]b", "a.b", "0abc", ""} {
+			for _, paths := range [][2][]string{{{key}, {"b"}}, {{"rows"}, {key}}, {{"rows"}, {"a", key}}} {
+				var w strings.Builder
+				err := x.WriteJSONComputedIndexRead(&w, true, func() error { w.WriteString("tree"); return nil }, paths[0], func() error { w.WriteString("k"); return nil }, paths[1], dialect.JSONComputedIndexText)
+				assert.Error(t, err, "%s %q: %s", name, paths, w.String())
+			}
+			var w strings.Builder
+			err := x.WriteJSONNumberIndex(&w, true, func() error { w.WriteString("tree"); return nil }, []string{key})
+			assert.Error(t, err, "%s %q: %s", name, key, w.String())
 		}
 	}
 }

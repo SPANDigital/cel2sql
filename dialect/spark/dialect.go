@@ -491,6 +491,203 @@ func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string
 	return nil
 }
 
+// WriteJSONDynMembership writes CASE WHEN A IS NOT NULL THEN
+// array_contains(A, 'q') ELSE map_contains_key(M, 'q') END, A and M the value
+// read with from_json from the root of the path as ARRAY<STRING> and as
+// MAP<STRING, STRING>, each NULL for any other value: from_json(x,
+// 'STRUCT<`a`: ARRAY<STRING>>').`a`, and at the root itself from_json(x,
+// 'ARRAY<STRING>'). After a list index the root is the element, read with
+// get_json_object, under the test that the key after the index is present,
+// as for has(); a value at a last list index, whose text get_json_object
+// gives for a string element holding JSON as for a list, has no form
+// (conformance SPEC.md, "JSON lists", Membership in a dyn value). It
+// implements dialect.JSONDynMembershipWriter.
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, _, nullableKey bool) error {
+	return d.writeFromJSONMembership(w, writeBase, path, func(readAs func(string) func() error) error {
+		readList, readMap := readAs("ARRAY<STRING>"), readAs("MAP<STRING, STRING>")
+		w.WriteString("CASE WHEN ")
+		if err := readList(); err != nil {
+			return err
+		}
+		w.WriteString(" IS NOT NULL THEN ")
+		if err := dialect.WriteCoalescedFalse(w, coalesce, func() error {
+			return writeArrayContains(w, readList, writeKey)
+		}); err != nil {
+			return err
+		}
+		w.WriteString(" ELSE ")
+		if err := writeMapContainsKeyOf(w, readMap, writeKey, nullableKey); err != nil {
+			return err
+		}
+		w.WriteString(" END")
+		return nil
+	})
+}
+
+// WriteJSONMapKeyMembership writes map_contains_key(M, 'q'), M the value read
+// as WriteJSONDynMembership reads it, NULL where it is not an object. It
+// implements dialect.JSONDynMembershipWriter.
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, _, nullableKey bool) error {
+	return d.writeFromJSONMembership(w, writeBase, path, func(readAs func(string) func() error) error {
+		return writeMapContainsKeyOf(w, readAs("MAP<STRING, STRING>"), writeKey, nullableKey)
+	})
+}
+
+// JSONMapKeyMembershipIsCall reports true: WriteJSONMapKeyMembership writes
+// map_contains_key(...). It implements dialect.JSONMapKeyMembershipCall.
+func (d *Dialect) JSONMapKeyMembershipIsCall() bool { return true }
+
+// writeFromJSONMembership calls write with readAs, which returns the writer
+// of the value at path read with from_json as the type it is given, from the
+// root of the path or, after a list index, from the element, under the test
+// of the key after the index.
+func (d *Dialect) writeFromJSONMembership(w *strings.Builder, writeBase func() error, path []string, write func(readAs func(string) func() error) error) error {
+	lastIndex := -1
+	for i, segment := range path {
+		if _, ok := dialect.JSONPathIndexOf(segment); ok {
+			lastIndex = i
+		}
+	}
+	if lastIndex == len(path)-1 && lastIndex >= 0 {
+		return fmt.Errorf("%w: membership in a JSON value at a list index", dialect.ErrUnsupportedFeature)
+	}
+	root, keys := writeBase, path
+	if lastIndex >= 0 {
+		readPath := func(p []string) func() error {
+			return func() error {
+				w.WriteString("get_json_object(")
+				if err := writeBase(); err != nil {
+					return err
+				}
+				w.WriteString(", '$")
+				dialect.WriteJSONPathString(w, p, escapeJSONFieldName)
+				w.WriteString("')")
+				return nil
+			}
+		}
+		root, keys = readPath(path[:lastIndex+1]), path[lastIndex+1:]
+		w.WriteString("CASE WHEN ")
+		if err := readPath(path[:lastIndex+2])(); err != nil {
+			return err
+		}
+		w.WriteString(" IS NOT NULL THEN ")
+		defer w.WriteString(" END")
+	}
+	for _, key := range keys {
+		if !dialect.IsJSONPathKey(key) {
+			return fmt.Errorf("%w: spark: JSON key %q in a from_json schema must be a plain name", dialect.ErrInvalidJSONPathKey, key)
+		}
+	}
+	readAs := func(typ string) func() error {
+		return func() error { return writeFromJSONAs(w, root, keys, typ) }
+	}
+	return write(readAs)
+}
+
+// writeFromJSONAs writes from_json(root, 'STRUCT<`a`: ... typ>').`a`..., and
+// from_json(root, 'typ') for no keys; the keys are plain names.
+func writeFromJSONAs(w *strings.Builder, writeRoot func() error, keys []string, typ string) error {
+	schema := typ
+	for i := len(keys) - 1; i >= 0; i-- {
+		schema = "STRUCT<`" + keys[i] + "`: " + schema + ">"
+	}
+	w.WriteString("from_json(")
+	if err := writeRoot(); err != nil {
+		return err
+	}
+	w.WriteString(", '")
+	w.WriteString(schema)
+	w.WriteString("'")
+	if len(keys) > 0 {
+		writeCorruptRecordOption(w, keys[0])
+	}
+	w.WriteString(")")
+	for _, key := range keys {
+		w.WriteString(".`")
+		w.WriteString(key)
+		w.WriteString("`")
+	}
+	return nil
+}
+
+// writeArrayContains writes array_contains(A, key).
+func writeArrayContains(w *strings.Builder, writeA, writeKey func() error) error {
+	w.WriteString("array_contains(")
+	if err := writeA(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	if err := writeKey(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// writeMapContainsKeyOf writes map_contains_key(M, k) and, where nullableKey,
+// COALESCE(map_contains_key(M, k), CASE WHEN M IS NOT NULL THEN FALSE END):
+// a NULL key, a NULL column, is in no map, while M stays NULL where the
+// value is not an object.
+func writeMapContainsKeyOf(w *strings.Builder, writeM, writeKey func() error, nullableKey bool) error {
+	if nullableKey {
+		w.WriteString("COALESCE(")
+		if err := writeMapContainsKeyOf(w, writeM, writeKey, false); err != nil {
+			return err
+		}
+		w.WriteString(", CASE WHEN ")
+		if err := writeM(); err != nil {
+			return err
+		}
+		w.WriteString(" IS NOT NULL THEN FALSE END)")
+		return nil
+	}
+	w.WriteString("map_contains_key(")
+	if err := writeM(); err != nil {
+		return err
+	}
+	w.WriteString(", ")
+	if err := writeKey(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// corruptRecordField is the default of spark.sql.columnNameOfCorruptRecord.
+const corruptRecordField = "_corrupt_record"
+
+// writeCorruptRecordOption writes the third argument of a from_json whose
+// struct schema's outermost field is named first, where that name is
+// _corrupt_record: , map('columnNameOfCorruptRecord', '-'). from_json takes
+// such a field for the column of corrupt records, and refuses the schema
+// unless it is a nullable STRING; the option names that column -, which is
+// no key (conformance SPEC.md, "has() on BigQuery and Spark",
+// _corrupt_record). A field of that name deeper in the schema takes none.
+func writeCorruptRecordOption(w *strings.Builder, first string) {
+	if first == corruptRecordField {
+		w.WriteString(", map('columnNameOfCorruptRecord', '-')")
+	}
+}
+
+// WriteJSONLoopElementObjectTest returns dialect.ErrUnsupportedFeature. It
+// implements dialect.JSONLoopElementTestWriter. The elements of a JSON list
+// are read through from_json(..., 'ARRAY<STRING>'), which gives an element
+// that is a string holding JSON text as that text, as it gives an object, so
+// has() of a key of the element cannot tell them apart, where CEL fails on
+// the string (conformance SPEC.md, "has() on BigQuery and Spark").
+func (d *Dialect) WriteJSONLoopElementObjectTest(_ *strings.Builder, _ string) error {
+	return fmt.Errorf("%w: has() of a key of the element of a comprehension over a JSON list", dialect.ErrUnsupportedFeature)
+}
+
+// WriteJSONLoopElementMembership returns dialect.ErrUnsupportedFeature. It
+// implements dialect.JSONLoopElementMembershipWriter: the elements of a JSON
+// list are read as ARRAY<STRING>, which gives a string holding JSON text as
+// it gives an array or an object, so membership in the element cannot tell
+// them apart, where CEL fails on the string.
+func (d *Dialect) WriteJSONLoopElementMembership(_ *strings.Builder, _ string, _, _ func() error, _, _ bool) error {
+	return fmt.Errorf("%w: membership in the element of a comprehension over a JSON list", dialect.ErrUnsupportedFeature)
+}
+
 // writeFromJSONExistence writes map_contains_key(from_json(root, '<schema>')
 // .`a`..., 'last'), parent the keys from root to the object tested, none of
 // them a list index.
@@ -513,7 +710,9 @@ func writeFromJSONExistence(w *strings.Builder, d *Dialect, parent []string, las
 	}
 	w.WriteString(", '")
 	w.WriteString(schema)
-	w.WriteString("')")
+	w.WriteString("'")
+	writeCorruptRecordOption(w, parent[0])
+	w.WriteString(")")
 	for _, segment := range parent {
 		w.WriteString(".`")
 		w.WriteString(segment)
@@ -1016,6 +1215,28 @@ func (d *Dialect) WriteComprehensionNotExists(w *strings.Builder, writeBody func
 // dialect.JSONIndexNullTestWriter.
 func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase func() error, path []string, index int64) error {
 	return writeVariantTest(w, "is_variant_null(", ")", writeBase, path, &index)
+}
+
+// WriteJSONNullTestOf writes is_variant_null(<variant>). It implements
+// dialect.JSONNullTestOfWriter.
+func (d *Dialect) WriteJSONNullTestOf(w *strings.Builder, _ bool, writeJSON func() error) error {
+	w.WriteString("is_variant_null(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteJSONValueNullTestOf writes schema_of_variant(<variant>) = 'VOID'. It
+// implements dialect.JSONValueNullTestOfWriter.
+func (d *Dialect) WriteJSONValueNullTestOf(w *strings.Builder, _ bool, writeJSON func() error) error {
+	w.WriteString("schema_of_variant(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(") = 'VOID'")
+	return nil
 }
 
 // WriteJSONNullTest writes is_variant_null(variant_get(parse_json(base),

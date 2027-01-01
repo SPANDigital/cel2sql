@@ -769,24 +769,24 @@
 
 - id: key_chains/in_field_field
   note: |-
-    Membership in a JSON list two fields into a dyn variable reads every step with ->, the last one too (SPEC.md, "JSON lists"): jsonb_array_elements_text(tree->'a'->'labels') on PostgreSQL. A library wrote tree->'a'->>'labels', text, which jsonb_array_elements_text does not take ("function jsonb_array_elements_text(text) does not exist", PostgreSQL 16 and 17). Rows 1 and 3 hold q.
+    Membership in a JSON list two fields into a dyn variable reads every step with ->, the last one too (SPEC.md, "JSON lists"): jsonb_array_elements_text(tree->'a'->'labels') on PostgreSQL. A library wrote tree->'a'->>'labels', text, which jsonb_array_elements_text does not take ("function jsonb_array_elements_text(text) does not exist", PostgreSQL 16 and 17). Rows 1 and 3 hold q. From v0.34.0 membership in a dyn value is a CASE on its JSON type, key membership for an object and element membership for a list, at the top too (SPEC.md, "JSON lists", "Membership in a dyn value"); the rows are the same.
   cel: |-
     "q" in tree.a.labels
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'->'labels')))
+      CASE jsonb_typeof(tree->'a'->'labels') WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'->'labels'))) WHEN 'object' THEN tree->'a'->'labels'->'q' IS NOT NULL END
     mysql: |-
-      JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.a.labels')
+      CASE JSON_TYPE(tree->'$.a.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.a.labels') WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(tree->'$.a.labels')) END
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE value = 'q')
+      CASE json_type(tree, '$.a.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE value = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE key = 'q') END
     duckdb: |-
-      EXISTS (SELECT 1 FROM json_each((tree->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q')
+      CASE json_type((tree->'a'->'labels')) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each((tree->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys((tree->'a'->'labels')), 'q') END
     bigquery: |-
-      'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')))
+      CASE JSON_TYPE(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels'))) WHEN 'object' THEN JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')['q'] IS NOT NULL END
     spark: |-
-      array_contains(from_json(get_json_object(tree, '$.a.labels'), 'ARRAY<STRING>'), 'q')
+      CASE WHEN from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels` IS NOT NULL THEN array_contains(from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels`, 'q') ELSE map_contains_key(from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: MAP<STRING, STRING>>>').`a`.`labels`, 'q') END
   error:
     dialects: [opensearch]
   rows:
@@ -795,24 +795,24 @@
 
 - id: key_chains/in_index_index
   note: |-
-    Membership in a JSON list reached by two keys by index: the SQL of "q" in tree.a.labels (key_chains/in_field_field; SPEC.md, "JSON key chains").
+    Membership in a JSON list reached by two keys by index: the SQL of "q" in tree.a.labels (key_chains/in_field_field; SPEC.md, "JSON key chains"). From v0.34.0 membership in a dyn value is a CASE on its JSON type, key membership for an object and element membership for a list, at the top too (SPEC.md, "JSON lists", "Membership in a dyn value"); the rows are the same.
   cel: |-
     "q" in tree["a"]["labels"]
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'->'labels')))
+      CASE jsonb_typeof(tree->'a'->'labels') WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'->'labels'))) WHEN 'object' THEN tree->'a'->'labels'->'q' IS NOT NULL END
     mysql: |-
-      JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.a.labels')
+      CASE JSON_TYPE(tree->'$.a.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.a.labels') WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(tree->'$.a.labels')) END
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE value = 'q')
+      CASE json_type(tree, '$.a.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE value = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE key = 'q') END
     duckdb: |-
-      EXISTS (SELECT 1 FROM json_each((tree->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q')
+      CASE json_type((tree->'a'->'labels')) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each((tree->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys((tree->'a'->'labels')), 'q') END
     bigquery: |-
-      'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')))
+      CASE JSON_TYPE(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels'))) WHEN 'object' THEN JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')['q'] IS NOT NULL END
     spark: |-
-      array_contains(from_json(get_json_object(tree, '$.a.labels'), 'ARRAY<STRING>'), 'q')
+      CASE WHEN from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels` IS NOT NULL THEN array_contains(from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels`, 'q') ELSE map_contains_key(from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: MAP<STRING, STRING>>>').`a`.`labels`, 'q') END
   error:
     dialects: [opensearch]
   rows:
@@ -821,24 +821,24 @@
 
 - id: key_chains/in_index_field_negated
   note: |-
-    Membership under a negation in a list reached by an index and a field is guarded as for the field chain, so that a missing list gives NULL (SPEC.md, "Missing keys and JSON null", "A list read from a JSON key"; SPEC.md, "JSON key chains"). Row 2's a.labels is empty; row 4 lacks it, and row 5 lacks a, where CEL fails.
+    Membership under a negation in a list reached by an index and a field is guarded as for the field chain, so that a missing list gives NULL (SPEC.md, "Missing keys and JSON null", "A list read from a JSON key"; SPEC.md, "JSON key chains"). Row 2's a.labels is empty; row 4 lacks it, and row 5 lacks a, where CEL fails. From v0.34.0 membership in a dyn value is a CASE on its JSON type, key membership for an object and element membership for a list, at the top too (SPEC.md, "JSON lists", "Membership in a dyn value"); the rows are the same.
   cel: |-
     !("q" in tree["a"].labels)
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      NOT (CASE WHEN tree->'a'->'labels' IS NOT NULL THEN COALESCE('q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'->'labels'))), FALSE) END)
+      NOT (CASE jsonb_typeof(tree->'a'->'labels') WHEN 'array' THEN COALESCE('q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'->'labels'))), FALSE) WHEN 'object' THEN tree->'a'->'labels'->'q' IS NOT NULL END)
     mysql: |-
-      NOT (JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.a.labels'))
+      NOT (CASE JSON_TYPE(tree->'$.a.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.a.labels') WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(tree->'$.a.labels')) END)
     sqlite: |-
-      NOT (CASE WHEN json_extract(tree, '$.a.labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE value = 'q') END)
+      NOT (CASE json_type(tree, '$.a.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE value = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE key = 'q') END)
     duckdb: |-
-      NOT (CASE WHEN (tree->'a'->'labels') IS NOT NULL THEN EXISTS (SELECT 1 FROM json_each((tree->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q') END)
+      NOT (CASE json_type((tree->'a'->'labels')) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each((tree->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys((tree->'a'->'labels')), 'q') END)
     bigquery: |-
-      NOT (CASE WHEN JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels') IS NOT NULL THEN COALESCE('q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels'))), FALSE) END)
+      NOT (CASE JSON_TYPE(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')) WHEN 'array' THEN COALESCE('q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels'))), FALSE) WHEN 'object' THEN JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')['q'] IS NOT NULL END)
     spark: |-
-      NOT (CASE WHEN get_json_object(tree, '$.a.labels') IS NOT NULL THEN COALESCE(array_contains(from_json(get_json_object(tree, '$.a.labels'), 'ARRAY<STRING>'), 'q'), FALSE) END)
+      NOT (CASE WHEN from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels` IS NOT NULL THEN COALESCE(array_contains(from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels`, 'q'), FALSE) ELSE map_contains_key(from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: MAP<STRING, STRING>>>').`a`.`labels`, 'q') END)
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
@@ -848,24 +848,24 @@
 
 - id: key_chains/in_schema_index_field
   note: |-
-    Membership in a list reached by an index and a field on a jsonb column: the SQL of "gloss" in product.metadata.specs.finishes (SPEC.md, "JSON key chains"). Rows 1 and 2.
+    Membership in a list reached by an index and a field on a jsonb column: the SQL of "gloss" in product.metadata.specs.finishes (SPEC.md, "JSON key chains"). Rows 1 and 2. From v0.34.0 membership in a dyn value is a CASE on its JSON type, key membership for an object and element membership for a list, at the top too (SPEC.md, "JSON lists", "Membership in a dyn value"); the rows are the same.
   cel: |-
     "gloss" in product.metadata["specs"].finishes
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      'gloss' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'specs'->'finishes')))
+      CASE jsonb_typeof(product.metadata->'specs'->'finishes') WHEN 'array' THEN 'gloss' = ANY(ARRAY(SELECT jsonb_array_elements_text(product.metadata->'specs'->'finishes'))) WHEN 'object' THEN product.metadata->'specs'->'finishes'->'gloss' IS NOT NULL END
     mysql: |-
-      JSON_OVERLAPS(JSON_ARRAY('gloss'), product.metadata->'$.specs.finishes')
+      CASE JSON_TYPE(product.metadata->'$.specs.finishes') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('gloss'), product.metadata->'$.specs.finishes') WHEN 'OBJECT' THEN 'gloss' MEMBER OF(JSON_KEYS(product.metadata->'$.specs.finishes')) END
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.specs.finishes')) WHERE value = 'gloss')
+      CASE json_type(product.metadata, '$.specs.finishes') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.specs.finishes')) WHERE value = 'gloss') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.specs.finishes')) WHERE key = 'gloss') END
     duckdb: |-
-      EXISTS (SELECT 1 FROM json_each((product.metadata->'specs'->'finishes')) WHERE json_extract_string(value, '$') = 'gloss')
+      CASE json_type((product.metadata->'specs'->'finishes')) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each((product.metadata->'specs'->'finishes')) WHERE json_extract_string(value, '$') = 'gloss') WHEN 'OBJECT' THEN list_contains(json_keys((product.metadata->'specs'->'finishes')), 'gloss') END
     bigquery: |-
-      'gloss' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes')))
+      CASE JSON_TYPE(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes')) WHEN 'array' THEN 'gloss' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes'))) WHEN 'object' THEN JSON_QUERY(JSON_QUERY(product.metadata, '$.specs'), '$.finishes')['gloss'] IS NOT NULL END
     spark: |-
-      array_contains(from_json(get_json_object(product.metadata, '$.specs.finishes'), 'ARRAY<STRING>'), 'gloss')
+      CASE WHEN from_json(product.metadata, 'STRUCT<`specs`: STRUCT<`finishes`: ARRAY<STRING>>>').`specs`.`finishes` IS NOT NULL THEN array_contains(from_json(product.metadata, 'STRUCT<`specs`: STRUCT<`finishes`: ARRAY<STRING>>>').`specs`.`finishes`, 'gloss') ELSE map_contains_key(from_json(product.metadata, 'STRUCT<`specs`: STRUCT<`finishes`: MAP<STRING, STRING>>>').`specs`.`finishes`, 'gloss') END
   error:
     dialects: [opensearch]
   rows:
@@ -874,24 +874,24 @@
 
 - id: key_chains/in_schema_json_column_field_index
   note: |-
-    Membership in a list reached by a field and an index on a json column: json_array_elements_text on PostgreSQL (SPEC.md, "JSON key chains"). Rows 1 and 3.
+    Membership in a list reached by a field and an index on a json column: json_array_elements_text on PostgreSQL (SPEC.md, "JSON key chains"). Rows 1 and 3. From v0.34.0 membership in a dyn value is a CASE on its JSON type, key membership for an object and element membership for a list, at the top too (SPEC.md, "JSON lists", "Membership in a dyn value"); the rows are the same.
   cel: |-
     "q" in product.tree_json.a["labels"]
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      'q' = ANY(ARRAY(SELECT json_array_elements_text(product.tree_json->'a'->'labels')))
+      CASE json_typeof(product.tree_json->'a'->'labels') WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT json_array_elements_text(product.tree_json->'a'->'labels'))) WHEN 'object' THEN product.tree_json->'a'->'labels'->'q' IS NOT NULL END
     mysql: |-
-      JSON_OVERLAPS(JSON_ARRAY('q'), product.tree_json->'$.a.labels')
+      CASE JSON_TYPE(product.tree_json->'$.a.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), product.tree_json->'$.a.labels') WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(product.tree_json->'$.a.labels')) END
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(product.tree_json, '$.a.labels')) WHERE value = 'q')
+      CASE json_type(product.tree_json, '$.a.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.tree_json, '$.a.labels')) WHERE value = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.tree_json, '$.a.labels')) WHERE key = 'q') END
     duckdb: |-
-      EXISTS (SELECT 1 FROM json_each((product.tree_json->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q')
+      CASE json_type((product.tree_json->'a'->'labels')) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each((product.tree_json->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys((product.tree_json->'a'->'labels')), 'q') END
     bigquery: |-
-      'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.tree_json, '$.a'), '$.labels')))
+      CASE JSON_TYPE(JSON_QUERY(JSON_QUERY(product.tree_json, '$.a'), '$.labels')) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(product.tree_json, '$.a'), '$.labels'))) WHEN 'object' THEN JSON_QUERY(JSON_QUERY(product.tree_json, '$.a'), '$.labels')['q'] IS NOT NULL END
     spark: |-
-      array_contains(from_json(get_json_object(product.tree_json, '$.a.labels'), 'ARRAY<STRING>'), 'q')
+      CASE WHEN from_json(product.tree_json, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels` IS NOT NULL THEN array_contains(from_json(product.tree_json, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels`, 'q') ELSE map_contains_key(from_json(product.tree_json, 'STRUCT<`a`: STRUCT<`labels`: MAP<STRING, STRING>>>').`a`.`labels`, 'q') END
   error:
     dialects: [opensearch]
   rows:
@@ -1005,16 +1005,16 @@
 
 - id: key_chains/list_index_index_index
   note: |-
-    A list index after two keys by index is one more step of the path, as after the field chain (SPEC.md, "JSON lists", "An index"; SPEC.md, "JSON key chains"). Row 1's a.labels[0] is p; row 2's list is empty, where CEL fails. OpenSearch has no list index.
+    A list index after two keys by index is one more step of the path, as after the field chain (SPEC.md, "JSON lists", "An index"; SPEC.md, "JSON key chains"). Row 1's a.labels[0] is p; row 2's list is empty, where CEL fails. OpenSearch has no list index. From v0.34.0 a read at a list index that is the last step, or that is followed by another index, is made only where the list is an array, on PostgreSQL (jsonb) and MySQL (SPEC.md, "JSON key chains", "An index reads only a list"); the rows are the same.
   cel: |-
     tree["a"]["labels"][0] == "p"
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      tree->'a'->'labels'->>0 = 'p'
+      CASE WHEN jsonb_typeof(tree->'a'->'labels') = 'array' THEN tree->'a'->'labels'->>0 END = 'p'
     mysql: |-
-      tree->>'$.a.labels[0]' = 'p'
+      CASE WHEN JSON_TYPE(tree->'$.a.labels') = 'ARRAY' THEN tree->>'$.a.labels[0]' END = 'p'
     sqlite: |-
       json_extract(tree, '$.a.labels[0]') = 'p'
     duckdb: |-
@@ -1032,16 +1032,16 @@
 
 - id: key_chains/list_index_schema_index_field
   note: |-
-    A list index after an index and a field on a jsonb column: the SQL of product.metadata.specs.finishes[0] (SPEC.md, "JSON key chains"). Row 1.
+    A list index after an index and a field on a jsonb column: the SQL of product.metadata.specs.finishes[0] (SPEC.md, "JSON key chains"). Row 1. From v0.34.0 a read at a list index that is the last step, or that is followed by another index, is made only where the list is an array, on PostgreSQL (jsonb) and MySQL (SPEC.md, "JSON key chains", "An index reads only a list"); the rows are the same.
   cel: |-
     product.metadata["specs"].finishes[0] == "matte"
   env: product
   requires: [object-types, json]
   sql:
     postgresql: |-
-      product.metadata->'specs'->'finishes'->>0 = 'matte'
+      CASE WHEN jsonb_typeof(product.metadata->'specs'->'finishes') = 'array' THEN product.metadata->'specs'->'finishes'->>0 END = 'matte'
     mysql: |-
-      product.metadata->>'$.specs.finishes[0]' = 'matte'
+      CASE WHEN JSON_TYPE(product.metadata->'$.specs.finishes') = 'ARRAY' THEN product.metadata->>'$.specs.finishes[0]' END = 'matte'
     sqlite: |-
       json_extract(product.metadata, '$.specs.finishes[0]') = 'matte'
     duckdb: |-
@@ -1246,7 +1246,7 @@
 
 - id: key_chains/loop_has_index_field
   note: |-
-    An iteration variable that ranges over a JSON list of objects is a JSON value, so a key read from it by index is the key read as a field (SPEC.md, "JSON key chains", "Chains on loop elements"). has(i["sku"].code) is has(i.sku.code), json/json_array_objects_has_nested, over a repeated jsonb field whose elements are jsonb. Python wrote i->>'sku' ? 'code'. Row 2's code is JSON null, which is present; row 4's only item has no sku, where CEL fails.
+    An iteration variable that ranges over a JSON list of objects is a JSON value, so a key read from it by index is the key read as a field (SPEC.md, "JSON key chains", "Chains on loop elements"). has(i["sku"].code) is has(i.sku.code), json/json_array_objects_has_nested, over a repeated jsonb field whose elements are jsonb. Python wrote i->>'sku' ? 'code'. Row 2's code is JSON null, which is present; row 4's only item has no sku, where CEL fails. From v0.34.0 the SQLite test is made only where the json_each element is an object, i.type = 'object', and Spark fails with unsupported-dialect-feature, since it reads each element through ARRAY<STRING> and cannot tell an object from a string holding its text (SPEC.md, "JSON key chains", "has() on a loop element"); the rows are the same.
   cel: |-
     product.items.exists(i, has(i["sku"].code))
   env: product
@@ -1257,23 +1257,21 @@
     mysql: |-
       (SELECT COUNT(*) FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i WHERE JSON_CONTAINS_PATH(i.value, 'one', '$.sku.code')) > 0
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(product.items) AS i WHERE json_type(i.value, '$.sku.code') IS NOT NULL)
+      EXISTS (SELECT 1 FROM json_each(product.items) AS i WHERE CASE WHEN i.type = 'object' THEN json_type(i.value, '$.sku.code') IS NOT NULL END)
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i) WHERE json_exists(i, '$.sku.code'))
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE JSON_QUERY(i, '$.sku.code') IS NOT NULL)
-    spark: |-
-      exists(from_json(product.items, 'ARRAY<STRING>'), i -> map_contains_key(from_json(i, 'STRUCT<`sku`: MAP<STRING, STRING>>').`sku`, 'code'))
   error:
     kind: unsupported-dialect-feature
-    dialects: [opensearch]
+    dialects: [spark, opensearch]
   rows:
     dataset: product
     ids: [1, 2]
 
 - id: key_chains/loop_has_index_field_json_column
   note: |-
-    An iteration variable that ranges over a JSON list of objects is a JSON value, so a key read from it by index is the key read as a field (SPEC.md, "JSON key chains", "Chains on loop elements"). As key_chains/loop_has_index_field over a repeated json field: a chain of -> on PostgreSQL, as json/json_array_objects_has_nested_json_column.
+    An iteration variable that ranges over a JSON list of objects is a JSON value, so a key read from it by index is the key read as a field (SPEC.md, "JSON key chains", "Chains on loop elements"). As key_chains/loop_has_index_field over a repeated json field: a chain of -> on PostgreSQL, as json/json_array_objects_has_nested_json_column. From v0.34.0 the SQLite test is made only where the json_each element is an object, i.type = 'object', and Spark fails with unsupported-dialect-feature, since it reads each element through ARRAY<STRING> and cannot tell an object from a string holding its text (SPEC.md, "JSON key chains", "has() on a loop element"); the rows are the same.
   cel: |-
     product.parts.exists(p, has(p["sku"].code))
   env: product
@@ -1284,23 +1282,21 @@
     mysql: |-
       (SELECT COUNT(*) FROM JSON_TABLE(product.parts, '$[*]' COLUMNS(value JSON PATH '$')) AS p WHERE JSON_CONTAINS_PATH(p.value, 'one', '$.sku.code')) > 0
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(product.parts) AS p WHERE json_type(p.value, '$.sku.code') IS NOT NULL)
+      EXISTS (SELECT 1 FROM json_each(product.parts) AS p WHERE CASE WHEN p.type = 'object' THEN json_type(p.value, '$.sku.code') IS NOT NULL END)
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.parts AS JSON[])) AS _t(p) WHERE json_exists(p, '$.sku.code'))
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.parts)) AS p WHERE JSON_QUERY(p, '$.sku.code') IS NOT NULL)
-    spark: |-
-      exists(from_json(product.parts, 'ARRAY<STRING>'), p -> map_contains_key(from_json(p, 'STRUCT<`sku`: MAP<STRING, STRING>>').`sku`, 'code'))
   error:
     kind: unsupported-dialect-feature
-    dialects: [opensearch]
+    dialects: [spark, opensearch]
   rows:
     dataset: product
     ids: [1, 2]
 
 - id: key_chains/loop_has_dyn_index_field
   note: |-
-    An iteration variable that ranges over a JSON list of objects is a JSON value, so a key read from it by index is the key read as a field (SPEC.md, "JSON key chains", "Chains on loop elements"). Over a dyn list one key into a jsonb column: the SQL of json/json_dyn_list_objects_has_nested.
+    An iteration variable that ranges over a JSON list of objects is a JSON value, so a key read from it by index is the key read as a field (SPEC.md, "JSON key chains", "Chains on loop elements"). Over a dyn list one key into a jsonb column: the SQL of json/json_dyn_list_objects_has_nested. From v0.34.0 the SQLite test is made only where the json_each element is an object, i.type = 'object', and Spark fails with unsupported-dialect-feature, since it reads each element through ARRAY<STRING> and cannot tell an object from a string holding its text (SPEC.md, "JSON key chains", "has() on a loop element"); the rows are the same.
   cel: |-
     product.metadata.variants.exists(v, has(v["sku"].code))
   env: product
@@ -1311,16 +1307,14 @@
     mysql: |-
       (SELECT COUNT(*) FROM JSON_TABLE(product.metadata->>'$.variants', '$[*]' COLUMNS(value JSON PATH '$')) AS v WHERE JSON_CONTAINS_PATH(v.value, 'one', '$.sku.code')) > 0
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.variants')) AS v WHERE json_type(v.value, '$.sku.code') IS NOT NULL)
+      EXISTS (SELECT 1 FROM json_each(json_extract(product.metadata, '$.variants')) AS v WHERE CASE WHEN v.type = 'object' THEN json_type(v.value, '$.sku.code') IS NOT NULL END)
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.metadata->'variants' AS JSON[])) AS _t(v) WHERE json_exists(v, '$.sku.code'))
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(product.metadata, '$.variants'))) AS v WHERE JSON_QUERY(v, '$.sku.code') IS NOT NULL)
-    spark: |-
-      exists(from_json(get_json_object(product.metadata, '$.variants'), 'ARRAY<STRING>'), v -> map_contains_key(from_json(v, 'STRUCT<`sku`: MAP<STRING, STRING>>').`sku`, 'code'))
   error:
     kind: unsupported-dialect-feature
-    dialects: [opensearch]
+    dialects: [spark, opensearch]
   rows:
     dataset: product
     ids: [1, 2]
@@ -1524,24 +1518,24 @@
 
 - id: key_chains/loop_tree_in_field_field
   note: |-
-    Membership in a JSON list two fields into the element of a list of objects reads the list with -> at every step, as on a column (key_chains/in_field_field), with the iteration variable in place of the column. tree.rows is a list of objects on rows 1 to 4 of people (fixtures/datasets.yaml). Row 1's element holds q.
+    Membership in a JSON list two fields into the element of a list of objects reads the list with -> at every step, as on a column (key_chains/in_field_field), with the iteration variable in place of the column. tree.rows is a list of objects on rows 1 to 4 of people (fixtures/datasets.yaml). Row 1's element holds q. From v0.34.0 membership in a dyn value is a CASE on its JSON type, key membership for an object and element membership for a list, at the top too (SPEC.md, "JSON lists", "Membership in a dyn value"); the rows are the same.
   cel: |-
     tree.rows.exists(r, "q" in r.a.labels)
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r WHERE 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(r->'a'->'labels'))))
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r WHERE CASE jsonb_typeof(r->'a'->'labels') WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(r->'a'->'labels'))) WHEN 'object' THEN r->'a'->'labels'->'q' IS NOT NULL END)
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r WHERE JSON_OVERLAPS(JSON_ARRAY('q'), r.value->'$.a.labels')) > 0
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r WHERE CASE JSON_TYPE(r.value->'$.a.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), r.value->'$.a.labels') WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(r.value->'$.a.labels')) END) > 0
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows')) AS r WHERE EXISTS (SELECT 1 FROM json_each(json_extract(r.value, '$.a.labels')) WHERE value = 'q'))
+      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows')) AS r WHERE CASE json_type(r.value, '$.a.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(r.value, '$.a.labels')) WHERE value = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(r.value, '$.a.labels')) WHERE key = 'q') END)
     duckdb: |-
-      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE EXISTS (SELECT 1 FROM json_each((r->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q'))
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE CASE json_type((r->'a'->'labels')) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each((r->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys((r->'a'->'labels')), 'q') END)
     bigquery: |-
-      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE 'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(r, '$.a'), '$.labels'))))
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE CASE JSON_TYPE(JSON_QUERY(JSON_QUERY(r, '$.a'), '$.labels')) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(r, '$.a'), '$.labels'))) WHEN 'object' THEN JSON_QUERY(JSON_QUERY(r, '$.a'), '$.labels')['q'] IS NOT NULL END)
     spark: |-
-      exists(from_json(get_json_object(tree, '$.rows'), 'ARRAY<STRING>'), r -> array_contains(from_json(get_json_object(r, '$.a.labels'), 'ARRAY<STRING>'), 'q'))
+      exists(from_json(get_json_object(tree, '$.rows'), 'ARRAY<STRING>'), r -> CASE WHEN from_json(r, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels` IS NOT NULL THEN array_contains(from_json(r, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels`, 'q') ELSE map_contains_key(from_json(r, 'STRUCT<`a`: STRUCT<`labels`: MAP<STRING, STRING>>>').`a`.`labels`, 'q') END)
   error:
     dialects: [opensearch]
   rows:
@@ -1550,24 +1544,24 @@
 
 - id: key_chains/loop_tree_in_index_index
   note: |-
-    An iteration variable that ranges over a JSON list of objects is a JSON value, so a key read from it by index is the key read as a field (SPEC.md, "JSON key chains", "Chains on loop elements"). Membership in a list reached by two keys by index on the element: the SQL of key_chains/loop_tree_in_field_field.
+    An iteration variable that ranges over a JSON list of objects is a JSON value, so a key read from it by index is the key read as a field (SPEC.md, "JSON key chains", "Chains on loop elements"). Membership in a list reached by two keys by index on the element: the SQL of key_chains/loop_tree_in_field_field. From v0.34.0 membership in a dyn value is a CASE on its JSON type, key membership for an object and element membership for a list, at the top too (SPEC.md, "JSON lists", "Membership in a dyn value"); the rows are the same.
   cel: |-
     tree.rows.exists(r, "q" in r["a"]["labels"])
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r WHERE 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(r->'a'->'labels'))))
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r WHERE CASE jsonb_typeof(r->'a'->'labels') WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(r->'a'->'labels'))) WHEN 'object' THEN r->'a'->'labels'->'q' IS NOT NULL END)
     mysql: |-
-      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r WHERE JSON_OVERLAPS(JSON_ARRAY('q'), r.value->'$.a.labels')) > 0
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r WHERE CASE JSON_TYPE(r.value->'$.a.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), r.value->'$.a.labels') WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(r.value->'$.a.labels')) END) > 0
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows')) AS r WHERE EXISTS (SELECT 1 FROM json_each(json_extract(r.value, '$.a.labels')) WHERE value = 'q'))
+      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows')) AS r WHERE CASE json_type(r.value, '$.a.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(r.value, '$.a.labels')) WHERE value = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(r.value, '$.a.labels')) WHERE key = 'q') END)
     duckdb: |-
-      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE EXISTS (SELECT 1 FROM json_each((r->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q'))
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE CASE json_type((r->'a'->'labels')) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each((r->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys((r->'a'->'labels')), 'q') END)
     bigquery: |-
-      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE 'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(r, '$.a'), '$.labels'))))
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE CASE JSON_TYPE(JSON_QUERY(JSON_QUERY(r, '$.a'), '$.labels')) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(r, '$.a'), '$.labels'))) WHEN 'object' THEN JSON_QUERY(JSON_QUERY(r, '$.a'), '$.labels')['q'] IS NOT NULL END)
     spark: |-
-      exists(from_json(get_json_object(tree, '$.rows'), 'ARRAY<STRING>'), r -> array_contains(from_json(get_json_object(r, '$.a.labels'), 'ARRAY<STRING>'), 'q'))
+      exists(from_json(get_json_object(tree, '$.rows'), 'ARRAY<STRING>'), r -> CASE WHEN from_json(r, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels` IS NOT NULL THEN array_contains(from_json(r, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels`, 'q') ELSE map_contains_key(from_json(r, 'STRUCT<`a`: STRUCT<`labels`: MAP<STRING, STRING>>>').`a`.`labels`, 'q') END)
   error:
     dialects: [opensearch]
   rows:
@@ -2082,24 +2076,24 @@
 
 - id: key_chains/after_index_in
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). Membership in a JSON list reached through a list index, every step read by index. Row 1's rows[0].a.labels holds q. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). Membership in a JSON list reached through a list index, every step read by index. Row 1's rows[0].a.labels holds q. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals). From v0.34.0 membership in a dyn value is a CASE on its JSON type, key membership for an object and element membership for a list, at the top too (SPEC.md, "JSON lists", "Membership in a dyn value"); the rows are the same.
   cel: |-
     "q" in tree["rows"][0]["a"]["labels"]
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'rows'->0->'a'->'labels')))
+      CASE jsonb_typeof(tree->'rows'->0->'a'->'labels') WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'rows'->0->'a'->'labels'))) WHEN 'object' THEN tree->'rows'->0->'a'->'labels'->'q' IS NOT NULL END
     mysql: |-
-      JSON_OVERLAPS(JSON_ARRAY('q'), CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->'$.rows[0].a.labels' END)
+      CASE JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->'$.rows[0].a.labels' END) WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->'$.rows[0].a.labels' END) WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->'$.rows[0].a.labels' END)) END
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows[0].a.labels')) WHERE value = 'q')
+      CASE json_type(tree, '$.rows[0].a.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows[0].a.labels')) WHERE value = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows[0].a.labels')) WHERE key = 'q') END
     duckdb: |-
-      EXISTS (SELECT 1 FROM json_each((tree->'rows'->0->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q')
+      CASE json_type((tree->'rows'->0->'a'->'labels')) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each((tree->'rows'->0->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys((tree->'rows'->0->'a'->'labels')), 'q') END
     bigquery: |-
-      'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.rows[0].a.labels')))
+      CASE JSON_TYPE(JSON_QUERY(tree, '$.rows[0].a.labels')) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.rows[0].a.labels'))) WHEN 'object' THEN JSON_QUERY(tree, '$.rows[0].a.labels')['q'] IS NOT NULL END
     spark: |-
-      array_contains(from_json(get_json_object(tree, '$.rows[0].a.labels'), 'ARRAY<STRING>'), 'q')
+      CASE WHEN get_json_object(tree, '$.rows[0].a') IS NOT NULL THEN CASE WHEN from_json(get_json_object(tree, '$.rows[0]'), 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels` IS NOT NULL THEN array_contains(from_json(get_json_object(tree, '$.rows[0]'), 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels`, 'q') ELSE map_contains_key(from_json(get_json_object(tree, '$.rows[0]'), 'STRUCT<`a`: STRUCT<`labels`: MAP<STRING, STRING>>>').`a`.`labels`, 'q') END END
   error:
     dialects: [opensearch]
   rows:
@@ -2216,16 +2210,16 @@
 
 - id: key_chains/after_index_list_index
   note: |-
-    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). A second list index after the keys that follow the first. Row 1's rows[0].a.labels[0] is q. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals).
+    A list index is a step of the JSON path, kept as JSON, and the keys after it continue the path (SPEC.md, "JSON key chains", "A chain after a list index"). A second list index after the keys that follow the first. Row 1's rows[0].a.labels[0] is q. On MySQL the read is made only where JSON_TYPE(...->'$.<list>') is ARRAY: MySQL reads [0] of a value that is not an array as the value itself (SPEC.md, "A chain after a list index"; key_chains/after_index_not_array_equals). From v0.34.0 a read at a list index that is the last step, or that is followed by another index, is made only where the list is an array, on PostgreSQL (jsonb) and MySQL (SPEC.md, "JSON key chains", "An index reads only a list"); the rows are the same.
   cel: |-
     tree.rows[0].a.labels[0] == "q"
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      tree->'rows'->0->'a'->'labels'->>0 = 'q'
+      CASE WHEN jsonb_typeof(tree->'rows'->0->'a'->'labels') = 'array' THEN tree->'rows'->0->'a'->'labels'->>0 END = 'q'
     mysql: |-
-      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[0].a.labels[0]' END = 'q'
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' AND JSON_TYPE(tree->'$.rows[0].a.labels') = 'ARRAY' THEN tree->>'$.rows[0].a.labels[0]' END = 'q'
     sqlite: |-
       json_extract(tree, '$.rows[0].a.labels[0]') = 'q'
     duckdb: |-
@@ -2558,24 +2552,24 @@
 
 - id: key_chains/paren_in
   note: |-
-    Parentheses carry no meaning: a chain in parentheses gives exactly the SQL of the chain without them (SPEC.md, "JSON key chains", "Parentheses"). CEL's parser keeps no trace of them in the syntax tree. "q" in (tree["a"]).labels is "q" in tree.a.labels (key_chains/in_field_field). Rows 1 and 3.
+    Parentheses carry no meaning: a chain in parentheses gives exactly the SQL of the chain without them (SPEC.md, "JSON key chains", "Parentheses"). CEL's parser keeps no trace of them in the syntax tree. "q" in (tree["a"]).labels is "q" in tree.a.labels (key_chains/in_field_field). Rows 1 and 3. From v0.34.0 membership in a dyn value is a CASE on its JSON type, key membership for an object and element membership for a list, at the top too (SPEC.md, "JSON lists", "Membership in a dyn value"); the rows are the same.
   cel: |-
     "q" in (tree["a"]).labels
   env: default
   requires: [json]
   sql:
     postgresql: |-
-      'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'->'labels')))
+      CASE jsonb_typeof(tree->'a'->'labels') WHEN 'array' THEN 'q' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'->'labels'))) WHEN 'object' THEN tree->'a'->'labels'->'q' IS NOT NULL END
     mysql: |-
-      JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.a.labels')
+      CASE JSON_TYPE(tree->'$.a.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('q'), tree->'$.a.labels') WHEN 'OBJECT' THEN 'q' MEMBER OF(JSON_KEYS(tree->'$.a.labels')) END
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE value = 'q')
+      CASE json_type(tree, '$.a.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE value = 'q') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a.labels')) WHERE key = 'q') END
     duckdb: |-
-      EXISTS (SELECT 1 FROM json_each((tree->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q')
+      CASE json_type((tree->'a'->'labels')) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each((tree->'a'->'labels')) WHERE json_extract_string(value, '$') = 'q') WHEN 'OBJECT' THEN list_contains(json_keys((tree->'a'->'labels')), 'q') END
     bigquery: |-
-      'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')))
+      CASE JSON_TYPE(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')) WHEN 'array' THEN 'q' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels'))) WHEN 'object' THEN JSON_QUERY(JSON_QUERY(tree, '$.a'), '$.labels')['q'] IS NOT NULL END
     spark: |-
-      array_contains(from_json(get_json_object(tree, '$.a.labels'), 'ARRAY<STRING>'), 'q')
+      CASE WHEN from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels` IS NOT NULL THEN array_contains(from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: ARRAY<STRING>>>').`a`.`labels`, 'q') ELSE map_contains_key(from_json(tree, 'STRUCT<`a`: STRUCT<`labels`: MAP<STRING, STRING>>>').`a`.`labels`, 'q') END
   error:
     dialects: [opensearch]
   rows:
@@ -2978,7 +2972,7 @@
 
 - id: key_chains/loop_not_has_index_field
   note: |-
-    In CEL has(e.f) is an error unless e is a map or a message (cel-spec, langdef.md, Field Selection), and selecting a.b from a row whose tree lacks a, or is NULL, fails before has() runs. So has(tree.a.b) fails where a is missing, a number, a string or JSON null, and where tree is NULL, and neither has() nor !has() selects such a row (SPEC.md, "JSON key chains", "has() where CEL fails"). !has() on the element of a list of objects takes the guard with the iteration variable in place of the column. Rows 1 and 5 have an item whose sku has no code; row 4's only item and row 6's items have no sku, where CEL fails, and the unguarded NOT selected them.
+    In CEL has(e.f) is an error unless e is a map or a message (cel-spec, langdef.md, Field Selection), and selecting a.b from a row whose tree lacks a, or is NULL, fails before has() runs. So has(tree.a.b) fails where a is missing, a number, a string or JSON null, and where tree is NULL, and neither has() nor !has() selects such a row (SPEC.md, "JSON key chains", "has() where CEL fails"). !has() on the element of a list of objects takes the guard with the iteration variable in place of the column. Rows 1 and 5 have an item whose sku has no code; row 4's only item and row 6's items have no sku, where CEL fails, and the unguarded NOT selected them. From v0.34.0 the SQLite test is made only where the json_each element is an object, i.type = 'object', and Spark fails with unsupported-dialect-feature, since it reads each element through ARRAY<STRING> and cannot tell an object from a string holding its text (SPEC.md, "JSON key chains", "has() on a loop element"); the rows are the same.
   cel: |-
     product.items.exists(i, !has(i["sku"].code))
   env: product
@@ -2989,16 +2983,1513 @@
     mysql: |-
       (SELECT COUNT(*) FROM JSON_TABLE(product.items, '$[*]' COLUMNS(value JSON PATH '$')) AS i WHERE NOT (CASE WHEN JSON_TYPE(i.value->'$.sku') = 'OBJECT' THEN JSON_CONTAINS_PATH(i.value, 'one', '$.sku.code') END)) > 0
     sqlite: |-
-      EXISTS (SELECT 1 FROM json_each(product.items) AS i WHERE NOT (CASE WHEN json_type(i.value, '$.sku') = 'object' THEN json_type(i.value, '$.sku.code') IS NOT NULL END))
+      EXISTS (SELECT 1 FROM json_each(product.items) AS i WHERE NOT (CASE WHEN i.type = 'object' AND json_type(i.value, '$.sku') = 'object' THEN json_type(i.value, '$.sku.code') IS NOT NULL END))
     duckdb: |-
       EXISTS (SELECT 1 FROM UNNEST(CAST(product.items AS JSON[])) AS _t(i) WHERE NOT (CASE WHEN json_type(i->'sku') = 'OBJECT' THEN json_exists(i, '$.sku.code') END))
     bigquery: |-
       EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(product.items)) AS i WHERE NOT (CASE WHEN JSON_TYPE(JSON_QUERY(i, '$.sku')) = 'object' THEN JSON_QUERY(i, '$.sku.code') IS NOT NULL END))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: product
+    ids: [1, 5]
+
+- id: key_chains/has_equals_false
+  note: |-
+    has() compared with false at the top (SPEC.md, "Comparisons with true and false", and "JSON key chains", "has() where CEL fails"). has(tree.a.b) is true on rows 1 to 3 of people, whose a holds b (JSON null on row 3), false on row 4, whose a has no b, and an error on rows 5 to 10 and on every row whose tree is NULL: a is missing on row 5, the number 5 on row 6, the string {"b":null} on row 7 and JSON null on row 8, and tree is a list and a string on rows 9 and 10 (cel-go v0.33.4 with cel.EnableErrorOnBadPresenceTest). has() is the operand of ==, not at the top, and takes the guarded form, NULL where CEL fails; at the top == false is IS FALSE, which is FALSE for NULL, so row 4 alone is selected. The unguarded form is FALSE on rows 5 to 10, and on PostgreSQL and SQLite on every row whose tree is NULL, and IS FALSE of it selected them (PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite 3.51, DuckDB 1.4.5, 1.5.6 and 2.0.0).
+  cel: has(tree.a.b) == false
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END IS FALSE
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.a.b') END IS FALSE
+    sqlite: |-
+      CASE WHEN json_type(tree, '$.a') = 'object' THEN json_type(tree, '$.a.b') IS NOT NULL END IS FALSE
+    duckdb: |-
+      CASE WHEN json_type(tree->'a') = 'OBJECT' THEN json_exists(tree, '$.a.b') END IS FALSE
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.a')) = 'object' THEN JSON_QUERY(tree, '$.a.b') IS NOT NULL END IS FALSE
     spark: |-
-      exists(from_json(product.items, 'ARRAY<STRING>'), i -> NOT map_contains_key(from_json(i, 'STRUCT<`sku`: MAP<STRING, STRING>>').`sku`, 'code'))
+      map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') IS FALSE
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: key_chains/has_equals_true
+  note: |-
+    has() compared with true at the top: IS TRUE of the guarded form (SPEC.md, "Comparisons with true and false"). has(tree.a.b) is true on rows 1 to 3 of people, whose a holds b (JSON null on row 3), false on row 4, whose a has no b, and an error on rows 5 to 10 and on every row whose tree is NULL: a is missing on row 5, the number 5 on row 6, the string {"b":null} on row 7 and JSON null on row 8, and tree is a list and a string on rows 9 and 10 (cel-go v0.33.4 with cel.EnableErrorOnBadPresenceTest).
+  cel: has(tree.a.b) == true
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END IS TRUE
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.a.b') END IS TRUE
+    sqlite: |-
+      CASE WHEN json_type(tree, '$.a') = 'object' THEN json_type(tree, '$.a.b') IS NOT NULL END IS TRUE
+    duckdb: |-
+      CASE WHEN json_type(tree->'a') = 'OBJECT' THEN json_exists(tree, '$.a.b') END IS TRUE
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.a')) = 'object' THEN JSON_QUERY(tree, '$.a.b') IS NOT NULL END IS TRUE
+    spark: |-
+      map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') IS TRUE
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: key_chains/has_not_equals_true
+  note: |-
+    has() compared with true by != (SPEC.md, "Comparisons with true and false"): (e) != TRUE of the guarded form, NULL where CEL fails. IS NOT TRUE of it, or of the unguarded form, selected rows 5 to 8 and every row whose tree is NULL, where CEL fails; so did NOT (e IS TRUE). has(tree.a.b) is true on rows 1 to 3 of people, whose a holds b (JSON null on row 3), false on row 4, whose a has no b, and an error on rows 5 to 10 and on every row whose tree is NULL: a is missing on row 5, the number 5 on row 6, the string {"b":null} on row 7 and JSON null on row 8, and tree is a list and a string on rows 9 and 10 (cel-go v0.33.4 with cel.EnableErrorOnBadPresenceTest).
+  cel: has(tree.a.b) != true
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END) != TRUE
+    mysql: |-
+      (CASE WHEN JSON_TYPE(tree->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.a.b') END) != TRUE
+    sqlite: |-
+      (CASE WHEN json_type(tree, '$.a') = 'object' THEN json_type(tree, '$.a.b') IS NOT NULL END) != TRUE
+    duckdb: |-
+      (CASE WHEN json_type(tree->'a') = 'OBJECT' THEN json_exists(tree, '$.a.b') END) != TRUE
+    bigquery: |-
+      (CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.a')) = 'object' THEN JSON_QUERY(tree, '$.a.b') IS NOT NULL END) != TRUE
+    spark: |-
+      (map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b')) != TRUE
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: key_chains/has_not_equals_false
+  note: |-
+    has() compared with false by !=: (e) != FALSE of the guarded form. IS NOT FALSE of it is true where it is NULL, and selected every row where CEL fails (SPEC.md, "Comparisons with true and false"). has(tree.a.b) is true on rows 1 to 3 of people, whose a holds b (JSON null on row 3), false on row 4, whose a has no b, and an error on rows 5 to 10 and on every row whose tree is NULL: a is missing on row 5, the number 5 on row 6, the string {"b":null} on row 7 and JSON null on row 8, and tree is a list and a string on rows 9 and 10 (cel-go v0.33.4 with cel.EnableErrorOnBadPresenceTest).
+  cel: has(tree.a.b) != false
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END) != FALSE
+    mysql: |-
+      (CASE WHEN JSON_TYPE(tree->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.a.b') END) != FALSE
+    sqlite: |-
+      (CASE WHEN json_type(tree, '$.a') = 'object' THEN json_type(tree, '$.a.b') IS NOT NULL END) != FALSE
+    duckdb: |-
+      (CASE WHEN json_type(tree->'a') = 'OBJECT' THEN json_exists(tree, '$.a.b') END) != FALSE
+    bigquery: |-
+      (CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.a')) = 'object' THEN JSON_QUERY(tree, '$.a.b') IS NOT NULL END) != FALSE
+    spark: |-
+      (map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b')) != FALSE
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: key_chains/has_equals_false_negated
+  note: |-
+    ! of has() compared with false. Away from the top == false is (e) = FALSE (SPEC.md, "Comparisons with true and false"), and has() is guarded. NOT (e IS FALSE) selected every row where CEL fails. has(tree.a.b) is true on rows 1 to 3 of people, whose a holds b (JSON null on row 3), false on row 4, whose a has no b, and an error on rows 5 to 10 and on every row whose tree is NULL: a is missing on row 5, the number 5 on row 6, the string {"b":null} on row 7 and JSON null on row 8, and tree is a list and a string on rows 9 and 10 (cel-go v0.33.4 with cel.EnableErrorOnBadPresenceTest).
+  cel: '!(has(tree.a.b) == false)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT ((CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END) = FALSE)
+    mysql: |-
+      NOT ((CASE WHEN JSON_TYPE(tree->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.a.b') END) = FALSE)
+    sqlite: |-
+      NOT ((CASE WHEN json_type(tree, '$.a') = 'object' THEN json_type(tree, '$.a.b') IS NOT NULL END) = FALSE)
+    duckdb: |-
+      NOT ((CASE WHEN json_type(tree->'a') = 'OBJECT' THEN json_exists(tree, '$.a.b') END) = FALSE)
+    bigquery: |-
+      NOT ((CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.a')) = 'object' THEN JSON_QUERY(tree, '$.a.b') IS NOT NULL END) = FALSE)
+    spark: |-
+      NOT ((map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b')) = FALSE)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: key_chains/has_equals_null
+  note: |-
+    has() is a bool, and CEL's type checker has no == of a bool and null (cel-go: "found no matching overload for '_==_' applied to '(bool, null)'"). A port that writes e IS NULL for == null would select every row where has() is NULL, which the guard makes every row where CEL fails (SPEC.md, "JSON key chains", "has() inside an expression").
+  cel: has(tree.a.b) == null
+  env: default
+  requires: [json, type-check]
+  error:
+    kind: compile-error
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/has_not_equals_null
+  note: |-
+    != null of has() does not type-check either (cel-go: "found no matching overload for '_!=_' applied to '(bool, null)'"); e IS NOT NULL of the guarded form would select rows 1 to 4, and of the unguarded form rows 1 to 8 (SPEC.md, "JSON key chains", "has() inside an expression").
+  cel: has(tree.a.b) != null
+  env: default
+  requires: [json, type-check]
+  error:
+    kind: compile-error
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/has_conditional
+  note: |-
+    has() as the condition of a conditional (SPEC.md, "Conditionals", and "JSON key chains", "has() where CEL fails"): the guarded form, whose NULL takes no branch of CASE c WHEN TRUE ... WHEN FALSE ... END, so the conditional is NULL where CEL fails. With the unguarded form rows 5 to 8 took the FALSE branch and were selected. has(tree.a.b) is true on rows 1 to 3 of people, whose a holds b (JSON null on row 3), false on row 4, whose a has no b, and an error on rows 5 to 10 and on every row whose tree is NULL: a is missing on row 5, the number 5 on row 6, the string {"b":null} on row 7 and JSON null on row 8, and tree is a list and a string on rows 9 and 10 (cel-go v0.33.4 with cel.EnableErrorOnBadPresenceTest).
+  cel: |-
+    (has(tree.a.b) ? "y" : "n") == "n"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (CASE CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+    mysql: |-
+      (CASE CASE WHEN JSON_TYPE(tree->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.a.b') END WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+    sqlite: |-
+      (CASE CASE WHEN json_type(tree, '$.a') = 'object' THEN json_type(tree, '$.a.b') IS NOT NULL END WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+    duckdb: |-
+      (CASE CASE WHEN json_type(tree->'a') = 'OBJECT' THEN json_exists(tree, '$.a.b') END WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+    bigquery: |-
+      (CASE CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.a')) = 'object' THEN JSON_QUERY(tree, '$.a.b') IS NOT NULL END WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+    spark: |-
+      (CASE map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') WHEN TRUE THEN 'y' WHEN FALSE THEN 'n' END) = 'n'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: key_chains/has_in_list
+  note: |-
+    has() as the value sought in a literal list of bools (SPEC.md, "JSON key chains", "has() inside an expression"): the guarded form, NULL where CEL fails, and = ANY, IN and array_contains are NULL for a NULL value. has(tree.a.b) is true on rows 1 to 3 of people, whose a holds b (JSON null on row 3), false on row 4, whose a has no b, and an error on rows 5 to 10 and on every row whose tree is NULL: a is missing on row 5, the number 5 on row 6, the string {"b":null} on row 7 and JSON null on row 8, and tree is a list and a string on rows 9 and 10 (cel-go v0.33.4 with cel.EnableErrorOnBadPresenceTest). MySQL is not asserted: a CASE of it is an integer to JSON_ARRAY and MEMBER OF, [0] and not [false], so JSON_OVERLAPS(JSON_ARRAY(CASE WHEN ... END), JSON_ARRAY(FALSE)) is 0 where has() is false (8.0 and 8.4), and the suite gives no form for a bool in a list there.
+  cel: has(tree.a.b) in [false]
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END = ANY(ARRAY[FALSE])
+    sqlite: |-
+      CASE WHEN json_type(tree, '$.a') = 'object' THEN json_type(tree, '$.a.b') IS NOT NULL END IN (SELECT value FROM json_each(json_array(FALSE)))
+    duckdb: |-
+      CASE WHEN json_type(tree->'a') = 'OBJECT' THEN json_exists(tree, '$.a.b') END = ANY([FALSE])
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.a')) = 'object' THEN JSON_QUERY(tree, '$.a.b') IS NOT NULL END IN UNNEST([FALSE])
+    spark: |-
+      array_contains(array(FALSE), map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b'))
+  unsupported:
+    mysql: A CASE is an integer to JSON_ARRAY and MEMBER OF on MySQL, and the suite gives no form for a bool in a list there.
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: key_chains/not_has_or_has
+  note: |-
+    !has() under ||, beside a has() that may hold where the first fails (SPEC.md, "JSON key chains", "has() inside an expression"). In CEL true || error is true, so row 5, which lacks a and holds z, is selected; error || false is an error, so rows 6 to 8, whose a is not an object and which have no z, are not. Both operands are at the top, under OR, and the first is under NOT, so it takes the guarded form; has(tree.z) keeps its form at the top. has(tree.a.b) is true on rows 1 to 3 of people, whose a holds b (JSON null on row 3), false on row 4, whose a has no b, and an error on rows 5 to 10 and on every row whose tree is NULL: a is missing on row 5, the number 5 on row 6, the string {"b":null} on row 7 and JSON null on row 8, and tree is a list and a string on rows 9 and 10 (cel-go v0.33.4 with cel.EnableErrorOnBadPresenceTest).
+  cel: '!has(tree.a.b) || has(tree.z)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END) OR tree->'z' IS NOT NULL
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(tree->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.a.b') END) OR JSON_CONTAINS_PATH(tree, 'one', '$.z')
+    sqlite: |-
+      NOT (CASE WHEN json_type(tree, '$.a') = 'object' THEN json_type(tree, '$.a.b') IS NOT NULL END) OR json_type(tree, '$.z') IS NOT NULL
+    duckdb: |-
+      NOT (CASE WHEN json_type(tree->'a') = 'OBJECT' THEN json_exists(tree, '$.a.b') END) OR json_exists(tree, '$.z')
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.a')) = 'object' THEN JSON_QUERY(tree, '$.a.b') IS NOT NULL END) OR JSON_QUERY(tree, '$.z') IS NOT NULL
+    spark: |-
+      NOT map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') OR array_contains(json_object_keys(tree), 'z')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [4, 5]
+
+- id: key_chains/has_and_has_negated
+  note: |-
+    ! of two has() joined by && (SPEC.md, "JSON key chains", "has() inside an expression"). In CEL error && false is false, so !(...) is true on rows 6 to 8, whose a is not an object and which have no z: each has() is guarded, and NULL AND FALSE is FALSE. On row 5, which lacks a and holds z, the && is an error, and the NULL AND TRUE is NULL; on rows 9 and 10, where tree is not an object, both are NULL. Unguarded, has(tree.a.b) was FALSE on row 5, and NOT of the && selected it. has(tree.a.b) is true on rows 1 to 3 of people, whose a holds b (JSON null on row 3), false on row 4, whose a has no b, and an error on rows 5 to 10 and on every row whose tree is NULL: a is missing on row 5, the number 5 on row 6, the string {"b":null} on row 7 and JSON null on row 8, and tree is a list and a string on rows 9 and 10 (cel-go v0.33.4 with cel.EnableErrorOnBadPresenceTest).
+  cel: '!(has(tree.a.b) && has(tree.z))'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END AND CASE WHEN jsonb_typeof(tree) = 'object' THEN tree->'z' IS NOT NULL END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(tree->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.a.b') END AND CASE WHEN JSON_TYPE(tree) = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.z') END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(tree, '$.a') = 'object' THEN json_type(tree, '$.a.b') IS NOT NULL END AND CASE WHEN json_type(tree) = 'object' THEN json_type(tree, '$.z') IS NOT NULL END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(tree->'a') = 'OBJECT' THEN json_exists(tree, '$.a.b') END AND CASE WHEN json_type(tree) = 'OBJECT' THEN json_exists(tree, '$.z') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.a')) = 'object' THEN JSON_QUERY(tree, '$.a.b') IS NOT NULL END AND CASE WHEN JSON_TYPE(tree) = 'object' THEN JSON_QUERY(tree, '$.z') IS NOT NULL END)
+    spark: |-
+      NOT (map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') AND array_contains(json_object_keys(tree), 'z'))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 6, 7, 8]
+
+- id: key_chains/loop_tree_exists_has
+  note: "has() of a path on the element, inside exists() over a list of objects in a dyn variable (SPEC.md, \"JSON key chains\", \"has() inside an expression\"). tree.rows of people is a list of objects on rows 1 to 4: [{a:{b:r,...}}] on row 1, two elements on row 2, [{a:{b:null,...}}] on row 3 and [{a:{n:1}}] on row 4. On row 5 it is the list of two strings [\"{}\", \"{\\\"a\\\":{}}\"], whose text is JSON, and on row 6 [{}], an object without a; rows 7 and 8 have no rows, and on rows 9 and 10 tree is not an object. has(r.a.b) is true of row 1's, row 2's and row 3's first element, so exists() is true there; on row 4 the element's a has no b, false; on rows 5 and 6 it fails on every element, and exists() fails. The predicate is at the top of the subquery's WHERE and keeps its form. An element that is a string holding JSON text is not an object, and has() of its fields fails in CEL (SPEC.md, \"JSON key chains\", \"has() on a loop element\"). SQLite's json_each gives such an element in value as its text, unquoted, and json_type(r.value, '$.a') parses that text, so on SQLite the test is made only where the element's type column is 'object', r.type = 'object', at the top too (3.51). PostgreSQL's jsonb_array_elements, MySQL's JSON_TABLE with a JSON column and DuckDB's CAST(... AS JSON[]) keep it a JSON string, under which no key is found (16 and 17; 8.0 and 8.4; 1.4.5, 1.5.6 and 2.0.0). Spark reads each element through ARRAY<STRING>, which gives a string element as its text, as it gives an object, and from_json(r, ...) parses it, so has() on a loop element fails there with unsupported-dialect-feature (3.5.3 and 4.3.0). "
+  cel: tree.rows.exists(r, has(r.a.b))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r WHERE jsonb_extract_path(r, 'a', 'b') IS NOT NULL)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r WHERE JSON_CONTAINS_PATH(r.value, 'one', '$.a.b')) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows')) AS r WHERE CASE WHEN r.type = 'object' THEN json_type(r.value, '$.a.b') IS NOT NULL END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE json_exists(r, '$.a.b'))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE JSON_QUERY(r, '$.a.b') IS NOT NULL)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: key_chains/loop_tree_exists_has_negated
+  note: "! of key_chains/loop_tree_exists_has. Away from the top exists() over a list of objects is TRUE IN (SELECT p ...), inside the guard of a list that may be NULL, and p, not at the top, takes the guarded form of has() (SPEC.md, \"Missing keys and JSON null\", \"Elements that lack a field\"). Row 4 alone is selected; on rows 5 and 6 CEL fails, and TRUE IN gives NULL where no element is true and the predicate is NULL on one. With the unguarded predicate, FALSE on row 6's {}, rows 5 and 6 were selected; on SQLite row 5 was without r.type = 'object', whose second element, the string {\"a\":{}}, json_type read as an object with no b. tree.rows of people is a list of objects on rows 1 to 4: [{a:{b:r,...}}] on row 1, two elements on row 2, [{a:{b:null,...}}] on row 3 and [{a:{n:1}}] on row 4. On row 5 it is the list of two strings [\"{}\", \"{\\\"a\\\":{}}\"], whose text is JSON, and on row 6 [{}], an object without a; rows 7 and 8 have no rows, and on rows 9 and 10 tree is not an object. An element that is a string holding JSON text is not an object, and has() of its fields fails in CEL (SPEC.md, \"JSON key chains\", \"has() on a loop element\"). SQLite's json_each gives such an element in value as its text, unquoted, and json_type(r.value, '$.a') parses that text, so on SQLite the test is made only where the element's type column is 'object', r.type = 'object', at the top too (3.51). PostgreSQL's jsonb_array_elements, MySQL's JSON_TABLE with a JSON column and DuckDB's CAST(... AS JSON[]) keep it a JSON string, under which no key is found (16 and 17; 8.0 and 8.4; 1.4.5, 1.5.6 and 2.0.0). Spark reads each element through ARRAY<STRING>, which gives a string element as its text, as it gives an object, and from_json(r, ...) parses it, so has() on a loop element fails there with unsupported-dialect-feature (3.5.3 and 4.3.0). "
+  cel: '!tree.rows.exists(r, has(r.a.b))'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN tree->'rows' IS NOT NULL THEN TRUE IN (SELECT CASE WHEN jsonb_typeof(r->'a') = 'object' THEN jsonb_extract_path(r, 'a', 'b') IS NOT NULL END FROM jsonb_array_elements(tree->'rows') AS r) END)
+    mysql: |-
+      NOT (CASE WHEN tree->'$.rows' IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(r.value->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(r.value, 'one', '$.a.b') END FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r) END)
+    sqlite: |-
+      NOT (CASE WHEN json_extract(tree, '$.rows') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN r.type = 'object' AND json_type(r.value, '$.a') = 'object' THEN json_type(r.value, '$.a.b') IS NOT NULL END FROM json_each(json_extract(tree, '$.rows')) AS r) END)
+    duckdb: |-
+      NOT (CASE WHEN (tree->'rows') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN json_type(r->'a') = 'OBJECT' THEN json_exists(r, '$.a.b') END FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r)) END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_QUERY(tree, '$.rows') IS NOT NULL THEN TRUE IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(r, '$.a')) = 'object' THEN JSON_QUERY(r, '$.a.b') IS NOT NULL END FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r) END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: key_chains/loop_tree_all_has
+  note: "has() of a path on the element inside all(): FALSE NOT IN (SELECT p ...), guarded as all() over a list that may be NULL is, wherever it is, with p guarded (SPEC.md, \"Missing keys and JSON null\", \"Elements that lack a field\"). Every element holds a.b on rows 1 to 3; on row 4 none does; on rows 5 and 6 has() fails on every element. tree.rows of people is a list of objects on rows 1 to 4: [{a:{b:r,...}}] on row 1, two elements on row 2, [{a:{b:null,...}}] on row 3 and [{a:{n:1}}] on row 4. On row 5 it is the list of two strings [\"{}\", \"{\\\"a\\\":{}}\"], whose text is JSON, and on row 6 [{}], an object without a; rows 7 and 8 have no rows, and on rows 9 and 10 tree is not an object. An element that is a string holding JSON text is not an object, and has() of its fields fails in CEL (SPEC.md, \"JSON key chains\", \"has() on a loop element\"). SQLite's json_each gives such an element in value as its text, unquoted, and json_type(r.value, '$.a') parses that text, so on SQLite the test is made only where the element's type column is 'object', r.type = 'object', at the top too (3.51). PostgreSQL's jsonb_array_elements, MySQL's JSON_TABLE with a JSON column and DuckDB's CAST(... AS JSON[]) keep it a JSON string, under which no key is found (16 and 17; 8.0 and 8.4; 1.4.5, 1.5.6 and 2.0.0). Spark reads each element through ARRAY<STRING>, which gives a string element as its text, as it gives an object, and from_json(r, ...) parses it, so has() on a loop element fails there with unsupported-dialect-feature (3.5.3 and 4.3.0). "
+  cel: tree.rows.all(r, has(r.a.b))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN tree->'rows' IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN jsonb_typeof(r->'a') = 'object' THEN jsonb_extract_path(r, 'a', 'b') IS NOT NULL END FROM jsonb_array_elements(tree->'rows') AS r) END
+    mysql: |-
+      CASE WHEN tree->'$.rows' IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN JSON_TYPE(r.value->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(r.value, 'one', '$.a.b') END FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r) END
+    sqlite: |-
+      CASE WHEN json_extract(tree, '$.rows') IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN r.type = 'object' AND json_type(r.value, '$.a') = 'object' THEN json_type(r.value, '$.a.b') IS NOT NULL END FROM json_each(json_extract(tree, '$.rows')) AS r) END
+    duckdb: |-
+      CASE WHEN (tree->'rows') IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN json_type(r->'a') = 'OBJECT' THEN json_exists(r, '$.a.b') END FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r)) END
+    bigquery: |-
+      CASE WHEN JSON_QUERY(tree, '$.rows') IS NOT NULL THEN FALSE NOT IN (SELECT CASE WHEN JSON_TYPE(JSON_QUERY(r, '$.a')) = 'object' THEN JSON_QUERY(r, '$.a.b') IS NOT NULL END FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r) END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: key_chains/loop_tree_exists_one_has
+  note: "has() of a path on the element inside exists_one(): the scalar subquery of SPEC.md, \"Missing keys and JSON null\", NULL unless p is not NULL on every element, with p guarded. Rows 1 and 3 have one element that holds a.b; row 2 has two. On rows 5 and 6 has() fails, and COUNT(*) = COUNT(p) is false. tree.rows of people is a list of objects on rows 1 to 4: [{a:{b:r,...}}] on row 1, two elements on row 2, [{a:{b:null,...}}] on row 3 and [{a:{n:1}}] on row 4. On row 5 it is the list of two strings [\"{}\", \"{\\\"a\\\":{}}\"], whose text is JSON, and on row 6 [{}], an object without a; rows 7 and 8 have no rows, and on rows 9 and 10 tree is not an object. An element that is a string holding JSON text is not an object, and has() of its fields fails in CEL (SPEC.md, \"JSON key chains\", \"has() on a loop element\"). SQLite's json_each gives such an element in value as its text, unquoted, and json_type(r.value, '$.a') parses that text, so on SQLite the test is made only where the element's type column is 'object', r.type = 'object', at the top too (3.51). PostgreSQL's jsonb_array_elements, MySQL's JSON_TABLE with a JSON column and DuckDB's CAST(... AS JSON[]) keep it a JSON string, under which no key is found (16 and 17; 8.0 and 8.4; 1.4.5, 1.5.6 and 2.0.0). Spark reads each element through ARRAY<STRING>, which gives a string element as its text, as it gives an object, and from_json(r, ...) parses it, so has() on a loop element fails there with unsupported-dialect-feature (3.5.3 and 4.3.0). "
+  cel: tree.rows.exists_one(r, has(r.a.b))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (SELECT CASE WHEN COUNT(*) = COUNT(CASE WHEN jsonb_typeof(r->'a') = 'object' THEN jsonb_extract_path(r, 'a', 'b') IS NOT NULL END) THEN COUNT(CASE WHEN CASE WHEN jsonb_typeof(r->'a') = 'object' THEN jsonb_extract_path(r, 'a', 'b') IS NOT NULL END THEN 1 END) = 1 END FROM jsonb_array_elements(tree->'rows') AS r)
+    mysql: |-
+      (SELECT CASE WHEN COUNT(*) = COUNT(CASE WHEN JSON_TYPE(r.value->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(r.value, 'one', '$.a.b') END) THEN COUNT(CASE WHEN CASE WHEN JSON_TYPE(r.value->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(r.value, 'one', '$.a.b') END THEN 1 END) = 1 END FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r)
+    sqlite: |-
+      (SELECT CASE WHEN COUNT(*) = COUNT(CASE WHEN r.type = 'object' AND json_type(r.value, '$.a') = 'object' THEN json_type(r.value, '$.a.b') IS NOT NULL END) THEN COUNT(CASE WHEN CASE WHEN r.type = 'object' AND json_type(r.value, '$.a') = 'object' THEN json_type(r.value, '$.a.b') IS NOT NULL END THEN 1 END) = 1 END FROM json_each(json_extract(tree, '$.rows')) AS r)
+    duckdb: |-
+      (SELECT CASE WHEN COUNT(*) = COUNT(CASE WHEN json_type(r->'a') = 'OBJECT' THEN json_exists(r, '$.a.b') END) THEN COUNT(CASE WHEN CASE WHEN json_type(r->'a') = 'OBJECT' THEN json_exists(r, '$.a.b') END THEN 1 END) = 1 END FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r))
+    bigquery: |-
+      (SELECT CASE WHEN COUNT(*) = COUNT(CASE WHEN JSON_TYPE(JSON_QUERY(r, '$.a')) = 'object' THEN JSON_QUERY(r, '$.a.b') IS NOT NULL END) THEN COUNT(CASE WHEN CASE WHEN JSON_TYPE(JSON_QUERY(r, '$.a')) = 'object' THEN JSON_QUERY(r, '$.a.b') IS NOT NULL END THEN 1 END) = 1 END FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: key_chains/loop_tree_filter_has
+  note: "has() on the element inside filter(). filter() over a list of objects is asserted on Spark only (SPEC.md, \"Comprehensions on Spark\"), and has() on a loop element fails there with unsupported-dialect-feature. An element that is a string holding JSON text is not an object, and has() of its fields fails in CEL (SPEC.md, \"JSON key chains\", \"has() on a loop element\"). SQLite's json_each gives such an element in value as its text, unquoted, and json_type(r.value, '$.a') parses that text, so on SQLite the test is made only where the element's type column is 'object', r.type = 'object', at the top too (3.51). PostgreSQL's jsonb_array_elements, MySQL's JSON_TABLE with a JSON column and DuckDB's CAST(... AS JSON[]) keep it a JSON string, under which no key is found (16 and 17; 8.0 and 8.4; 1.4.5, 1.5.6 and 2.0.0). Spark reads each element through ARRAY<STRING>, which gives a string element as its text, as it gives an object, and from_json(r, ...) parses it, so has() on a loop element fails there with unsupported-dialect-feature (3.5.3 and 4.3.0). "
+  cel: size(tree.rows.filter(r, has(r.a.b))) == 1
+  env: default
+  requires: [json]
+  unsupported:
+    postgresql: filter() over a list of objects is asserted on Spark only.
+    mysql: filter() over a list of objects is asserted on Spark only.
+    sqlite: filter() over a list of objects is asserted on Spark only.
+    duckdb: filter() over a list of objects is asserted on Spark only.
+    bigquery: filter() over a list of objects is asserted on Spark only.
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+
+- id: key_chains/loop_tree_exists_has_one_key
+  note: "has() of one key of the element, whose parent is the element itself (SPEC.md, \"JSON key chains\", \"has() on a loop element\"). Rows 1 to 4 have an element with a. On row 5 both elements are strings and has() fails, exists() too; on SQLite json_type(r.value, '$.a') IS NOT NULL of the second, the string {\"a\":{}}, was true and selected row 5 at the top. Row 6's {} lacks a. tree.rows of people is a list of objects on rows 1 to 4: [{a:{b:r,...}}] on row 1, two elements on row 2, [{a:{b:null,...}}] on row 3 and [{a:{n:1}}] on row 4. On row 5 it is the list of two strings [\"{}\", \"{\\\"a\\\":{}}\"], whose text is JSON, and on row 6 [{}], an object without a; rows 7 and 8 have no rows, and on rows 9 and 10 tree is not an object. An element that is a string holding JSON text is not an object, and has() of its fields fails in CEL (SPEC.md, \"JSON key chains\", \"has() on a loop element\"). SQLite's json_each gives such an element in value as its text, unquoted, and json_type(r.value, '$.a') parses that text, so on SQLite the test is made only where the element's type column is 'object', r.type = 'object', at the top too (3.51). PostgreSQL's jsonb_array_elements, MySQL's JSON_TABLE with a JSON column and DuckDB's CAST(... AS JSON[]) keep it a JSON string, under which no key is found (16 and 17; 8.0 and 8.4; 1.4.5, 1.5.6 and 2.0.0). Spark reads each element through ARRAY<STRING>, which gives a string element as its text, as it gives an object, and from_json(r, ...) parses it, so has() on a loop element fails there with unsupported-dialect-feature (3.5.3 and 4.3.0). "
+  cel: tree.rows.exists(r, has(r.a))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r WHERE r->'a' IS NOT NULL)
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r WHERE JSON_CONTAINS_PATH(r.value, 'one', '$.a')) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows')) AS r WHERE CASE WHEN r.type = 'object' THEN json_type(r.value, '$.a') IS NOT NULL END)
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE json_exists(r, '$.a'))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE JSON_QUERY(r, '$.a') IS NOT NULL)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4]
+
+- id: key_chains/loop_tree_exists_not_has_one_key
+  note: "!has() of one key of the element, on a list whose elements are objects and on one whose elements are strings holding the text of objects. Row 6's element {} lacks a, and is selected; row 5's elements \"{}\" and \"{\\\"a\\\":{}}\" are strings, where has() fails, so exists() fails and the row is not selected. On SQLite NOT (json_type(r.value, '$.a') IS NOT NULL) of the string {} was true and selected row 5. Under NOT the form is guarded, and on SQLite the guard of one key is the element's type. tree.rows of people is a list of objects on rows 1 to 4: [{a:{b:r,...}}] on row 1, two elements on row 2, [{a:{b:null,...}}] on row 3 and [{a:{n:1}}] on row 4. On row 5 it is the list of two strings [\"{}\", \"{\\\"a\\\":{}}\"], whose text is JSON, and on row 6 [{}], an object without a; rows 7 and 8 have no rows, and on rows 9 and 10 tree is not an object. An element that is a string holding JSON text is not an object, and has() of its fields fails in CEL (SPEC.md, \"JSON key chains\", \"has() on a loop element\"). SQLite's json_each gives such an element in value as its text, unquoted, and json_type(r.value, '$.a') parses that text, so on SQLite the test is made only where the element's type column is 'object', r.type = 'object', at the top too (3.51). PostgreSQL's jsonb_array_elements, MySQL's JSON_TABLE with a JSON column and DuckDB's CAST(... AS JSON[]) keep it a JSON string, under which no key is found (16 and 17; 8.0 and 8.4; 1.4.5, 1.5.6 and 2.0.0). Spark reads each element through ARRAY<STRING>, which gives a string element as its text, as it gives an object, and from_json(r, ...) parses it, so has() on a loop element fails there with unsupported-dialect-feature (3.5.3 and 4.3.0). "
+  cel: tree.rows.exists(r, !has(r.a))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r WHERE NOT (CASE WHEN jsonb_typeof(r) = 'object' THEN r->'a' IS NOT NULL END))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r WHERE NOT (CASE WHEN JSON_TYPE(r.value) = 'OBJECT' THEN JSON_CONTAINS_PATH(r.value, 'one', '$.a') END)) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows')) AS r WHERE NOT (CASE WHEN r.type = 'object' THEN json_type(r.value, '$.a') IS NOT NULL END))
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE NOT (CASE WHEN json_type(r) = 'OBJECT' THEN json_exists(r, '$.a') END))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE NOT (CASE WHEN JSON_TYPE(r) = 'object' THEN JSON_QUERY(r, '$.a') IS NOT NULL END))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [6]
+
+- id: key_chains/loop_tree_exists_not_has
+  note: "!has() of a path on the element. Row 4's element has a without b, and is selected. On row 5 the second element is the string {\"a\":{}}: json_type(r.value, '$.a') = 'object' parses its text, so on SQLite the guard of the parent alone let NOT (... IS NOT NULL) be true and selected row 5, where CEL fails; the guard tests r.type = 'object' first (SQLite 3.51). Row 6's {} lacks a, and has() fails there. tree.rows of people is a list of objects on rows 1 to 4: [{a:{b:r,...}}] on row 1, two elements on row 2, [{a:{b:null,...}}] on row 3 and [{a:{n:1}}] on row 4. On row 5 it is the list of two strings [\"{}\", \"{\\\"a\\\":{}}\"], whose text is JSON, and on row 6 [{}], an object without a; rows 7 and 8 have no rows, and on rows 9 and 10 tree is not an object. An element that is a string holding JSON text is not an object, and has() of its fields fails in CEL (SPEC.md, \"JSON key chains\", \"has() on a loop element\"). SQLite's json_each gives such an element in value as its text, unquoted, and json_type(r.value, '$.a') parses that text, so on SQLite the test is made only where the element's type column is 'object', r.type = 'object', at the top too (3.51). PostgreSQL's jsonb_array_elements, MySQL's JSON_TABLE with a JSON column and DuckDB's CAST(... AS JSON[]) keep it a JSON string, under which no key is found (16 and 17; 8.0 and 8.4; 1.4.5, 1.5.6 and 2.0.0). Spark reads each element through ARRAY<STRING>, which gives a string element as its text, as it gives an object, and from_json(r, ...) parses it, so has() on a loop element fails there with unsupported-dialect-feature (3.5.3 and 4.3.0). "
+  cel: tree.rows.exists(r, !has(r.a.b))
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      EXISTS (SELECT 1 FROM jsonb_array_elements(tree->'rows') AS r WHERE NOT (CASE WHEN jsonb_typeof(r->'a') = 'object' THEN jsonb_extract_path(r, 'a', 'b') IS NOT NULL END))
+    mysql: |-
+      (SELECT COUNT(*) FROM JSON_TABLE(tree->>'$.rows', '$[*]' COLUMNS(value JSON PATH '$')) AS r WHERE NOT (CASE WHEN JSON_TYPE(r.value->'$.a') = 'OBJECT' THEN JSON_CONTAINS_PATH(r.value, 'one', '$.a.b') END)) > 0
+    sqlite: |-
+      EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.rows')) AS r WHERE NOT (CASE WHEN r.type = 'object' AND json_type(r.value, '$.a') = 'object' THEN json_type(r.value, '$.a.b') IS NOT NULL END))
+    duckdb: |-
+      EXISTS (SELECT 1 FROM UNNEST(CAST(tree->'rows' AS JSON[])) AS _t(r) WHERE NOT (CASE WHEN json_type(r->'a') = 'OBJECT' THEN json_exists(r, '$.a.b') END))
+    bigquery: |-
+      EXISTS (SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.rows'))) AS r WHERE NOT (CASE WHEN JSON_TYPE(JSON_QUERY(r, '$.a')) = 'object' THEN JSON_QUERY(r, '$.a.b') IS NOT NULL END))
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: key_chains/in_dyn_list_or_map
+  note: |-
+    Membership in a dyn value that is a list on some rows and an object or a scalar on others. In CEL `in` over a map tests its keys and over a list its elements, and fails over any other value (cel-spec, langdef.md, "in"; cel-go: "no such overload"). A dyn value is whichever it is when the expression runs, so its membership is a CASE on its JSON type, the top included: a list takes the form of membership in a JSON list, an object a test of its keys, and any other value, or a missing one, no branch and NULL (SPEC.md, "JSON lists", "Membership in a dyn value"). tree.labels of people is [x, y] on row 1, [] on row 2, [null, x] on row 3, the string ["x"] on row 6, the object {"0": x, "a.b": x, "a\"b": x, "a'b": x, "[0]": x} on row 7 and the string x on row 8; rows 4 and 5 have none. x is an element on rows 1 and 3; on row 7 it is a value and not a key. The list forms of v0.33.0 failed on PostgreSQL ("cannot extract elements from a scalar", 16 and 17) and SQLite ("malformed JSON", 3.51) over row 8, MySQL's JSON_OVERLAPS selected row 8, the string x, DuckDB's json_each rows 7 and 8, the object and the string, and Spark's from_json of get_json_object row 6, whose string holds the text of a list (8.0 and 8.4; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). On Spark the value is read with from_json at the root of the path, as a list, ARRAY<STRING>, and as an object, MAP<STRING, STRING>; each is NULL for any other value. OpenSearch has no membership in a JSON value.
+  cel: |-
+    "x" in tree.labels
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN 'x' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'labels'))) WHEN 'object' THEN tree->'labels'->'x' IS NOT NULL END
+    mysql: |-
+      CASE JSON_TYPE(tree->'$.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('x'), tree->'$.labels') WHEN 'OBJECT' THEN 'x' MEMBER OF(JSON_KEYS(tree->'$.labels')) END
+    sqlite: |-
+      CASE json_type(tree, '$.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE value = 'x') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE key = 'x') END
+    duckdb: |-
+      CASE json_type(tree->'labels') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(tree->'labels') WHERE json_extract_string(value, '$') = 'x') WHEN 'OBJECT' THEN list_contains(json_keys(tree->'labels'), 'x') END
+    bigquery: |-
+      CASE JSON_TYPE(JSON_QUERY(tree, '$.labels')) WHEN 'array' THEN 'x' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.labels'))) WHEN 'object' THEN JSON_QUERY(tree, '$.labels')['x'] IS NOT NULL END
+    spark: |-
+      CASE WHEN from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels` IS NOT NULL THEN array_contains(from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels`, 'x') ELSE map_contains_key(from_json(tree, 'STRUCT<`labels`: MAP<STRING, STRING>>').`labels`, 'x') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: key_chains/in_dyn_list_or_map_key
+  note: "Membership of a key in a dyn value that is an object on row 7 of people, whose keys are \"0\", \"a.b\", \"a\\\"b\", \"a'b\" and \"[0]\". \"0\" is a key there, and an element nowhere (SPEC.md, \"JSON lists\", \"Membership in a dyn value\"). In CEL `in` over a map tests its keys and over a list its elements, and fails over any other value (cel-spec, langdef.md, \"in\"; cel-go: \"no such overload\"). A dyn value is whichever it is when the expression runs, so its membership is a CASE on its JSON type, the top included: a list takes the form of membership in a JSON list, an object a test of its keys, and any other value, or a missing one, no branch and NULL (SPEC.md, \"JSON lists\", \"Membership in a dyn value\"). "
+  cel: |-
+    "0" in tree.labels
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN '0' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'labels'))) WHEN 'object' THEN tree->'labels'->'0' IS NOT NULL END
+    mysql: |-
+      CASE JSON_TYPE(tree->'$.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('0'), tree->'$.labels') WHEN 'OBJECT' THEN '0' MEMBER OF(JSON_KEYS(tree->'$.labels')) END
+    sqlite: |-
+      CASE json_type(tree, '$.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE value = '0') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE key = '0') END
+    duckdb: |-
+      CASE json_type(tree->'labels') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(tree->'labels') WHERE json_extract_string(value, '$') = '0') WHEN 'OBJECT' THEN list_contains(json_keys(tree->'labels'), '0') END
+    bigquery: |-
+      CASE JSON_TYPE(JSON_QUERY(tree, '$.labels')) WHEN 'array' THEN '0' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.labels'))) WHEN 'object' THEN JSON_QUERY(tree, '$.labels')['0'] IS NOT NULL END
+    spark: |-
+      CASE WHEN from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels` IS NOT NULL THEN array_contains(from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels`, '0') ELSE map_contains_key(from_json(tree, 'STRUCT<`labels`: MAP<STRING, STRING>>').`labels`, '0') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [7]
+
+- id: key_chains/in_dyn_list_or_map_negated
+  note: "! of key_chains/in_dyn_list_or_map. Away from the top the list branch is COALESCE(<form>, FALSE) on PostgreSQL, BigQuery and Spark, false for a list that holds a JSON null and not the value (json/json_dyn_list_membership_null_element_negated). Row 2's list is empty and row 7's object has no key x; rows 4 to 6 and 8 fail in CEL, and the CASE is NULL there. In CEL `in` over a map tests its keys and over a list its elements, and fails over any other value (cel-spec, langdef.md, \"in\"; cel-go: \"no such overload\"). A dyn value is whichever it is when the expression runs, so its membership is a CASE on its JSON type, the top included: a list takes the form of membership in a JSON list, an object a test of its keys, and any other value, or a missing one, no branch and NULL (SPEC.md, \"JSON lists\", \"Membership in a dyn value\"). "
+  cel: |-
+    !("x" in tree.labels)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN COALESCE('x' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'labels'))), FALSE) WHEN 'object' THEN tree->'labels'->'x' IS NOT NULL END)
+    mysql: |-
+      NOT (CASE JSON_TYPE(tree->'$.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('x'), tree->'$.labels') WHEN 'OBJECT' THEN 'x' MEMBER OF(JSON_KEYS(tree->'$.labels')) END)
+    sqlite: |-
+      NOT (CASE json_type(tree, '$.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE value = 'x') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE key = 'x') END)
+    duckdb: |-
+      NOT (CASE json_type(tree->'labels') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(tree->'labels') WHERE json_extract_string(value, '$') = 'x') WHEN 'OBJECT' THEN list_contains(json_keys(tree->'labels'), 'x') END)
+    bigquery: |-
+      NOT (CASE JSON_TYPE(JSON_QUERY(tree, '$.labels')) WHEN 'array' THEN COALESCE('x' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.labels'))), FALSE) WHEN 'object' THEN JSON_QUERY(tree, '$.labels')['x'] IS NOT NULL END)
+    spark: |-
+      NOT (CASE WHEN from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels` IS NOT NULL THEN COALESCE(array_contains(from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels`, 'x'), FALSE) ELSE map_contains_key(from_json(tree, 'STRUCT<`labels`: MAP<STRING, STRING>>').`labels`, 'x') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2, 7]
+
+- id: key_chains/in_map_key
+  note: "Membership in a dyn value that is an object: a test of its keys (SPEC.md, \"JSON lists\", \"Membership in a dyn value\"). tree.a of people holds the key b on rows 1 to 3, JSON null on row 3, and not on row 4; a is missing on row 5, the number 5 on row 6, a string on row 7 and JSON null on row 8, where CEL fails. In CEL `in` over a map tests its keys and over a list its elements, and fails over any other value (cel-spec, langdef.md, \"in\"; cel-go: \"no such overload\"). A dyn value is whichever it is when the expression runs, so its membership is a CASE on its JSON type, the top included: a list takes the form of membership in a JSON list, an object a test of its keys, and any other value, or a missing one, no branch and NULL (SPEC.md, \"JSON lists\", \"Membership in a dyn value\"). "
+  cel: |-
+    "b" in tree.a
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE jsonb_typeof(tree->'a') WHEN 'array' THEN 'b' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'))) WHEN 'object' THEN tree->'a'->'b' IS NOT NULL END
+    mysql: |-
+      CASE JSON_TYPE(tree->'$.a') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('b'), tree->'$.a') WHEN 'OBJECT' THEN 'b' MEMBER OF(JSON_KEYS(tree->'$.a')) END
+    sqlite: |-
+      CASE json_type(tree, '$.a') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a')) WHERE value = 'b') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a')) WHERE key = 'b') END
+    duckdb: |-
+      CASE json_type(tree->'a') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(tree->'a') WHERE json_extract_string(value, '$') = 'b') WHEN 'OBJECT' THEN list_contains(json_keys(tree->'a'), 'b') END
+    bigquery: |-
+      CASE JSON_TYPE(JSON_QUERY(tree, '$.a')) WHEN 'array' THEN 'b' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.a'))) WHEN 'object' THEN JSON_QUERY(tree, '$.a')['b'] IS NOT NULL END
+    spark: |-
+      CASE WHEN from_json(tree, 'STRUCT<`a`: ARRAY<STRING>>').`a` IS NOT NULL THEN array_contains(from_json(tree, 'STRUCT<`a`: ARRAY<STRING>>').`a`, 'b') ELSE map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: key_chains/in_map_key_negated
+  note: "! of key_chains/in_map_key. The object branch is never NULL for an object, and the CASE is NULL where CEL fails. In CEL `in` over a map tests its keys and over a list its elements, and fails over any other value (cel-spec, langdef.md, \"in\"; cel-go: \"no such overload\"). A dyn value is whichever it is when the expression runs, so its membership is a CASE on its JSON type, the top included: a list takes the form of membership in a JSON list, an object a test of its keys, and any other value, or a missing one, no branch and NULL (SPEC.md, \"JSON lists\", \"Membership in a dyn value\"). "
+  cel: |-
+    !("b" in tree.a)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE jsonb_typeof(tree->'a') WHEN 'array' THEN COALESCE('b' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'))), FALSE) WHEN 'object' THEN tree->'a'->'b' IS NOT NULL END)
+    mysql: |-
+      NOT (CASE JSON_TYPE(tree->'$.a') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('b'), tree->'$.a') WHEN 'OBJECT' THEN 'b' MEMBER OF(JSON_KEYS(tree->'$.a')) END)
+    sqlite: |-
+      NOT (CASE json_type(tree, '$.a') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a')) WHERE value = 'b') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a')) WHERE key = 'b') END)
+    duckdb: |-
+      NOT (CASE json_type(tree->'a') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(tree->'a') WHERE json_extract_string(value, '$') = 'b') WHEN 'OBJECT' THEN list_contains(json_keys(tree->'a'), 'b') END)
+    bigquery: |-
+      NOT (CASE JSON_TYPE(JSON_QUERY(tree, '$.a')) WHEN 'array' THEN COALESCE('b' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.a'))), FALSE) WHEN 'object' THEN JSON_QUERY(tree, '$.a')['b'] IS NOT NULL END)
+    spark: |-
+      NOT (CASE WHEN from_json(tree, 'STRUCT<`a`: ARRAY<STRING>>').`a` IS NOT NULL THEN COALESCE(array_contains(from_json(tree, 'STRUCT<`a`: ARRAY<STRING>>').`a`, 'b'), FALSE) ELSE map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: key_chains/in_map_key_not_plain
+  note: "The value sought in a map is a value, not a field name, and need not be a plain name (SPEC.md, \"JSON key chains\", \"Keys that are not plain names\"): \"[0]\" is a string literal in each form, a key of no object under tree.a, and the negation selects rows 1 to 4, whose a is an object. A port must not write it into a JSON path. In CEL `in` over a map tests its keys and over a list its elements, and fails over any other value (cel-spec, langdef.md, \"in\"; cel-go: \"no such overload\"). A dyn value is whichever it is when the expression runs, so its membership is a CASE on its JSON type, the top included: a list takes the form of membership in a JSON list, an object a test of its keys, and any other value, or a missing one, no branch and NULL (SPEC.md, \"JSON lists\", \"Membership in a dyn value\"). "
+  cel: |-
+    !("[0]" in tree.a)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE jsonb_typeof(tree->'a') WHEN 'array' THEN COALESCE('[0]' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'a'))), FALSE) WHEN 'object' THEN tree->'a'->'[0]' IS NOT NULL END)
+    mysql: |-
+      NOT (CASE JSON_TYPE(tree->'$.a') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('[0]'), tree->'$.a') WHEN 'OBJECT' THEN '[0]' MEMBER OF(JSON_KEYS(tree->'$.a')) END)
+    sqlite: |-
+      NOT (CASE json_type(tree, '$.a') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a')) WHERE value = '[0]') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.a')) WHERE key = '[0]') END)
+    duckdb: |-
+      NOT (CASE json_type(tree->'a') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(tree->'a') WHERE json_extract_string(value, '$') = '[0]') WHEN 'OBJECT' THEN list_contains(json_keys(tree->'a'), '[0]') END)
+    bigquery: |-
+      NOT (CASE JSON_TYPE(JSON_QUERY(tree, '$.a')) WHEN 'array' THEN COALESCE('[0]' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.a'))), FALSE) WHEN 'object' THEN JSON_QUERY(tree, '$.a')['[0]'] IS NOT NULL END)
+    spark: |-
+      NOT (CASE WHEN from_json(tree, 'STRUCT<`a`: ARRAY<STRING>>').`a` IS NOT NULL THEN COALESCE(array_contains(from_json(tree, 'STRUCT<`a`: ARRAY<STRING>>').`a`, '[0]'), FALSE) ELSE map_contains_key(from_json(tree, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, '[0]') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4]
+
+- id: key_chains/in_map_key_dot
+  note: |-
+    The value sought in a map is a value, not a field name, and need not be a plain name: the key test reads the key as a value on every dialect, -> with a string on PostgreSQL, MEMBER OF(JSON_KEYS(...)) on MySQL, the key column of json_each on SQLite, json_keys on DuckDB, the JSON subscript operator on BigQuery and map_contains_key on Spark, and never writes it into a path, where a dot, a bracket or a quote would read another step (SPEC.md, "JSON lists", "Membership in a dyn value"). BigQuery's JSON_KEYS is not used: it gives a key holding special characters in double quotes, so `"a.b"` and not `a.b` (GoogleSQL, JSON_KEYS). Row 7 of people holds tree.labels {"0": x, "a.b": x, "a\"b": x, "a'b": x, "[0]": x}; rows 1 to 3 hold lists without these values, and CEL fails on rows 4 to 6 and 8. In CEL `in` over a map tests its keys and over a list its elements, and fails over any other value (cel-spec, langdef.md, "in"; cel-go: "no such overload"). A dyn value is whichever it is when the expression runs, so its membership is a CASE on its JSON type, the top included: a list takes the form of membership in a JSON list, an object a test of its keys, and any other value, or a missing one, no branch and NULL (SPEC.md, "JSON lists", "Membership in a dyn value"). A key with a dot.
+  cel: |-
+    "a.b" in tree.labels
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN 'a.b' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'labels'))) WHEN 'object' THEN tree->'labels'->'a.b' IS NOT NULL END
+    mysql: |-
+      CASE JSON_TYPE(tree->'$.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('a.b'), tree->'$.labels') WHEN 'OBJECT' THEN 'a.b' MEMBER OF(JSON_KEYS(tree->'$.labels')) END
+    sqlite: |-
+      CASE json_type(tree, '$.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE value = 'a.b') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE key = 'a.b') END
+    duckdb: |-
+      CASE json_type(tree->'labels') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(tree->'labels') WHERE json_extract_string(value, '$') = 'a.b') WHEN 'OBJECT' THEN list_contains(json_keys(tree->'labels'), 'a.b') END
+    bigquery: |-
+      CASE JSON_TYPE(JSON_QUERY(tree, '$.labels')) WHEN 'array' THEN 'a.b' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.labels'))) WHEN 'object' THEN JSON_QUERY(tree, '$.labels')['a.b'] IS NOT NULL END
+    spark: |-
+      CASE WHEN from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels` IS NOT NULL THEN array_contains(from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels`, 'a.b') ELSE map_contains_key(from_json(tree, 'STRUCT<`labels`: MAP<STRING, STRING>>').`labels`, 'a.b') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [7]
+
+- id: key_chains/in_map_key_double_quote
+  note: |-
+    The value sought in a map is a value, not a field name, and need not be a plain name: the key test reads the key as a value on every dialect, -> with a string on PostgreSQL, MEMBER OF(JSON_KEYS(...)) on MySQL, the key column of json_each on SQLite, json_keys on DuckDB, the JSON subscript operator on BigQuery and map_contains_key on Spark, and never writes it into a path, where a dot, a bracket or a quote would read another step (SPEC.md, "JSON lists", "Membership in a dyn value"). BigQuery's JSON_KEYS is not used: it gives a key holding special characters in double quotes, so `"a.b"` and not `a.b` (GoogleSQL, JSON_KEYS). Row 7 of people holds tree.labels {"0": x, "a.b": x, "a\"b": x, "a'b": x, "[0]": x}; rows 1 to 3 hold lists without these values, and CEL fails on rows 4 to 6 and 8. In CEL `in` over a map tests its keys and over a list its elements, and fails over any other value (cel-spec, langdef.md, "in"; cel-go: "no such overload"). A dyn value is whichever it is when the expression runs, so its membership is a CASE on its JSON type, the top included: a list takes the form of membership in a JSON list, an object a test of its keys, and any other value, or a missing one, no branch and NULL (SPEC.md, "JSON lists", "Membership in a dyn value"). A key with a double quote.
+  cel: |-
+    "a\"b" in tree.labels
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN 'a"b' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'labels'))) WHEN 'object' THEN tree->'labels'->'a"b' IS NOT NULL END
+    mysql: |-
+      CASE JSON_TYPE(tree->'$.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('a"b'), tree->'$.labels') WHEN 'OBJECT' THEN 'a"b' MEMBER OF(JSON_KEYS(tree->'$.labels')) END
+    sqlite: |-
+      CASE json_type(tree, '$.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE value = 'a"b') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE key = 'a"b') END
+    duckdb: |-
+      CASE json_type(tree->'labels') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(tree->'labels') WHERE json_extract_string(value, '$') = 'a"b') WHEN 'OBJECT' THEN list_contains(json_keys(tree->'labels'), 'a"b') END
+    bigquery: |-
+      CASE JSON_TYPE(JSON_QUERY(tree, '$.labels')) WHEN 'array' THEN 'a"b' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.labels'))) WHEN 'object' THEN JSON_QUERY(tree, '$.labels')['a"b'] IS NOT NULL END
+    spark: |-
+      CASE WHEN from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels` IS NOT NULL THEN array_contains(from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels`, 'a"b') ELSE map_contains_key(from_json(tree, 'STRUCT<`labels`: MAP<STRING, STRING>>').`labels`, 'a"b') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [7]
+
+- id: key_chains/in_map_key_single_quote
+  note: |-
+    The value sought in a map is a value, not a field name, and need not be a plain name: the key test reads the key as a value on every dialect, -> with a string on PostgreSQL, MEMBER OF(JSON_KEYS(...)) on MySQL, the key column of json_each on SQLite, json_keys on DuckDB, the JSON subscript operator on BigQuery and map_contains_key on Spark, and never writes it into a path, where a dot, a bracket or a quote would read another step (SPEC.md, "JSON lists", "Membership in a dyn value"). BigQuery's JSON_KEYS is not used: it gives a key holding special characters in double quotes, so `"a.b"` and not `a.b` (GoogleSQL, JSON_KEYS). Row 7 of people holds tree.labels {"0": x, "a.b": x, "a\"b": x, "a'b": x, "[0]": x}; rows 1 to 3 hold lists without these values, and CEL fails on rows 4 to 6 and 8. In CEL `in` over a map tests its keys and over a list its elements, and fails over any other value (cel-spec, langdef.md, "in"; cel-go: "no such overload"). A dyn value is whichever it is when the expression runs, so its membership is a CASE on its JSON type, the top included: a list takes the form of membership in a JSON list, an object a test of its keys, and any other value, or a missing one, no branch and NULL (SPEC.md, "JSON lists", "Membership in a dyn value"). A key with a single quote: doubled in the literal on PostgreSQL, MySQL, SQLite and DuckDB, and written \' on BigQuery and Spark, as in escaping/literal_apostrophe. Spark 3.5.3 reads 'a''b' as two adjacent literals, ab.
+  cel: |-
+    "a'b" in tree.labels
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN 'a''b' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'labels'))) WHEN 'object' THEN tree->'labels'->'a''b' IS NOT NULL END
+    mysql: |-
+      CASE JSON_TYPE(tree->'$.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('a''b'), tree->'$.labels') WHEN 'OBJECT' THEN 'a''b' MEMBER OF(JSON_KEYS(tree->'$.labels')) END
+    sqlite: |-
+      CASE json_type(tree, '$.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE value = 'a''b') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE key = 'a''b') END
+    duckdb: |-
+      CASE json_type(tree->'labels') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(tree->'labels') WHERE json_extract_string(value, '$') = 'a''b') WHEN 'OBJECT' THEN list_contains(json_keys(tree->'labels'), 'a''b') END
+    bigquery: |-
+      CASE JSON_TYPE(JSON_QUERY(tree, '$.labels')) WHEN 'array' THEN 'a\'b' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.labels'))) WHEN 'object' THEN JSON_QUERY(tree, '$.labels')['a\'b'] IS NOT NULL END
+    spark: |-
+      CASE WHEN from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels` IS NOT NULL THEN array_contains(from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels`, 'a\'b') ELSE map_contains_key(from_json(tree, 'STRUCT<`labels`: MAP<STRING, STRING>>').`labels`, 'a\'b') END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [7]
+
+- id: key_chains/in_map_key_bracket_negated
+  note: |-
+    The value sought in a map is a value, not a field name, and need not be a plain name: the key test reads the key as a value on every dialect, -> with a string on PostgreSQL, MEMBER OF(JSON_KEYS(...)) on MySQL, the key column of json_each on SQLite, json_keys on DuckDB, the JSON subscript operator on BigQuery and map_contains_key on Spark, and never writes it into a path, where a dot, a bracket or a quote would read another step (SPEC.md, "JSON lists", "Membership in a dyn value"). BigQuery's JSON_KEYS is not used: it gives a key holding special characters in double quotes, so `"a.b"` and not `a.b` (GoogleSQL, JSON_KEYS). Row 7 of people holds tree.labels {"0": x, "a.b": x, "a\"b": x, "a'b": x, "[0]": x}; rows 1 to 3 hold lists without these values, and CEL fails on rows 4 to 6 and 8. In CEL `in` over a map tests its keys and over a list its elements, and fails over any other value (cel-spec, langdef.md, "in"; cel-go: "no such overload"). A dyn value is whichever it is when the expression runs, so its membership is a CASE on its JSON type, the top included: a list takes the form of membership in a JSON list, an object a test of its keys, and any other value, or a missing one, no branch and NULL (SPEC.md, "JSON lists", "Membership in a dyn value"). A key that looks like a list index, under !: rows 1 to 3 hold lists without it, and row 7 holds it as a key.
+  cel: |-
+    !("[0]" in tree.labels)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE jsonb_typeof(tree->'labels') WHEN 'array' THEN COALESCE('[0]' = ANY(ARRAY(SELECT jsonb_array_elements_text(tree->'labels'))), FALSE) WHEN 'object' THEN tree->'labels'->'[0]' IS NOT NULL END)
+    mysql: |-
+      NOT (CASE JSON_TYPE(tree->'$.labels') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('[0]'), tree->'$.labels') WHEN 'OBJECT' THEN '[0]' MEMBER OF(JSON_KEYS(tree->'$.labels')) END)
+    sqlite: |-
+      NOT (CASE json_type(tree, '$.labels') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE value = '[0]') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.labels')) WHERE key = '[0]') END)
+    duckdb: |-
+      NOT (CASE json_type(tree->'labels') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(tree->'labels') WHERE json_extract_string(value, '$') = '[0]') WHEN 'OBJECT' THEN list_contains(json_keys(tree->'labels'), '[0]') END)
+    bigquery: |-
+      NOT (CASE JSON_TYPE(JSON_QUERY(tree, '$.labels')) WHEN 'array' THEN COALESCE('[0]' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.labels'))), FALSE) WHEN 'object' THEN JSON_QUERY(tree, '$.labels')['[0]'] IS NOT NULL END)
+    spark: |-
+      NOT (CASE WHEN from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels` IS NOT NULL THEN COALESCE(array_contains(from_json(tree, 'STRUCT<`labels`: ARRAY<STRING>>').`labels`, '[0]'), FALSE) ELSE map_contains_key(from_json(tree, 'STRUCT<`labels`: MAP<STRING, STRING>>').`labels`, '[0]') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3]
+
+- id: key_chains/in_map_key_json_column
+  note: "Key membership in a dyn value under a json column: on PostgreSQL json_typeof and json_array_elements_text (SPEC.md, \"JSON lists\"). product.tree_json holds the objects of people's tree on rows 1 to 4: b under a on rows 1 to 3. In CEL `in` over a map tests its keys and over a list its elements, and fails over any other value (cel-spec, langdef.md, \"in\"; cel-go: \"no such overload\"). A dyn value is whichever it is when the expression runs, so its membership is a CASE on its JSON type, the top included: a list takes the form of membership in a JSON list, an object a test of its keys, and any other value, or a missing one, no branch and NULL (SPEC.md, \"JSON lists\", \"Membership in a dyn value\"). "
+  cel: |-
+    "b" in product.tree_json.a
+  env: product
+  requires: [object-types, json]
+  sql:
+    postgresql: |-
+      CASE json_typeof(product.tree_json->'a') WHEN 'array' THEN 'b' = ANY(ARRAY(SELECT json_array_elements_text(product.tree_json->'a'))) WHEN 'object' THEN product.tree_json->'a'->'b' IS NOT NULL END
+    mysql: |-
+      CASE JSON_TYPE(product.tree_json->'$.a') WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('b'), product.tree_json->'$.a') WHEN 'OBJECT' THEN 'b' MEMBER OF(JSON_KEYS(product.tree_json->'$.a')) END
+    sqlite: |-
+      CASE json_type(product.tree_json, '$.a') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.tree_json, '$.a')) WHERE value = 'b') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(product.tree_json, '$.a')) WHERE key = 'b') END
+    duckdb: |-
+      CASE json_type(product.tree_json->'a') WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each(product.tree_json->'a') WHERE json_extract_string(value, '$') = 'b') WHEN 'OBJECT' THEN list_contains(json_keys(product.tree_json->'a'), 'b') END
+    bigquery: |-
+      CASE JSON_TYPE(JSON_QUERY(product.tree_json, '$.a')) WHEN 'array' THEN 'b' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(product.tree_json, '$.a'))) WHEN 'object' THEN JSON_QUERY(product.tree_json, '$.a')['b'] IS NOT NULL END
+    spark: |-
+      CASE WHEN from_json(product.tree_json, 'STRUCT<`a`: ARRAY<STRING>>').`a` IS NOT NULL THEN array_contains(from_json(product.tree_json, 'STRUCT<`a`: ARRAY<STRING>>').`a`, 'b') ELSE map_contains_key(from_json(product.tree_json, 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') END
   error:
     kind: unsupported-dialect-feature
     dialects: [opensearch]
   rows:
     dataset: product
-    ids: [1, 5]
+    ids: [1, 2, 3]
+
+- id: key_chains/after_index_has_element_key
+  note: |-
+    has() of a key of a list element, whose parent is the element itself (SPEC.md, "JSON key chains", "A chain after a list index"). No element 0 of tree.rows in people has a key b, so has() is false on rows 1 to 4 and 6, and fails on row 5, whose element 0 is a string, on rows 7 and 8, which have no rows, and on rows 9 and 10; the case selects no row, and checks that the SQL runs. On PostgreSQL the element is read with the chain of -> that reads an index, tree->'rows'->0->'b' IS NOT NULL; Rust wrote tree->'rows'->>0->'b', which fails ("operator does not exist: text -> unknown", 16 and 17). On MySQL the list is tested as for any index followed by a key. Spark fails with unsupported-dialect-feature: after an index its form reads the element with get_json_object and tests a key under it, and with no key between the index and the last one it cannot tell an element that is an object from a string holding JSON text (SPEC.md, "has() on BigQuery and Spark"). OpenSearch has no list index.
+  cel: has(tree.rows[0].b)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'rows'->0->'b' IS NOT NULL
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN JSON_CONTAINS_PATH(tree, 'one', '$.rows[0].b') END
+    sqlite: |-
+      json_type(tree, '$.rows[0].b') IS NOT NULL
+    duckdb: |-
+      json_exists(tree, '$.rows[0].b')
+    bigquery: |-
+      JSON_QUERY(tree, '$.rows[0].b') IS NOT NULL
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/after_index_not_has_element_key
+  note: |-
+    ! of key_chains/after_index_has_element_key. The guard tests that the element is an object: jsonb_typeof(tree->'rows'->0) = 'object' on PostgreSQL, and on MySQL JSON_TYPE(tree->'$.rows[0]') = 'OBJECT' joins the test of the list. Rows 1 to 4 and 6 are selected; row 5's element 0 is the string {}, where CEL fails, and the guard is NULL there: SQLite's json_type(tree, '$.rows[0]') is 'text', and DuckDB's json_type is VARCHAR (3.51; 1.4.5, 1.5.6 and 2.0.0). Spark fails with unsupported-dialect-feature, as for has().
+  cel: '!has(tree.rows[0].b)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(tree->'rows'->0) = 'object' THEN tree->'rows'->0->'b' IS NOT NULL END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' AND JSON_TYPE(tree->'$.rows[0]') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.rows[0].b') END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(tree, '$.rows[0]') = 'object' THEN json_type(tree, '$.rows[0].b') IS NOT NULL END)
+    duckdb: |-
+      NOT (CASE WHEN json_type((tree->'rows'->0)) = 'OBJECT' THEN json_exists(tree, '$.rows[0].b') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.rows[0]')) = 'object' THEN JSON_QUERY(tree, '$.rows[0].b') IS NOT NULL END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 3, 4, 6]
+
+- id: key_chains/after_index_has_element_key_present
+  note: |-
+    has() of a key of a list element where the element holds it: tree.cells of people is [{a: {b: r}}] on row 1, [{a: {n: 1}}] on row 2 and [{a: {b: null}}, 5] on row 8, each element 0 with a. On rows 6 and 7 cells is an object, {"a": ...} and {"0": ...}, where the index fails in CEL: PostgreSQL's ->0 and the other dialects' [0] read no object as a list, and MySQL's is guarded (SPEC.md, "JSON key chains", "A chain after a list index"). Spark fails with unsupported-dialect-feature, as in key_chains/after_index_has_element_key.
+  cel: has(tree.cells[0].a)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'cells'->0->'a' IS NOT NULL
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.cells') = 'ARRAY' THEN JSON_CONTAINS_PATH(tree, 'one', '$.cells[0].a') END
+    sqlite: |-
+      json_type(tree, '$.cells[0].a') IS NOT NULL
+    duckdb: |-
+      json_exists(tree, '$.cells[0].a')
+    bigquery: |-
+      JSON_QUERY(tree, '$.cells[0].a') IS NOT NULL
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [spark, opensearch]
+  rows:
+    dataset: people
+    ids: [1, 2, 8]
+
+- id: key_chains/key_not_plain_bracket
+  note: |-
+    A key that is not a plain name is refused with invalid-field-name on every dialect (SPEC.md, "JSON key chains", "Keys that are not plain names"): here a key spelled as a list index, [0]. Written into a JSON path or a quoted string unescaped, such a key reads another step or ends the literal; Rust wrote a key beginning [0] into the SQL as it stood.
+  cel: |-
+    tree["[0]"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/key_not_plain_digit_letters
+  note: |-
+    A key that is not a plain name is refused with invalid-field-name on every dialect (SPEC.md, "JSON key chains", "Keys that are not plain names"): here a key that starts with a digit and holds letters, 0abc. Written into a JSON path or a quoted string unescaped, such a key reads another step or ends the literal; Rust wrote a key beginning [0] into the SQL as it stood.
+  cel: |-
+    tree["0abc"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/key_not_plain_closing_bracket
+  note: |-
+    A key that is not a plain name is refused with invalid-field-name on every dialect (SPEC.md, "JSON key chains", "Keys that are not plain names"): here a key that holds a closing bracket, a]b, second in a chain. Written into a JSON path or a quoted string unescaped, such a key reads another step or ends the literal; Rust wrote a key beginning [0] into the SQL as it stood.
+  cel: |-
+    tree.a["a]b"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/key_not_plain_single_quote
+  note: |-
+    A key that is not a plain name is refused with invalid-field-name on every dialect (SPEC.md, "JSON key chains", "Keys that are not plain names"): here a key that holds a single quote, a'b. Written into a JSON path or a quoted string unescaped, such a key reads another step or ends the literal; Rust wrote a key beginning [0] into the SQL as it stood.
+  cel: |-
+    tree["a'b"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/key_not_plain_double_quote
+  note: |-
+    A key that is not a plain name is refused with invalid-field-name on every dialect (SPEC.md, "JSON key chains", "Keys that are not plain names"): here a key that holds a double quote, a"b. Written into a JSON path or a quoted string unescaped, such a key reads another step or ends the literal; Rust wrote a key beginning [0] into the SQL as it stood.
+  cel: |-
+    tree["a\"b"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/key_not_plain_dot
+  note: |-
+    A key that is not a plain name is refused with invalid-field-name on every dialect (SPEC.md, "JSON key chains", "Keys that are not plain names"): here a key that holds a dot, a.b, which a path would read as two steps. Written into a JSON path or a quoted string unescaped, such a key reads another step or ends the literal; Rust wrote a key beginning [0] into the SQL as it stood.
+  cel: |-
+    tree["a.b"] == "x"
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/key_not_plain_has
+  note: |-
+    A key that is not a plain name under has() is refused as anywhere else (SPEC.md, "JSON key chains", "Keys that are not plain names").
+  cel: |-
+    has(tree["[0]"].b)
+  env: default
+  requires: [json]
+  error:
+    kind: invalid-field-name
+    dialects: [postgresql, mysql, sqlite, duckdb, bigquery, spark, opensearch]
+
+- id: key_chains/has_corrupt_record_key
+  note: |-
+    has() under a key named _corrupt_record. Spark's from_json takes a field of that name, the default of spark.sql.columnNameOfCorruptRecord, for the column of corrupt records, and refuses the schema unless it is a nullable STRING ("The field for corrupt records must be string type and nullable", 3.5.3; INVALID_CORRUPT_RECORD_TYPE, 4.3.0; with and without ANSI mode), so the form of v0.33.0 failed the query. Where the outermost field of a from_json schema is named _corrupt_record, the option map('columnNameOfCorruptRecord', '-') names the column of corrupt records -, which is no plain name and so no key (SPEC.md, "has() on BigQuery and Spark"); a field of that name deeper in the schema is not checked. No row of people has the key, and has() fails on every row, whose tree has no _corrupt_record; the case checks that the SQL runs. The other dialects take their forms.
+  cel: has(tree._corrupt_record.x)
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      jsonb_extract_path(tree, '_corrupt_record', 'x') IS NOT NULL
+    mysql: |-
+      JSON_CONTAINS_PATH(tree, 'one', '$._corrupt_record.x')
+    sqlite: |-
+      json_type(tree, '$._corrupt_record.x') IS NOT NULL
+    duckdb: |-
+      json_exists(tree, '$._corrupt_record.x')
+    bigquery: |-
+      JSON_QUERY(tree, '$._corrupt_record.x') IS NOT NULL
+    spark: |-
+      map_contains_key(from_json(tree, 'STRUCT<`_corrupt_record`: MAP<STRING, STRING>>', map('columnNameOfCorruptRecord', '-')).`_corrupt_record`, 'x')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/not_has_corrupt_record_key
+  note: |-
+    ! of key_chains/has_corrupt_record_key, guarded as !has() is; no row is selected, since has() fails on every row. On Spark the option map('columnNameOfCorruptRecord', '-') lets from_json take the field _corrupt_record as a MAP (3.5.3 and 4.3.0, ANSI on and off).
+  cel: '!has(tree._corrupt_record.x)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(tree->'_corrupt_record') = 'object' THEN jsonb_extract_path(tree, '_corrupt_record', 'x') IS NOT NULL END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(tree->'$._corrupt_record') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$._corrupt_record.x') END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(tree, '$._corrupt_record') = 'object' THEN json_type(tree, '$._corrupt_record.x') IS NOT NULL END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(tree->'_corrupt_record') = 'OBJECT' THEN json_exists(tree, '$._corrupt_record.x') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$._corrupt_record')) = 'object' THEN JSON_QUERY(tree, '$._corrupt_record.x') IS NOT NULL END)
+    spark: |-
+      NOT map_contains_key(from_json(tree, 'STRUCT<`_corrupt_record`: MAP<STRING, STRING>>', map('columnNameOfCorruptRecord', '-')).`_corrupt_record`, 'x')
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/trailing_index_equals
+  note: "A list index that is the last step of a chain, on a dyn value that is not always a list. tree.labels of people is [x, y] on row 1, [] on row 2, [null, x] on row 3, the string [\"x\"] on row 6, the object {\"0\": x} on row 7 and the string x on row 8. Row 1's element 0 is x; on rows 6 to 8 CEL fails, an index into a string or a map. Unguarded, PostgreSQL's tree->'labels'->>0 and MySQL's tree->>'$.labels[0]' were x on row 8 and selected it. On PostgreSQL jsonb's -> and ->> with an integer read a scalar as if it were a list of one, '\"x\"'::jsonb->>0 being x (16 and 17), and MySQL's [0] reads any value that is not an array as the value itself (8.0 and 8.4), so on both a read at a list index is made only where the list is an array: the list of a trailing index, or of an index followed by another index, on PostgreSQL, and every list indexed on MySQL (SPEC.md, \"JSON key chains\", \"An index reads only a list\"). A json column's -> gives NULL there, and needs no test; SQLite's $[0], DuckDB's ->0 and Spark's get_json_object find nothing in a value that is not a list (3.51; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). "
+  cel: |-
+    tree.labels[0] == "x"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->>0 END = 'x'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN tree->>'$.labels[0]' END = 'x'
+    sqlite: |-
+      json_extract(tree, '$.labels[0]') = 'x'
+    duckdb: |-
+      (tree->'labels'->>0) = 'x'
+    bigquery: |-
+      JSON_VALUE(tree, '$.labels[0]') = 'x'
+    spark: |-
+      get_json_object(tree, '$.labels[0]') = 'x'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/trailing_index_not_equals
+  note: "A trailing list index compared with !=, with the JSON null test, both of whose reads are guarded (SPEC.md, \"Missing keys and JSON null\", \"JSON null\"). Row 1's element 0 is x and row 3's JSON null, and null != \"y\" is true; row 2's list is empty. On row 8, the string x, the unguarded reads made the test x != 'y' and selected it. tree.labels of people is [x, y] on row 1, [] on row 2, [null, x] on row 3, the string [\"x\"] on row 6, the object {\"0\": x} on row 7 and the string x on row 8. On PostgreSQL jsonb's -> and ->> with an integer read a scalar as if it were a list of one, '\"x\"'::jsonb->>0 being x (16 and 17), and MySQL's [0] reads any value that is not an array as the value itself (8.0 and 8.4), so on both a read at a list index is made only where the list is an array: the list of a trailing index, or of an index followed by another index, on PostgreSQL, and every list indexed on MySQL (SPEC.md, \"JSON key chains\", \"An index reads only a list\"). A json column's -> gives NULL there, and needs no test; SQLite's $[0], DuckDB's ->0 and Spark's get_json_object find nothing in a value that is not a list (3.51; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). "
+  cel: |-
+    tree.labels[0] != "y"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->0 END) = 'null' THEN TRUE ELSE CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->>0 END != 'y' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN tree->'$.labels[0]' END) = 'NULL' THEN TRUE ELSE CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN tree->>'$.labels[0]' END != 'y' END
+    sqlite: |-
+      CASE WHEN json_type(tree, '$.labels[0]') = 'null' THEN TRUE ELSE json_extract(tree, '$.labels[0]') != 'y' END
+    duckdb: |-
+      CASE WHEN json_type((tree->'labels'->0)) = 'NULL' THEN TRUE ELSE (tree->'labels'->>0) != 'y' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.labels[0]')) = 'null' THEN TRUE ELSE JSON_VALUE(tree, '$.labels[0]') != 'y' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(tree), '$.labels[0]')) THEN TRUE ELSE get_json_object(tree, '$.labels[0]') != 'y' END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1, 3]
+
+- id: key_chains/trailing_index_equals_negated
+  note: "! of key_chains/trailing_index_equals, with the JSON null test: row 3's element 0 is JSON null, and null == \"x\" is false. tree.labels of people is [x, y] on row 1, [] on row 2, [null, x] on row 3, the string [\"x\"] on row 6, the object {\"0\": x} on row 7 and the string x on row 8. On PostgreSQL jsonb's -> and ->> with an integer read a scalar as if it were a list of one, '\"x\"'::jsonb->>0 being x (16 and 17), and MySQL's [0] reads any value that is not an array as the value itself (8.0 and 8.4), so on both a read at a list index is made only where the list is an array: the list of a trailing index, or of an index followed by another index, on PostgreSQL, and every list indexed on MySQL (SPEC.md, \"JSON key chains\", \"An index reads only a list\"). A json column's -> gives NULL there, and needs no test; SQLite's $[0], DuckDB's ->0 and Spark's get_json_object find nothing in a value that is not a list (3.51; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). "
+  cel: |-
+    !(tree.labels[0] == "x")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->0 END) = 'null' THEN FALSE ELSE CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->>0 END = 'x' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN tree->'$.labels[0]' END) = 'NULL' THEN FALSE ELSE CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN tree->>'$.labels[0]' END = 'x' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(tree, '$.labels[0]') = 'null' THEN FALSE ELSE json_extract(tree, '$.labels[0]') = 'x' END)
+    duckdb: |-
+      NOT (CASE WHEN json_type((tree->'labels'->0)) = 'NULL' THEN FALSE ELSE (tree->'labels'->>0) = 'x' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.labels[0]')) = 'null' THEN FALSE ELSE JSON_VALUE(tree, '$.labels[0]') = 'x' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(tree), '$.labels[0]')) THEN FALSE ELSE get_json_object(tree, '$.labels[0]') = 'x' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [3]
+
+- id: key_chains/index_index_equals_two_lists
+  note: "Two list indexes in a row, into a list of lists, are one path, as a chain of keys is: tree->'grid'->0->>1, '$.grid[0][1]' (SPEC.md, \"JSON key chains\", \"A chain after a list index\"). Row 1's grid[0][1] is b. tree.grid of people is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {\"0\": [b]} on row 7 and the string b on row 8; the other rows have none. On PostgreSQL the first index is followed by an index and the second is the last step, and both lists are tested; on MySQL each list indexed is. On PostgreSQL jsonb's -> and ->> with an integer read a scalar as if it were a list of one, '\"x\"'::jsonb->>0 being x (16 and 17), and MySQL's [0] reads any value that is not an array as the value itself (8.0 and 8.4), so on both a read at a list index is made only where the list is an array: the list of a trailing index, or of an index followed by another index, on PostgreSQL, and every list indexed on MySQL (SPEC.md, \"JSON key chains\", \"An index reads only a list\"). A json column's -> gives NULL there, and needs no test; SQLite's $[0], DuckDB's ->0 and Spark's get_json_object find nothing in a value that is not a list (3.51; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). "
+  cel: |-
+    tree.grid[0][1] == "b"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'grid') = 'array' AND jsonb_typeof(tree->'grid'->0) = 'array' THEN tree->'grid'->0->>1 END = 'b'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' AND JSON_TYPE(tree->'$.grid[0]') = 'ARRAY' THEN tree->>'$.grid[0][1]' END = 'b'
+    sqlite: |-
+      json_extract(tree, '$.grid[0][1]') = 'b'
+    duckdb: |-
+      (tree->'grid'->0->>1) = 'b'
+    bigquery: |-
+      JSON_VALUE(tree, '$.grid[0][1]') = 'b'
+    spark: |-
+      get_json_object(tree, '$.grid[0][1]') = 'b'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_index_not_equals_two_lists
+  note: "Two list indexes in a row compared with !=. Row 2's grid[0][0] is d. On row 8, the string b, PostgreSQL's tree->'grid'->0->>0 and MySQL's tree->>'$.grid[0][0]' read the string itself, b, and on row 7 MySQL's read the object {\"0\": [b]} itself; both were selected unguarded, where CEL fails. tree.grid of people is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {\"0\": [b]} on row 7 and the string b on row 8; the other rows have none. On PostgreSQL jsonb's -> and ->> with an integer read a scalar as if it were a list of one, '\"x\"'::jsonb->>0 being x (16 and 17), and MySQL's [0] reads any value that is not an array as the value itself (8.0 and 8.4), so on both a read at a list index is made only where the list is an array: the list of a trailing index, or of an index followed by another index, on PostgreSQL, and every list indexed on MySQL (SPEC.md, \"JSON key chains\", \"An index reads only a list\"). A json column's -> gives NULL there, and needs no test; SQLite's $[0], DuckDB's ->0 and Spark's get_json_object find nothing in a value that is not a list (3.51; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). "
+  cel: |-
+    tree.grid[0][0] != "a"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(CASE WHEN jsonb_typeof(tree->'grid') = 'array' AND jsonb_typeof(tree->'grid'->0) = 'array' THEN tree->'grid'->0->0 END) = 'null' THEN TRUE ELSE CASE WHEN jsonb_typeof(tree->'grid') = 'array' AND jsonb_typeof(tree->'grid'->0) = 'array' THEN tree->'grid'->0->>0 END != 'a' END
+    mysql: |-
+      CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' AND JSON_TYPE(tree->'$.grid[0]') = 'ARRAY' THEN tree->'$.grid[0][0]' END) = 'NULL' THEN TRUE ELSE CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' AND JSON_TYPE(tree->'$.grid[0]') = 'ARRAY' THEN tree->>'$.grid[0][0]' END != 'a' END
+    sqlite: |-
+      CASE WHEN json_type(tree, '$.grid[0][0]') = 'null' THEN TRUE ELSE json_extract(tree, '$.grid[0][0]') != 'a' END
+    duckdb: |-
+      CASE WHEN json_type((tree->'grid'->0->0)) = 'NULL' THEN TRUE ELSE (tree->'grid'->0->>0) != 'a' END
+    bigquery: |-
+      CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.grid[0][0]')) = 'null' THEN TRUE ELSE JSON_VALUE(tree, '$.grid[0][0]') != 'a' END
+    spark: |-
+      CASE WHEN is_variant_null(variant_get(parse_json(tree), '$.grid[0][0]')) THEN TRUE ELSE get_json_object(tree, '$.grid[0][0]') != 'a' END
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: key_chains/index_size
+  note: "size() of a list read at a list index, the last step of the chain: the read is guarded as any trailing index is, and its length taken as for any JSON list (SPEC.md, \"JSON lists\", size()). Row 1's grid[0] has two elements. tree.grid of people is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {\"0\": [b]} on row 7 and the string b on row 8; the other rows have none. On PostgreSQL jsonb's -> and ->> with an integer read a scalar as if it were a list of one, '\"x\"'::jsonb->>0 being x (16 and 17), and MySQL's [0] reads any value that is not an array as the value itself (8.0 and 8.4), so on both a read at a list index is made only where the list is an array: the list of a trailing index, or of an index followed by another index, on PostgreSQL, and every list indexed on MySQL (SPEC.md, \"JSON key chains\", \"An index reads only a list\"). A json column's -> gives NULL there, and needs no test; SQLite's $[0], DuckDB's ->0 and Spark's get_json_object find nothing in a value that is not a list (3.51; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). "
+  cel: size(tree.grid[0]) == 2
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      jsonb_array_length(CASE WHEN jsonb_typeof(tree->'grid') = 'array' THEN tree->'grid'->0 END) = 2
+    mysql: |-
+      JSON_LENGTH(CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' THEN tree->'$.grid[0]' END) = 2
+    sqlite: |-
+      json_array_length(json_extract(tree, '$.grid[0]')) = 2
+    duckdb: |-
+      json_array_length((tree->'grid'->0)) = 2
+    bigquery: |-
+      ARRAY_LENGTH(JSON_QUERY_ARRAY(JSON_QUERY(tree, '$.grid[0]'))) = 2
+    spark: |-
+      array_size(from_json(get_json_object(tree, '$.grid[0]'), 'ARRAY<STRING>')) = 2
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_in
+  note: |-
+    Membership in a dyn value read at a trailing list index: the read is guarded as any trailing index is, and the membership is the CASE on its JSON type of SPEC.md, "JSON lists", "Membership in a dyn value". Row 1's grid[1] is [c]. tree.grid of people is [[a, b], [c]] on row 1 and [[d]] on row 2, the object {"0": [b]} on row 7 and the string b on row 8; the other rows have none. On PostgreSQL jsonb's -> and ->> with an integer read a scalar as if it were a list of one, '"x"'::jsonb->>0 being x (16 and 17), and MySQL's [0] reads any value that is not an array as the value itself (8.0 and 8.4), so on both a read at a list index is made only where the list is an array: the list of a trailing index, or of an index followed by another index, on PostgreSQL, and every list indexed on MySQL (SPEC.md, "JSON key chains", "An index reads only a list"). A json column's -> gives NULL there, and needs no test; SQLite's $[0], DuckDB's ->0 and Spark's get_json_object find nothing in a value that is not a list (3.51; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). Spark is not asserted: it reads a trailing index with get_json_object, which gives a string element holding JSON text as that text, as it gives a list, and from_json of the whole list fails where one element is of another type; the suite gives no form there.
+  cel: |-
+    "c" in tree.grid[1]
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE jsonb_typeof(CASE WHEN jsonb_typeof(tree->'grid') = 'array' THEN tree->'grid'->1 END) WHEN 'array' THEN 'c' = ANY(ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(tree->'grid') = 'array' THEN tree->'grid'->1 END))) WHEN 'object' THEN CASE WHEN jsonb_typeof(tree->'grid') = 'array' THEN tree->'grid'->1 END->'c' IS NOT NULL END
+    mysql: |-
+      CASE JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' THEN tree->'$.grid[1]' END) WHEN 'ARRAY' THEN JSON_OVERLAPS(JSON_ARRAY('c'), CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' THEN tree->'$.grid[1]' END) WHEN 'OBJECT' THEN 'c' MEMBER OF(JSON_KEYS(CASE WHEN JSON_TYPE(tree->'$.grid') = 'ARRAY' THEN tree->'$.grid[1]' END)) END
+    sqlite: |-
+      CASE json_type(tree, '$.grid[1]') WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.grid[1]')) WHERE value = 'c') WHEN 'object' THEN EXISTS (SELECT 1 FROM json_each(json_extract(tree, '$.grid[1]')) WHERE key = 'c') END
+    duckdb: |-
+      CASE json_type((tree->'grid'->1)) WHEN 'ARRAY' THEN EXISTS (SELECT 1 FROM json_each((tree->'grid'->1)) WHERE json_extract_string(value, '$') = 'c') WHEN 'OBJECT' THEN list_contains(json_keys((tree->'grid'->1)), 'c') END
+    bigquery: |-
+      CASE JSON_TYPE(JSON_QUERY(tree, '$.grid[1]')) WHEN 'array' THEN 'c' IN UNNEST(JSON_VALUE_ARRAY(JSON_QUERY(tree, '$.grid[1]'))) WHEN 'object' THEN JSON_QUERY(tree, '$.grid[1]')['c'] IS NOT NULL END
+  unsupported:
+    spark: get_json_object gives a string element holding JSON text as that text, and the suite gives no form for membership in a value read at a trailing index.
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_negative_literal
+  note: |-
+    A negative literal index into a JSON list. A literal index that is negative, or 2147483648 or more, fails in CEL on every list (cel-go: "index out of bounds"; for a uint past the range of int, "unsupported index value"), and the checker does not reject it, so the read is NULL on every row: it is written NULL, in place of each read through the index, the value and its JSON (SPEC.md, "JSON key chains", "List indexes that read nothing"). The dialects read such an index each in its own way: PostgreSQL's and DuckDB 2.0.0's -> count a negative index from the end, tree->'rows'->-1 being the last element (16 and 17; 2.0.0); PostgreSQL's -> takes an int4, and tree->'rows'->2147483648 fails ("operator does not exist: jsonb -> bigint"); MySQL's path refuses [-1] and an index past 2^64 ("Invalid JSON path expression", 8.0 and 8.4); SQLite refuses $[-1] ("bad JSON path") and reads $[18446744073709551616] as $[0] (3.51); DuckDB 1.4.5 and 1.5.6 do not parse ->-1 without parentheses, and DuckDB refuses ->18446744073709551615 (binder error); Spark 3.5.3 fails the query on $.rows[18446744073709551616] (NumberFormatException). OpenSearch has no list index.
+  cel: |-
+    tree.rows[-1].a.b == "s"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NULL = 's'
+    mysql: |-
+      NULL = 's'
+    sqlite: |-
+      NULL = 's'
+    duckdb: |-
+      NULL = 's'
+    bigquery: |-
+      NULL = 's'
+    spark: |-
+      NULL = 's'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/index_negative_literal_negated
+  note: "! of key_chains/index_negative_literal, with the JSON null test over the NULL read: still no row, where an index from the end selected rows 1 and 2, whose last a.b is r, on PostgreSQL and DuckDB 2.0.0. A literal index that is negative, or 2147483648 or more, fails in CEL on every list (cel-go: \"index out of bounds\"; for a uint past the range of int, \"unsupported index value\"), and the checker does not reject it, so the read is NULL on every row: it is written NULL, in place of each read through the index, the value and its JSON (SPEC.md, \"JSON key chains\", \"List indexes that read nothing\"). The dialects read such an index each in its own way: PostgreSQL's and DuckDB 2.0.0's -> count a negative index from the end, tree->'rows'->-1 being the last element (16 and 17; 2.0.0); PostgreSQL's -> takes an int4, and tree->'rows'->2147483648 fails (\"operator does not exist: jsonb -> bigint\"); MySQL's path refuses [-1] and an index past 2^64 (\"Invalid JSON path expression\", 8.0 and 8.4); SQLite refuses $[-1] (\"bad JSON path\") and reads $[18446744073709551616] as $[0] (3.51); DuckDB 1.4.5 and 1.5.6 do not parse ->-1 without parentheses, and DuckDB refuses ->18446744073709551615 (binder error); Spark 3.5.3 fails the query on $.rows[18446744073709551616] (NumberFormatException). "
+  cel: |-
+    !(tree.rows[-1].a.b == "s")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(NULL) = 'null' THEN FALSE ELSE NULL = 's' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(NULL) = 'NULL' THEN FALSE ELSE NULL = 's' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(NULL) = 'null' THEN FALSE ELSE NULL = 's' END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(NULL) = 'NULL' THEN FALSE ELSE NULL = 's' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(NULL) = 'null' THEN FALSE ELSE NULL = 's' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(NULL) THEN FALSE ELSE NULL = 's' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/index_past_int32_literal
+  note: "A literal index of 2147483648, one past the largest int4. A literal index that is negative, or 2147483648 or more, fails in CEL on every list (cel-go: \"index out of bounds\"; for a uint past the range of int, \"unsupported index value\"), and the checker does not reject it, so the read is NULL on every row: it is written NULL, in place of each read through the index, the value and its JSON (SPEC.md, \"JSON key chains\", \"List indexes that read nothing\"). The dialects read such an index each in its own way: PostgreSQL's and DuckDB 2.0.0's -> count a negative index from the end, tree->'rows'->-1 being the last element (16 and 17; 2.0.0); PostgreSQL's -> takes an int4, and tree->'rows'->2147483648 fails (\"operator does not exist: jsonb -> bigint\"); MySQL's path refuses [-1] and an index past 2^64 (\"Invalid JSON path expression\", 8.0 and 8.4); SQLite refuses $[-1] (\"bad JSON path\") and reads $[18446744073709551616] as $[0] (3.51); DuckDB 1.4.5 and 1.5.6 do not parse ->-1 without parentheses, and DuckDB refuses ->18446744073709551615 (binder error); Spark 3.5.3 fails the query on $.rows[18446744073709551616] (NumberFormatException). "
+  cel: |-
+    tree.rows[2147483648].a.b == "r"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NULL = 'r'
+    mysql: |-
+      NULL = 'r'
+    sqlite: |-
+      NULL = 'r'
+    duckdb: |-
+      NULL = 'r'
+    bigquery: |-
+      NULL = 'r'
+    spark: |-
+      NULL = 'r'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/index_largest_int64_literal_negated
+  note: "A literal index of 9223372036854775807, the largest int, under a negation. A literal index that is negative, or 2147483648 or more, fails in CEL on every list (cel-go: \"index out of bounds\"; for a uint past the range of int, \"unsupported index value\"), and the checker does not reject it, so the read is NULL on every row: it is written NULL, in place of each read through the index, the value and its JSON (SPEC.md, \"JSON key chains\", \"List indexes that read nothing\"). The dialects read such an index each in its own way: PostgreSQL's and DuckDB 2.0.0's -> count a negative index from the end, tree->'rows'->-1 being the last element (16 and 17; 2.0.0); PostgreSQL's -> takes an int4, and tree->'rows'->2147483648 fails (\"operator does not exist: jsonb -> bigint\"); MySQL's path refuses [-1] and an index past 2^64 (\"Invalid JSON path expression\", 8.0 and 8.4); SQLite refuses $[-1] (\"bad JSON path\") and reads $[18446744073709551616] as $[0] (3.51); DuckDB 1.4.5 and 1.5.6 do not parse ->-1 without parentheses, and DuckDB refuses ->18446744073709551615 (binder error); Spark 3.5.3 fails the query on $.rows[18446744073709551616] (NumberFormatException). "
+  cel: |-
+    !(tree.rows[9223372036854775807].a.b == "r")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(NULL) = 'null' THEN FALSE ELSE NULL = 'r' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(NULL) = 'NULL' THEN FALSE ELSE NULL = 'r' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(NULL) = 'null' THEN FALSE ELSE NULL = 'r' END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(NULL) = 'NULL' THEN FALSE ELSE NULL = 'r' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(NULL) = 'null' THEN FALSE ELSE NULL = 'r' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(NULL) THEN FALSE ELSE NULL = 'r' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/index_past_int64_uint_literal
+  note: "A uint literal index past the range of int, 18446744073709551615u. A literal index that is negative, or 2147483648 or more, fails in CEL on every list (cel-go: \"index out of bounds\"; for a uint past the range of int, \"unsupported index value\"), and the checker does not reject it, so the read is NULL on every row: it is written NULL, in place of each read through the index, the value and its JSON (SPEC.md, \"JSON key chains\", \"List indexes that read nothing\"). The dialects read such an index each in its own way: PostgreSQL's and DuckDB 2.0.0's -> count a negative index from the end, tree->'rows'->-1 being the last element (16 and 17; 2.0.0); PostgreSQL's -> takes an int4, and tree->'rows'->2147483648 fails (\"operator does not exist: jsonb -> bigint\"); MySQL's path refuses [-1] and an index past 2^64 (\"Invalid JSON path expression\", 8.0 and 8.4); SQLite refuses $[-1] (\"bad JSON path\") and reads $[18446744073709551616] as $[0] (3.51); DuckDB 1.4.5 and 1.5.6 do not parse ->-1 without parentheses, and DuckDB refuses ->18446744073709551615 (binder error); Spark 3.5.3 fails the query on $.rows[18446744073709551616] (NumberFormatException). "
+  cel: |-
+    tree.rows[18446744073709551615u].a.b == "r"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NULL = 'r'
+    mysql: |-
+      NULL = 'r'
+    sqlite: |-
+      NULL = 'r'
+    duckdb: |-
+      NULL = 'r'
+    bigquery: |-
+      NULL = 'r'
+    spark: |-
+      NULL = 'r'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/index_uint_literal
+  note: |-
+    A uint literal index is the index of that number: CEL accepts a uint index into a list (cel-go). tree.rows of people is [{a:{b:r,...}}] on row 1 and [{a:{b:s,...}}, {a:{b:r}}] on row 2; rows 3, 4 and 6 have one element, row 5 two strings. Row 2's element 1 has a.b r. Go read 1u as 0. (SPEC.md, "JSON key chains", "List indexes that read nothing".)
+  cel: |-
+    tree.rows[1u].a.b == "r"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'rows'->1->'a'->>'b' = 'r'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[1].a.b' END = 'r'
+    sqlite: |-
+      json_extract(tree, '$.rows[1].a.b') = 'r'
+    duckdb: |-
+      (tree->'rows'->1->'a'->>'b') = 'r'
+    bigquery: |-
+      JSON_VALUE(tree, '$.rows[1].a.b') = 'r'
+    spark: |-
+      get_json_object(tree, '$.rows[1].a.b') = 'r'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: key_chains/index_double_literal
+  note: |-
+    A double literal index that is a whole number is the index of that number: into a dyn list CEL accepts 1.0 as 1 (cel-go; into a list whose type is known the checker rejects a double index). tree.rows of people is [{a:{b:r,...}}] on row 1 and [{a:{b:s,...}}, {a:{b:r}}] on row 2; rows 3, 4 and 6 have one element, row 5 two strings. Go read 1.0 as 0. (SPEC.md, "JSON key chains", "List indexes that read nothing".)
+  cel: |-
+    tree.rows[1.0].a.b == "r"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'rows'->1->'a'->>'b' = 'r'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN tree->>'$.rows[1].a.b' END = 'r'
+    sqlite: |-
+      json_extract(tree, '$.rows[1].a.b') = 'r'
+    duckdb: |-
+      (tree->'rows'->1->'a'->>'b') = 'r'
+    bigquery: |-
+      JSON_VALUE(tree, '$.rows[1].a.b') = 'r'
+    spark: |-
+      get_json_object(tree, '$.rows[1].a.b') = 'r'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [2]
+
+- id: key_chains/index_fractional_literal_negated
+  note: |-
+    A double literal index that is not a whole number fails in CEL (cel-go: "unsupported index value 1.5 in list") and reads nothing: NULL in place of each read, as a negative index (SPEC.md, "JSON key chains", "List indexes that read nothing"). Go read 1.5 as element 0, and the negation selected rows 1 and 3 to 6.
+  cel: |-
+    !(tree.rows[1.5].a.b == "r")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(NULL) = 'null' THEN FALSE ELSE NULL = 'r' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(NULL) = 'NULL' THEN FALSE ELSE NULL = 'r' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(NULL) = 'null' THEN FALSE ELSE NULL = 'r' END)
+    duckdb: |-
+      NOT (CASE WHEN json_type(NULL) = 'NULL' THEN FALSE ELSE NULL = 'r' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(NULL) = 'null' THEN FALSE ELSE NULL = 'r' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(NULL) THEN FALSE ELSE NULL = 'r' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/index_computed_json
+  note: |-
+    A list index read from a JSON number. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8. In CEL a JSON number is a double, and a double index into a dyn list is accepted where it is a whole number; a fraction, a negative index, one past the end, a string and null fail (cel-go: "unsupported index value 0.5 in list", "index out of bounds: -1", "unsupported index type 'string' in list", "invalid qualifier type: types.Null"). So a computed index read from JSON is first made an int where CEL accepts it, and NULL elsewhere: CASE WHEN <JSON number> THEN CASE WHEN v BETWEEN 0 AND 2147483647 AND v = FLOOR(v) THEN CAST(v AS <int>) END END (SPEC.md, "Computed list indexes", "An index into a JSON list"). Unchecked, PostgreSQL and DuckDB 2.0.0 read -1 from the end, MySQL read the path [0.5] as an index and failed the query on [1e19] ("Invalid JSON path expression"), SQLite refused '$[0.5]' ("bad JSON path"), and Spark's get_json_object read the string "0" as 0 (16 and 17; 2.0.0; 8.0 and 8.4; 3.51; 3.5.3 and 4.3.0). On Spark from_json(tree, 'STRUCT<`n`: DOUBLE>') is NULL for a string, null and a missing key, and needs no test of the type. OpenSearch has no list index. No row is selected: rows 1 and 2 index past the end or below 0, where row 2's last element has a.b r, and row 6's string "0" would read its element 0.
+  cel: |-
+    tree.rows[tree.n].a.b == "r"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      tree->'rows'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END)->'a'->>'b' = 'r'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.rows[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, '].a.b'))) END = 'r'
+    sqlite: |-
+      json_extract(tree, '$.rows[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || '].a.b') = 'r'
+    duckdb: |-
+      (tree->'rows'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END)->'a'->>'b') = 'r'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.rows')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)], '$.a.b') = 'r'
+    spark: |-
+      get_json_object(tree, concat('$.rows[', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, '].a.b')) = 'r'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/index_computed_json_number
+  note: "A list index read from a JSON number, and the element's field compared with a number. Row 4's n is 0 and its element 0 has a.n 1. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string \"0\" on row 6, 1e19 on row 7 and JSON null on row 8. In CEL a JSON number is a double, and a double index into a dyn list is accepted where it is a whole number; a fraction, a negative index, one past the end, a string and null fail (cel-go: \"unsupported index value 0.5 in list\", \"index out of bounds: -1\", \"unsupported index type 'string' in list\", \"invalid qualifier type: types.Null\"). So a computed index read from JSON is first made an int where CEL accepts it, and NULL elsewhere: CASE WHEN <JSON number> THEN CASE WHEN v BETWEEN 0 AND 2147483647 AND v = FLOOR(v) THEN CAST(v AS <int>) END END (SPEC.md, \"Computed list indexes\", \"An index into a JSON list\"). Unchecked, PostgreSQL and DuckDB 2.0.0 read -1 from the end, MySQL read the path [0.5] as an index and failed the query on [1e19] (\"Invalid JSON path expression\"), SQLite refused '$[0.5]' (\"bad JSON path\"), and Spark's get_json_object read the string \"0\" as 0 (16 and 17; 2.0.0; 8.0 and 8.4; 3.51; 3.5.3 and 4.3.0). On Spark from_json(tree, 'STRUCT<`n`: DOUBLE>') is NULL for a string, null and a missing key, and needs no test of the type. OpenSearch has no list index. "
+  cel: tree.rows[tree.n].a.n == 1
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      (tree->'rows'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END)->'a'->>'n')::numeric = 1
+    mysql: |-
+      (CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.rows[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, '].a.n'))) END) + 0 = 1
+    sqlite: |-
+      (json_extract(tree, '$.rows[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || '].a.n')) + 0 = 1
+    duckdb: |-
+      (tree->'rows'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END)->'a'->>'n')::DOUBLE = 1
+    bigquery: |-
+      CAST(JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.rows')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)], '$.a.n') AS FLOAT64) = 1
+    spark: |-
+      (get_json_object(tree, concat('$.rows[', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, '].a.n'))) + 0 = 1
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: key_chains/index_computed_json_not_has
+  note: |-
+    !has() of a path after a list index read from a JSON number: the guard of the parent, and the test, read through the same index. Row 4's element 0 has a without b. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string "0" on row 6, 1e19 on row 7 and JSON null on row 8. In CEL a JSON number is a double, and a double index into a dyn list is accepted where it is a whole number; a fraction, a negative index, one past the end, a string and null fail (cel-go: "unsupported index value 0.5 in list", "index out of bounds: -1", "unsupported index type 'string' in list", "invalid qualifier type: types.Null"). So a computed index read from JSON is first made an int where CEL accepts it, and NULL elsewhere: CASE WHEN <JSON number> THEN CASE WHEN v BETWEEN 0 AND 2147483647 AND v = FLOOR(v) THEN CAST(v AS <int>) END END (SPEC.md, "Computed list indexes", "An index into a JSON list"). Unchecked, PostgreSQL and DuckDB 2.0.0 read -1 from the end, MySQL read the path [0.5] as an index and failed the query on [1e19] ("Invalid JSON path expression"), SQLite refused '$[0.5]' ("bad JSON path"), and Spark's get_json_object read the string "0" as 0 (16 and 17; 2.0.0; 8.0 and 8.4; 3.51; 3.5.3 and 4.3.0). On Spark from_json(tree, 'STRUCT<`n`: DOUBLE>') is NULL for a string, null and a missing key, and needs no test of the type. OpenSearch has no list index. On DuckDB json_exists takes the computed path '$.rows[' || (K) || '].a.b', and on Spark the element is read with get_json_object of the computed path, as after a literal index (SPEC.md, "has() on BigQuery and Spark").
+  cel: '!has(tree.rows[tree.n].a.b)'
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(tree->'rows'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END)->'a') = 'object' THEN tree->'rows'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END)->'a'->'b' IS NOT NULL END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' AND JSON_TYPE(JSON_EXTRACT(tree, CONCAT('$.rows[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, '].a'))) = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', CONCAT('$.rows[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, '].a.b')) END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(tree, '$.rows[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || '].a') = 'object' THEN json_type(tree, '$.rows[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || '].a.b') IS NOT NULL END)
+    duckdb: |-
+      NOT (CASE WHEN json_type((tree->'rows'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END)->'a')) = 'OBJECT' THEN json_exists(tree, '$.rows[' || (CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END) || '].a.b') END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY(JSON_QUERY_ARRAY(tree, '$.rows')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)], '$.a')) = 'object' THEN JSON_QUERY(JSON_QUERY_ARRAY(tree, '$.rows')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)], '$.a.b') IS NOT NULL END)
+    spark: |-
+      NOT (CASE WHEN get_json_object(tree, concat('$.rows[', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, '].a')) IS NOT NULL THEN map_contains_key(from_json(get_json_object(tree, concat('$.rows[', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, ']')), 'STRUCT<`a`: MAP<STRING, STRING>>').`a`, 'b') END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [4]
+
+- id: key_chains/index_computed_json_trailing
+  note: "A trailing list index read from a JSON number: the index is made an int as in key_chains/index_computed_json, and the list is guarded as for any trailing index on PostgreSQL and MySQL. Row 1's n is 1 and its element 1 is y. tree.labels of people is [x, y] on row 1, [] on row 2, [null, x] on row 3, the string [\"x\"] on row 6, the object {\"0\": x} on row 7 and the string x on row 8. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string \"0\" on row 6, 1e19 on row 7 and JSON null on row 8. In CEL a JSON number is a double, and a double index into a dyn list is accepted where it is a whole number; a fraction, a negative index, one past the end, a string and null fail (cel-go: \"unsupported index value 0.5 in list\", \"index out of bounds: -1\", \"unsupported index type 'string' in list\", \"invalid qualifier type: types.Null\"). So a computed index read from JSON is first made an int where CEL accepts it, and NULL elsewhere: CASE WHEN <JSON number> THEN CASE WHEN v BETWEEN 0 AND 2147483647 AND v = FLOOR(v) THEN CAST(v AS <int>) END END (SPEC.md, \"Computed list indexes\", \"An index into a JSON list\"). Unchecked, PostgreSQL and DuckDB 2.0.0 read -1 from the end, MySQL read the path [0.5] as an index and failed the query on [1e19] (\"Invalid JSON path expression\"), SQLite refused '$[0.5]' (\"bad JSON path\"), and Spark's get_json_object read the string \"0\" as 0 (16 and 17; 2.0.0; 8.0 and 8.4; 3.51; 3.5.3 and 4.3.0). On Spark from_json(tree, 'STRUCT<`n`: DOUBLE>') is NULL for a string, null and a missing key, and needs no test of the type. OpenSearch has no list index. On PostgreSQL jsonb's -> and ->> with an integer read a scalar as if it were a list of one, '\"x\"'::jsonb->>0 being x (16 and 17), and MySQL's [0] reads any value that is not an array as the value itself (8.0 and 8.4), so on both a read at a list index is made only where the list is an array: the list of a trailing index, or of an index followed by another index, on PostgreSQL, and every list indexed on MySQL (SPEC.md, \"JSON key chains\", \"An index reads only a list\"). A json column's -> gives NULL there, and needs no test; SQLite's $[0], DuckDB's ->0 and Spark's get_json_object find nothing in a value that is not a list (3.51; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). "
+  cel: |-
+    tree.labels[tree.n] == "y"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->>(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END = 'y'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.labels[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']'))) END = 'y'
+    sqlite: |-
+      json_extract(tree, '$.labels[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']') = 'y'
+    duckdb: |-
+      (tree->'labels'->>(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END)) = 'y'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.labels')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)]) = 'y'
+    spark: |-
+      get_json_object(tree, concat('$.labels[', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, ']')) = 'y'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_computed_json_trailing_negated
+  note: "! of key_chains/index_computed_json_trailing, with the JSON null test through the same index. CEL is false on row 1 and fails on every other row, so no row is selected; on row 3, [null, x] with n 0.5, an index read as 0 found JSON null, and selected it. On Spark the JSON null test takes the computed path, variant_get(parse_json(tree), concat(...)), which Spark 4.3.0 runs. tree.labels of people is [x, y] on row 1, [] on row 2, [null, x] on row 3, the string [\"x\"] on row 6, the object {\"0\": x} on row 7 and the string x on row 8. tree.n of people is the JSON number 1 on row 1, -1 on row 2, 0.5 on row 3, 0 on row 4, 2147483648 on row 5, the string \"0\" on row 6, 1e19 on row 7 and JSON null on row 8. In CEL a JSON number is a double, and a double index into a dyn list is accepted where it is a whole number; a fraction, a negative index, one past the end, a string and null fail (cel-go: \"unsupported index value 0.5 in list\", \"index out of bounds: -1\", \"unsupported index type 'string' in list\", \"invalid qualifier type: types.Null\"). So a computed index read from JSON is first made an int where CEL accepts it, and NULL elsewhere: CASE WHEN <JSON number> THEN CASE WHEN v BETWEEN 0 AND 2147483647 AND v = FLOOR(v) THEN CAST(v AS <int>) END END (SPEC.md, \"Computed list indexes\", \"An index into a JSON list\"). Unchecked, PostgreSQL and DuckDB 2.0.0 read -1 from the end, MySQL read the path [0.5] as an index and failed the query on [1e19] (\"Invalid JSON path expression\"), SQLite refused '$[0.5]' (\"bad JSON path\"), and Spark's get_json_object read the string \"0\" as 0 (16 and 17; 2.0.0; 8.0 and 8.4; 3.51; 3.5.3 and 4.3.0). On Spark from_json(tree, 'STRUCT<`n`: DOUBLE>') is NULL for a string, null and a missing key, and needs no test of the type. OpenSearch has no list index. "
+  cel: |-
+    !(tree.labels[tree.n] == "y")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END) = 'null' THEN FALSE ELSE CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->>(CASE WHEN jsonb_typeof(tree->'n') = 'number' THEN CASE WHEN (tree->>'n')::numeric BETWEEN 0 AND 2147483647 AND (tree->>'n')::numeric = FLOOR((tree->>'n')::numeric) THEN CAST((tree->>'n')::numeric AS INTEGER) END END) END = 'y' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.labels[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']')) END) = 'NULL' THEN FALSE ELSE CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.labels[', CASE WHEN JSON_TYPE(tree->'$.n') IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CASE WHEN (tree->>'$.n') + 0 BETWEEN 0 AND 2147483647 AND (tree->>'$.n') + 0 = FLOOR((tree->>'$.n') + 0) THEN CAST((tree->>'$.n') + 0 AS SIGNED) END END, ']'))) END = 'y' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(tree, '$.labels[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']') = 'null' THEN FALSE ELSE json_extract(tree, '$.labels[' || (CASE WHEN json_type(tree, '$.n') IN ('integer', 'real') THEN CASE WHEN json_extract(tree, '$.n') BETWEEN 0 AND 2147483647 AND json_extract(tree, '$.n') = FLOOR(json_extract(tree, '$.n')) THEN CAST(json_extract(tree, '$.n') AS INTEGER) END END) || ']') = 'y' END)
+    duckdb: |-
+      NOT (CASE WHEN json_type((tree->'labels'->(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END))) = 'NULL' THEN FALSE ELSE (tree->'labels'->>(CASE WHEN json_type(tree->'n') IN ('BIGINT', 'UBIGINT', 'DOUBLE') THEN CASE WHEN (tree->>'n')::DOUBLE BETWEEN 0 AND 2147483647 AND (tree->>'n')::DOUBLE = FLOOR((tree->>'n')::DOUBLE) THEN CAST((tree->>'n')::DOUBLE AS INTEGER) END END)) = 'y' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY_ARRAY(tree, '$.labels')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)]) = 'null' THEN FALSE ELSE JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.labels')[SAFE_OFFSET(CASE WHEN JSON_TYPE(JSON_QUERY(tree, '$.n')) = 'number' THEN CASE WHEN CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) BETWEEN 0 AND 2147483647 AND CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) = FLOOR(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64)) THEN CAST(CAST(JSON_VALUE(tree, '$.n') AS FLOAT64) AS INT64) END END)]) = 'y' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(tree), concat('$.labels[', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, ']'))) THEN FALSE ELSE get_json_object(tree, concat('$.labels[', CASE WHEN from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` BETWEEN 0 AND 2147483647 AND from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` = FLOOR(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n`) THEN CAST(from_json(tree, 'STRUCT<`n`: DOUBLE>').`n` AS INT) END, ']')) = 'y' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []
+
+- id: key_chains/index_computed_int
+  note: "A trailing list index computed from an int column. An int index below 0 fails in CEL, so the index is CASE WHEN i BETWEEN 0 AND 2147483647 THEN i END, cast to INTEGER on PostgreSQL, whose -> takes an int4 (SPEC.md, \"Computed list indexes\", \"An index into a JSON list\"). Row 1's age is 30, and its element 1 is y. tree.labels of people is [x, y] on row 1, [] on row 2, [null, x] on row 3, the string [\"x\"] on row 6, the object {\"0\": x} on row 7 and the string x on row 8. On PostgreSQL jsonb's -> and ->> with an integer read a scalar as if it were a list of one, '\"x\"'::jsonb->>0 being x (16 and 17), and MySQL's [0] reads any value that is not an array as the value itself (8.0 and 8.4), so on both a read at a list index is made only where the list is an array: the list of a trailing index, or of an index followed by another index, on PostgreSQL, and every list indexed on MySQL (SPEC.md, \"JSON key chains\", \"An index reads only a list\"). A json column's -> gives NULL there, and needs no test; SQLite's $[0], DuckDB's ->0 and Spark's get_json_object find nothing in a value that is not a list (3.51; 1.4.5, 1.5.6 and 2.0.0; 3.5.3 and 4.3.0). "
+  cel: |-
+    tree.labels[age - 29] == "y"
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->>(CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN CAST(age - 29 AS INTEGER) END) END = 'y'
+    mysql: |-
+      CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.labels[', CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN age - 29 END, ']'))) END = 'y'
+    sqlite: |-
+      json_extract(tree, '$.labels[' || (CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN age - 29 END) || ']') = 'y'
+    duckdb: |-
+      (tree->'labels'->>(CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN age - 29 END)) = 'y'
+    bigquery: |-
+      JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.labels')[SAFE_OFFSET(CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN age - 29 END)]) = 'y'
+    spark: |-
+      get_json_object(tree, concat('$.labels[', CASE WHEN age - 29 BETWEEN 0 AND 2147483647 THEN age - 29 END, ']')) = 'y'
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: [1]
+
+- id: key_chains/index_computed_int_negative_negated
+  note: "A list index computed from an int column that is negative on row 1, whose age is 30: CEL fails there, and on every other row, whose index is negative or past the end or whose labels are not a list, so no row is selected. Unchecked, PostgreSQL's tree->'labels'->>-1 read y, the last element, and the negation selected row 1 (16 and 17). tree.labels of people is [x, y] on row 1, [] on row 2, [null, x] on row 3, the string [\"x\"] on row 6, the object {\"0\": x} on row 7 and the string x on row 8. "
+  cel: |-
+    !(tree.labels[age - 31] == "x")
+  env: default
+  requires: [json]
+  sql:
+    postgresql: |-
+      NOT (CASE WHEN jsonb_typeof(CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->(CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN CAST(age - 31 AS INTEGER) END) END) = 'null' THEN FALSE ELSE CASE WHEN jsonb_typeof(tree->'labels') = 'array' THEN tree->'labels'->>(CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN CAST(age - 31 AS INTEGER) END) END = 'x' END)
+    mysql: |-
+      NOT (CASE WHEN JSON_TYPE(CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN JSON_EXTRACT(tree, CONCAT('$.labels[', CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END, ']')) END) = 'NULL' THEN FALSE ELSE CASE WHEN JSON_TYPE(tree->'$.labels') = 'ARRAY' THEN JSON_UNQUOTE(JSON_EXTRACT(tree, CONCAT('$.labels[', CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END, ']'))) END = 'x' END)
+    sqlite: |-
+      NOT (CASE WHEN json_type(tree, '$.labels[' || (CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END) || ']') = 'null' THEN FALSE ELSE json_extract(tree, '$.labels[' || (CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END) || ']') = 'x' END)
+    duckdb: |-
+      NOT (CASE WHEN json_type((tree->'labels'->(CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END))) = 'NULL' THEN FALSE ELSE (tree->'labels'->>(CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END)) = 'x' END)
+    bigquery: |-
+      NOT (CASE WHEN JSON_TYPE(JSON_QUERY_ARRAY(tree, '$.labels')[SAFE_OFFSET(CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END)]) = 'null' THEN FALSE ELSE JSON_VALUE(JSON_QUERY_ARRAY(tree, '$.labels')[SAFE_OFFSET(CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END)]) = 'x' END)
+    spark: |-
+      NOT (CASE WHEN is_variant_null(variant_get(parse_json(tree), concat('$.labels[', CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END, ']'))) THEN FALSE ELSE get_json_object(tree, concat('$.labels[', CASE WHEN age - 31 BETWEEN 0 AND 2147483647 THEN age - 31 END, ']')) = 'x' END)
+  error:
+    kind: unsupported-dialect-feature
+    dialects: [opensearch]
+  rows:
+    dataset: people
+    ids: []

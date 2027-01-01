@@ -150,7 +150,16 @@ people:
     # number 5. OpenSearch cannot map a number, a string or a list of other
     # types where other rows hold an object: it indexes {} for rows 6 and 7,
     # {a: null} for row 8 and nothing for rows 9 and 10 (the `opensearch` key
-    # of a row).
+    # of a row). From v0.34.0: rows on row 5 is a list of two strings whose
+    # text is JSON, ["{}", "{\"a\":{}}"], and on row 6 [{}], for has() on a
+    # loop element; labels is [x, y], [], [null, x], the string ["x"], the
+    # object {"0": x, "a.b": x, "a\"b": x, "a'b": x, "[0]": x} and the
+    # string x on rows 1, 2, 3, 6, 7 and 8, for
+    # membership in a dyn value and a trailing index; grid is [[a, b], [c]]
+    # and [[d]] on rows 1 and 2, {"0": [b]} on row 7 and the string b on
+    # row 8, for two indexes in a row; n is 1, -1, 0.5, 0, 2147483648, the
+    # string "0", 1e19 and JSON null on rows 1 to 8, for a computed index.
+    # OpenSearch's documents of rows 5 to 8 hold no rows, labels or grid.
     tree: jsonb
   rows:
     # `data` is set on rows 1, 2, 3 and 22 only: two bytes that are not UTF-8,
@@ -169,7 +178,7 @@ people:
         len300_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1,
         len301_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1,
         tree: { a: { b: x, n: 5, labels: [p, q], c: { d: deep } }, rows: [{ a: { b: r, n: 3, labels: [q] } }],
-          cells: [{ a: { b: r } }] } }
+          cells: [{ a: { b: r } }], labels: [x, y], n: 1, grid: [[a, b], [c]] } }
     - { id: 2, name: Bob, age: 17, adult: false, height: 1.8, salary: 0.0, active: false, null_var: present,
         created_at: "2024-01-01T00:30:00Z", data: "", string_list: [], tags: [dev], scores: [55],
         page: { update: now, select: "yes", score: high, qualify: top }, string_int_map: {},
@@ -183,7 +192,7 @@ people:
         len300_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2,
         len301_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2,
         tree: { a: { b: y, n: 12, labels: [], c: { d: null } }, rows: [{ a: { b: s, n: 8, labels: [] } }, { a: { b: r } }],
-          cells: [{ a: { n: 1 } }] } }
+          cells: [{ a: { n: 1 } }], labels: [], n: -1, grid: [[d]] } }
     - { id: 3, name: Carol, age: 45, adult: true, height: 1.7, salary: 120000.0, active: true, null_var: null,
         created_at: "2023-12-31T23:30:00Z", data: "74657374", string_list: [unique], tags: [], scores: [],
         page: { title: about, select: "no", qualify: low }, string_int_map: { one: 1, two: 2 },
@@ -196,7 +205,7 @@ people:
         len65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 3,
         len300_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 3,
         len301_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 3,
-        tree: { a: { b: null, n: 1, labels: [q], c: {} }, rows: [{ a: { b: null, labels: [p] } }] } }
+        tree: { a: { b: null, n: 1, labels: [q], c: {} }, rows: [{ a: { b: null, labels: [p] } }], labels: [null, x], n: 0.5 } }
     # The rows below exist for the escaping cases. Row 4's name ends a quoted
     # literal early on any database that treats a backslash as an escape
     # character, unless the backslash itself is escaped.
@@ -204,19 +213,19 @@ people:
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
         doc: { other: [x] }, mark: "a{x}", updated_at: "2024-05-01T08:00:07.123Z",
         string_uint_map: { big: 9223372036854775808 }, nums_doc: { other: [1] }, slots: [y],
-        tree: { a: { n: 20, c: { d: deep } }, rows: [{ a: { n: 1 } }] } }
+        tree: { a: { n: 20, c: { d: deep } }, rows: [{ a: { n: 1 } }], n: 0 } }
     - { id: 5, name: "123", age: 21, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
-        mark: "[b]", tree: { z: 1 } }
+        mark: "[b]", tree: { z: 1, n: 2147483648, rows: ['{}', '{"a":{}}'] }, opensearch: { tree: { z: 1, n: 2147483648 } } }
     - { id: 6, name: ddd, age: 22, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
-        mark: "a{2,x}", tree: { a: 5, cells: { a: { b: r } } }, opensearch: { tree: {} } }
+        mark: "a{2,x}", tree: { a: 5, cells: { a: { b: r } }, labels: '["x"]', n: "0", rows: [{}] }, opensearch: { tree: {} } }
     - { id: 7, name: "50%_off", age: 23, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
-        tree: { a: '{"b":null}', cells: { "0": { a: { b: r } } } }, opensearch: { tree: {} } }
+        tree: { a: '{"b":null}', cells: { "0": { a: { b: r } } }, labels: { "0": x, "a.b": x, "a\"b": x, "a'b": x, "[0]": x }, n: 1.0e+19, grid: { "0": [b] } }, opensearch: { tree: {} } }
     - { id: 8, name: "it's", age: 24, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
-        tree: { a: null, cells: [{ a: { b: null } }, 5] }, opensearch: { tree: { a: null } } }
+        tree: { a: null, cells: [{ a: { b: null } }, 5], labels: x, n: null, grid: b }, opensearch: { tree: { a: null } } }
     - { id: 9, name: "x' OR 1=1 -- tail", age: 25, adult: true, height: 1.6, salary: 1.0, active: true, null_var: null,
         created_at: "2024-06-01T12:00:00Z", string_list: [], tags: [], scores: [], page: {}, string_int_map: {},
         tree: [a], opensearch: { tree: null } }

@@ -466,6 +466,158 @@ func (d *Dialect) WriteJSONObjectTest(w *strings.Builder, _ bool, writeBase func
 	return nil
 }
 
+// WriteJSONDynMembership writes CASE json_type(base, '$.a') WHEN 'array'
+// THEN EXISTS (SELECT 1 FROM json_each(X) WHERE value = 'q') WHEN 'object'
+// THEN EXISTS (SELECT 1 FROM json_each(X) WHERE key = 'q') END, X
+// json_extract(base, '$.a'), or base itself for an empty path. It
+// implements dialect.JSONDynMembershipWriter.
+func (d *Dialect) WriteJSONDynMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, coalesce, outerKey, _ bool) error {
+	writeX := d.jsonValueWriter(w, writeBase, path)
+	w.WriteString("CASE ")
+	if err := writeJSONType(w, writeBase, path); err != nil {
+		return err
+	}
+	w.WriteString(" WHEN 'array' THEN ")
+	if outerKey {
+		// COALESCE(..., FALSE) already.
+		if err := d.WriteJSONOuterMembership(w, writeKey, writeX, false); err != nil {
+			return err
+		}
+	} else if err := dialect.WriteCoalescedFalse(w, coalesce, func() error {
+		return d.WriteNestedJSONArrayMembership(w, writeKey, writeX)
+	}); err != nil {
+		return err
+	}
+	w.WriteString(" WHEN 'object' THEN ")
+	if err := writeJSONEachKey(w, writeX, writeKey, outerKey); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// WriteJSONMapKeyMembership writes CASE WHEN json_type(base, '$.a') =
+// 'object' THEN EXISTS (SELECT 1 FROM json_each(X) WHERE key = 'q') END. It
+// implements dialect.JSONDynMembershipWriter.
+func (d *Dialect) WriteJSONMapKeyMembership(w *strings.Builder, _ bool, writeBase func() error, path []string, writeKey func() error, outerKey, _ bool) error {
+	w.WriteString("CASE WHEN ")
+	if err := writeJSONType(w, writeBase, path); err != nil {
+		return err
+	}
+	w.WriteString(" = 'object' THEN ")
+	if err := writeJSONEachKey(w, d.jsonValueWriter(w, writeBase, path), writeKey, outerKey); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// jsonValueWriter returns the writer of the JSON value at path below base:
+// json_extract(base, '$.a'), or base itself for an empty path.
+func (d *Dialect) jsonValueWriter(w *strings.Builder, writeBase func() error, path []string) func() error {
+	if len(path) == 0 {
+		return writeBase
+	}
+	return func() error { return d.WriteJSONPathAccess(w, writeBase, path, false) }
+}
+
+// writeJSONType writes json_type(base, '$.a'), or json_type(base).
+func writeJSONType(w *strings.Builder, writeBase func() error, path []string) error {
+	w.WriteString("json_type(")
+	if err := writeBase(); err != nil {
+		return err
+	}
+	if len(path) > 0 {
+		writeJSONPath(w, path)
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// writeJSONEachKey writes EXISTS (SELECT 1 FROM json_each(X) WHERE key = k),
+// and where outer, COALESCE(k IN (SELECT key FROM json_each(X)), FALSE)
+// (WriteJSONOuterMembership).
+func writeJSONEachKey(w *strings.Builder, writeX, writeKey func() error, outer bool) error {
+	if outer {
+		return writeOuterMembership(w, writeKey, writeX, "key")
+	}
+	w.WriteString("EXISTS (SELECT 1 FROM json_each(")
+	if err := writeX(); err != nil {
+		return err
+	}
+	w.WriteString(") WHERE key = ")
+	if err := writeKey(); err != nil {
+		return err
+	}
+	w.WriteString(")")
+	return nil
+}
+
+// WriteJSONOuterMembership writes COALESCE(v IN (SELECT value FROM
+// json_each(X)), FALSE), and SELECT key where ofKeys: the value is evaluated
+// outside the subquery, so a column it names, key or value, is not read as a
+// column of json_each. It is false for a NULL value, as EXISTS (... WHERE
+// value = v) is. It implements dialect.JSONOuterMembershipWriter.
+func (d *Dialect) WriteJSONOuterMembership(w *strings.Builder, writeElem, writeX func() error, ofKeys bool) error {
+	column := "value"
+	if ofKeys {
+		column = "key"
+	}
+	return writeOuterMembership(w, writeElem, writeX, column)
+}
+
+// writeOuterMembership writes COALESCE(v IN (SELECT column FROM
+// json_each(X)), FALSE).
+func writeOuterMembership(w *strings.Builder, writeElem, writeX func() error, column string) error {
+	w.WriteString("COALESCE(")
+	if err := writeElem(); err != nil {
+		return err
+	}
+	w.WriteString(" IN (SELECT " + column + " FROM json_each(")
+	if err := writeX(); err != nil {
+		return err
+	}
+	w.WriteString(")), FALSE)")
+	return nil
+}
+
+// WriteJSONLoopElementMembership writes CASE alias.type WHEN 'array' THEN
+// EXISTS (SELECT 1 FROM json_each(X) WHERE value = 'q') WHEN 'object' THEN
+// EXISTS (SELECT 1 FROM json_each(X) WHERE key = 'q') END: json_each gives a
+// string element as its text, and json_type(alias.value) would parse it. It
+// implements dialect.JSONLoopElementMembershipWriter.
+func (d *Dialect) WriteJSONLoopElementMembership(w *strings.Builder, alias string, writeX, writeKey func() error, coalesce, outerKey bool) error {
+	w.WriteString("CASE ")
+	w.WriteString(alias)
+	w.WriteString(".type WHEN 'array' THEN ")
+	if outerKey {
+		if err := d.WriteJSONOuterMembership(w, writeKey, writeX, false); err != nil {
+			return err
+		}
+	} else if err := dialect.WriteCoalescedFalse(w, coalesce, func() error {
+		return d.WriteNestedJSONArrayMembership(w, writeKey, writeX)
+	}); err != nil {
+		return err
+	}
+	w.WriteString(" WHEN 'object' THEN ")
+	if err := writeJSONEachKey(w, writeX, writeKey, outerKey); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// WriteJSONLoopElementObjectTest writes alias.type = 'object'. It implements
+// dialect.JSONLoopElementTestWriter: json_each gives an element that is a
+// string in value as its text, unquoted, and json_type(alias.value, '$.a')
+// parses that text, so a string whose text is an object would read as one
+// (conformance SPEC.md, "JSON key chains", has() on a loop element).
+func (d *Dialect) WriteJSONLoopElementObjectTest(w *strings.Builder, alias string) error {
+	w.WriteString(alias)
+	w.WriteString(".type = 'object'")
+	return nil
+}
+
 // WriteJSONListIndex writes json_extract(base, '$.a[n]'): the index is a step of the
 // path, read as text (conformance SPEC.md, "JSON lists"). It implements
 // dialect.JSONListIndexWriter.
@@ -976,6 +1128,17 @@ func (d *Dialect) WriteJSONIndexNullTest(w *strings.Builder, _ bool, writeBase f
 	w.WriteString(", '$")
 	dialect.WriteJSONPathString(w, path, escapeJSONFieldName)
 	fmt.Fprintf(w, "[%d]') = 'null'", index)
+	return nil
+}
+
+// WriteJSONNullTestOf writes json_type(<json>) = 'null'. It implements
+// dialect.JSONNullTestOfWriter.
+func (d *Dialect) WriteJSONNullTestOf(w *strings.Builder, _ bool, writeJSON func() error) error {
+	w.WriteString("json_type(")
+	if err := writeJSON(); err != nil {
+		return err
+	}
+	w.WriteString(") = 'null'")
 	return nil
 }
 

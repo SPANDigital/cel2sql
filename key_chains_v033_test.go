@@ -171,7 +171,7 @@ func TestHasWhereCELFails(t *testing.T) {
 		{`!has(tree.a.b)`, `NOT (CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END)`},
 		{`!has(tree.a)`, `NOT (CASE WHEN jsonb_typeof(tree) = 'object' THEN tree->'a' IS NOT NULL END)`},
 		{`!has(t.raw.a.b)`, `NOT (CASE WHEN json_typeof(t.raw->'a') = 'object' THEN t.raw->'a'->'b' IS NOT NULL END)`},
-		{`has(tree.a.b) == false`, `(CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END) IS FALSE`},
+		{`has(tree.a.b) == false`, `CASE WHEN jsonb_typeof(tree->'a') = 'object' THEN jsonb_extract_path(tree, 'a', 'b') IS NOT NULL END IS FALSE`},
 	} {
 		sql, err := convertOn(t, env, c.expr, postgres.New(), opts...)
 		require.NoError(t, err, c.expr)
@@ -189,7 +189,7 @@ func TestHasOfKeyOfListElement(t *testing.T) {
 		`!has(tree.rows[0].a)`:     `NOT (CASE WHEN jsonb_typeof(tree->'rows'->0) = 'object' THEN tree->'rows'->0->'a' IS NOT NULL END)`,
 		`has(t.raw.rows[0].a)`:     `t.raw->'rows'->0->'a' IS NOT NULL`,
 		`has(tree.rows[0][0].a)`:   `tree->'rows'->0->0->'a' IS NOT NULL`,
-		`tree.rows[0][0].a == "x"`: `tree->'rows'->0->0->>'a' = 'x'`,
+		`tree.rows[0][0].a == "x"`: `CASE WHEN jsonb_typeof(tree->'rows') = 'array' THEN tree->'rows'->0->0->>'a' END = 'x'`,
 	} {
 		sql, err := convertOn(t, env, expr, postgres.New(), opts...)
 		require.NoError(t, err, expr)

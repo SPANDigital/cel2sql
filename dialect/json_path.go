@@ -2,6 +2,7 @@ package dialect
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -139,4 +140,180 @@ type JSONObjectGuardedExistenceWriter interface {
 	// WriteJSONExtractPathInObjectGuard writes the has() form of
 	// WriteJSONExtractPath without the guard of the lists.
 	WriteJSONExtractPathInObjectGuard(w *strings.Builder, isJSONB bool, pathSegments []string, writeRoot func() error) error
+}
+
+// JSONLoopElementTestWriter is an optional interface for a dialect whose
+// has() of a key below the iteration variable of a comprehension over a JSON
+// list cannot tell, from the element's value alone, an object from a string
+// whose text is JSON (conformance SPEC.md, "JSON key chains", has() on a loop
+// element). In CEL has() fails on such a string. The converter writes the
+// test before the has() form, at the top of a condition too:
+// CASE WHEN <test> THEN <has() form> END, and away from the top the test
+// joins the test of the parent, or replaces it for one key.
+type JSONLoopElementTestWriter interface {
+	// WriteJSONLoopElementObjectTest writes the condition that the element
+	// the iteration variable alias names is a JSON object. SQLite:
+	// alias.type = 'object'. A dialect with no such test returns an error
+	// wrapping ErrUnsupportedFeature (Spark).
+	WriteJSONLoopElementObjectTest(w *strings.Builder, alias string) error
+}
+
+// JSONScalarTextWriter is an optional interface for a dialect whose JSON
+// loop element, kept as JSON where the body also reads keys of it or tests
+// membership in it, is JSON and not a scalar: compared or in arithmetic, the
+// element is read as the text of the scalar it holds, as a JSON access with
+// ->> is (conformance SPEC.md, "JSON lists"). PostgreSQL has no = between
+// jsonb and text.
+type JSONScalarTextWriter interface {
+	// WriteJSONScalarText writes the text of the JSON scalar writeJSON
+	// writes. PostgreSQL: (x #>> '{}').
+	WriteJSONScalarText(w *strings.Builder, writeJSON func() error) error
+}
+
+// JSONLoopElementMembershipWriter is an optional interface for a dialect
+// whose JSON loop element cannot be tested for its type from its value: on
+// SQLite json_each gives a string element as its text, which json_type would
+// parse, so a string holding JSON text would read as an array or an object.
+// It writes v in r, r the loop element itself (conformance SPEC.md, "JSON
+// lists", Membership in a dyn value).
+type JSONLoopElementMembershipWriter interface {
+	// WriteJSONLoopElementMembership writes the membership of the value
+	// writeKey writes in the element the iteration variable alias names,
+	// whose value writeX writes, as JSONDynMembershipWriter's
+	// WriteJSONDynMembership does, with the element's type read from the
+	// loop: SQLite CASE alias.type WHEN 'array' THEN ... WHEN 'object' THEN
+	// ... END. A dialect with no such test returns an error wrapping
+	// ErrUnsupportedFeature (Spark).
+	WriteJSONLoopElementMembership(w *strings.Builder, alias string, writeX, writeKey func() error, coalesce, outerKey bool) error
+}
+
+// WriteCoalescedFalse writes what write writes, in COALESCE(..., FALSE) where
+// coalesce is set: the membership of a list that holds a JSON null and not the
+// value is NULL, where CEL's in is false (conformance SPEC.md, "NULL
+// columns").
+func WriteCoalescedFalse(w *strings.Builder, coalesce bool, write func() error) error {
+	if !coalesce {
+		return write()
+	}
+	w.WriteString("COALESCE(")
+	if err := write(); err != nil {
+		return err
+	}
+	w.WriteString(", FALSE)")
+	return nil
+}
+
+// JSONComputedIndexForm says what a dialect.JSONComputedIndexWriter writes of
+// the read through a computed list index.
+type JSONComputedIndexForm int
+
+const (
+	// JSONComputedIndexText is the value read as text, as
+	// JSONPathAccessWriter writes it where isFinal.
+	JSONComputedIndexText JSONComputedIndexForm = iota
+	// JSONComputedIndexNullTest is the test that the value is JSON null, as
+	// JSONNullTestWriter writes it.
+	JSONComputedIndexNullTest
+	// JSONComputedIndexHas is has() of the last key of the keys after the
+	// index, at the top of the condition.
+	JSONComputedIndexHas
+	// JSONComputedIndexHasGuarded is has() of the last key of the keys after
+	// the index away from the top: CASE WHEN <its parent is an object> THEN
+	// <has> END (conformance SPEC.md, "Missing keys and JSON null").
+	JSONComputedIndexHasGuarded
+)
+
+// MaxJSONListIndex is the bound of a computed index into a JSON list, 2^31-1:
+// PostgreSQL's -> of jsonb takes an int4, and no list reaches it
+// (conformance SPEC.md, "Computed list indexes", An index into a JSON list).
+const MaxJSONListIndex = "2147483647"
+
+// CheckJSONComputedIndexPath checks the keys of a read through a computed
+// list index: list, the keys from the JSON value to the list, and rest, the
+// keys after the index, each a plain name (IsJSONPathKey), and for has() at
+// least one key after the index. A list index step in either is not written
+// here, and fails with ErrUnsupportedFeature.
+func CheckJSONComputedIndexPath(list, rest []string, form JSONComputedIndexForm) error {
+	for _, segment := range append(append([]string{}, list...), rest...) {
+		if _, ok := JSONPathIndexOf(segment); ok {
+			return fmt.Errorf("%w: a list index beside a computed list index of a JSON value", ErrUnsupportedFeature)
+		}
+		if !IsJSONPathKey(segment) {
+			return fmt.Errorf("%w: JSON key %q must be a plain name", ErrInvalidJSONPathKey, segment)
+		}
+	}
+	if (form == JSONComputedIndexHas || form == JSONComputedIndexHasGuarded) && len(rest) == 0 {
+		return fmt.Errorf("%w: has() of a computed list index", ErrUnsupportedFeature)
+	}
+	return nil
+}
+
+// WriteBoundedIntIndex writes CASE WHEN i BETWEEN 0 AND 2147483647 THEN i
+// END, i written by writeIndex, with the THEN i written by writeThen: an
+// index whose CEL type is int, NULL where CEL fails on it (conformance
+// SPEC.md, "Computed list indexes", An index into a JSON list).
+func WriteBoundedIntIndex(w *strings.Builder, writeIndex, writeThen func() error) error {
+	w.WriteString("CASE WHEN ")
+	if err := writeIndex(); err != nil {
+		return err
+	}
+	w.WriteString(" BETWEEN 0 AND " + MaxJSONListIndex + " THEN ")
+	if err := writeThen(); err != nil {
+		return err
+	}
+	w.WriteString(" END")
+	return nil
+}
+
+// WriteJSONNumberIndex writes CASE WHEN <number test> THEN CASE WHEN v
+// BETWEEN 0 AND 2147483647 AND v = FLOOR(v) THEN CAST(v AS <intType>) END
+// END, an index read from a JSON number, with no outer CASE where
+// writeNumberTest is nil (conformance SPEC.md, "Computed list indexes", An
+// index into a JSON list).
+func WriteJSONNumberIndex(w *strings.Builder, writeNumberTest, writeV func() error, intType string) error {
+	if writeNumberTest != nil {
+		w.WriteString("CASE WHEN ")
+		if err := writeNumberTest(); err != nil {
+			return err
+		}
+		w.WriteString(" THEN ")
+	}
+	w.WriteString("CASE WHEN ")
+	for _, step := range []func() error{
+		writeV, func() error { w.WriteString(" BETWEEN 0 AND " + MaxJSONListIndex + " AND "); return nil },
+		writeV, func() error { w.WriteString(" = FLOOR("); return nil },
+		writeV, func() error { w.WriteString(") THEN CAST("); return nil },
+		writeV,
+	} {
+		if err := step(); err != nil {
+			return err
+		}
+	}
+	w.WriteString(" AS " + intType + ") END")
+	if writeNumberTest != nil {
+		w.WriteString(" END")
+	}
+	return nil
+}
+
+// WriteConcatJSONPath writes the parts of the JSON path text '$.list[' K
+// '].rest' with the index written by writeIndex: open, then '$<list>[' sep,
+// the index, sep ']<rest>', then closing. MySQL and Spark write
+// CONCAT('$.rows[', K, '].a.b'), SQLite '$.rows[' || (K) || '].a.b'. The keys
+// are plain names (CheckJSONComputedIndexPath).
+func WriteConcatJSONPath(w *strings.Builder, open, sep, closing string, list []string, writeIndex func() error, rest []string, escape func(string) string) error {
+	w.WriteString(open)
+	w.WriteString("'$")
+	WriteJSONPathString(w, list, escape)
+	w.WriteString("['")
+	w.WriteString(sep)
+	if err := writeIndex(); err != nil {
+		return err
+	}
+	w.WriteString(sep)
+	w.WriteString("']")
+	WriteJSONPathString(w, rest, escape)
+	w.WriteString("'")
+	w.WriteString(closing)
+	return nil
 }

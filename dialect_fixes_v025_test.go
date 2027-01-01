@@ -42,7 +42,7 @@ func TestV025Forms(t *testing.T) {
 		// test is schema_of_variant on $[0].
 		`labels[0] == name`: {
 			spark.New():    {sql: `CASE WHEN schema_of_variant(variant_get(parse_json(labels), '$[0]')) = 'VOID' OR name IS NULL THEN schema_of_variant(variant_get(parse_json(labels), '$[0]')) = 'VOID' AND name IS NULL ELSE get_json_object(labels, '$[0]') = name END`},
-			postgres.New(): {sql: `CASE WHEN jsonb_typeof(labels->0) = 'null' OR name IS NULL THEN jsonb_typeof(labels->0) = 'null' AND name IS NULL ELSE labels->>0 = name END`},
+			postgres.New(): {sql: `CASE WHEN jsonb_typeof(CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->0 END) = 'null' OR name IS NULL THEN jsonb_typeof(CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->0 END) = 'null' AND name IS NULL ELSE CASE WHEN jsonb_typeof(labels) = 'array' THEN labels->>0 END = name END`},
 		},
 		// Beside an operand that may fail, the JSON-null branch requires it
 		// present; == at the top keeps its form.
