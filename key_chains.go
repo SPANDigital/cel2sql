@@ -335,7 +335,7 @@ func (con *converter) validateJSONPathKeys(expr *exprpb.Expr, path []string) err
 }
 
 // jsonIndexValue is the value of a constant list index that isListIndexKey
-// accepts: a non-negative int or a uint. It is kept as a uint64, so no index
+// accepts: a non-negative int, a uint or an integral double. It is kept as a uint64, so no index
 // is converted to a narrower or signed type and none can wrap around.
 func jsonIndexValue(key *exprpb.Expr) uint64 {
 	switch k := key.GetConstExpr().GetConstantKind().(type) {
@@ -344,6 +344,11 @@ func jsonIndexValue(key *exprpb.Expr) uint64 {
 	case *exprpb.Constant_Int64Value:
 		if k.Int64Value >= 0 {
 			return uint64(k.Int64Value)
+		}
+	case *exprpb.Constant_DoubleValue:
+		// isListIndexKey accepts only an integral value in [0, 2^63).
+		if d := k.DoubleValue; d >= 0 && d < math.MaxInt64 && d == math.Trunc(d) {
+			return uint64(d)
 		}
 	}
 	return 0
@@ -381,7 +386,8 @@ func constListIndex(c *exprpb.Constant) (int64, error) {
 }
 
 // isListIndexKey reports whether key is a constant list index that can be a
-// step of a JSON path: a non-negative int, or a uint that fits an int. No
+// step of a JSON path: a non-negative int, a uint that fits an int, or a
+// double with such an integral value (tree.rows[1.0].a), as CEL accepts. No
 // rule covers a negative index into a JSON list.
 func isListIndexKey(key *exprpb.Expr) bool {
 	switch k := key.GetConstExpr().GetConstantKind().(type) {
@@ -389,6 +395,9 @@ func isListIndexKey(key *exprpb.Expr) bool {
 		return k.Int64Value >= 0
 	case *exprpb.Constant_Uint64Value:
 		return k.Uint64Value <= math.MaxInt64
+	case *exprpb.Constant_DoubleValue:
+		d := k.DoubleValue
+		return d >= 0 && d < math.MaxInt64 && d == math.Trunc(d)
 	}
 	return false
 }

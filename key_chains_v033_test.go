@@ -11,8 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/spandigital/cel2sql/v4"
+	"github.com/spandigital/cel2sql/v4/dialect/mysql"
 	"github.com/spandigital/cel2sql/v4/dialect/opensearch"
 	"github.com/spandigital/cel2sql/v4/dialect/postgres"
+	"github.com/spandigital/cel2sql/v4/dialect/spark"
 )
 
 // sameOnEveryDialect asserts that the two expressions give the same SQL, or
@@ -175,4 +177,48 @@ func TestHasWhereCELFails(t *testing.T) {
 		require.NoError(t, err, c.expr)
 		assert.Equal(t, c.want, sql, c.expr)
 	}
+}
+
+// TestHasOfKeyOfListElement: has() of a key read directly off a list element
+// of a JSON value is a JSON presence test on the one path, with the object
+// guard away from the top; Spark has no exact form for it and refuses it.
+func TestHasOfKeyOfListElement(t *testing.T) {
+	env, opts := keyChainEnv(t)
+	for expr, want := range map[string]string{
+		`has(tree.rows[0].a)`:      `tree->'rows'->0->'a' IS NOT NULL`,
+		`!has(tree.rows[0].a)`:     `NOT (CASE WHEN jsonb_typeof(tree->'rows'->0) = 'object' THEN tree->'rows'->0->'a' IS NOT NULL END)`,
+		`has(t.raw.rows[0].a)`:     `t.raw->'rows'->0->'a' IS NOT NULL`,
+		`has(tree.rows[0][0].a)`:   `tree->'rows'->0->0->'a' IS NOT NULL`,
+		`tree.rows[0][0].a == "x"`: `tree->'rows'->0->0->>'a' = 'x'`,
+	} {
+		sql, err := convertOn(t, env, expr, postgres.New(), opts...)
+		require.NoError(t, err, expr)
+		assert.Equal(t, want, sql, expr)
+	}
+	sql, err := convertOn(t, env, `!has(tree.rows[0].a)`, mysql.New(), opts...)
+	require.NoError(t, err)
+	assert.Equal(t, `NOT (CASE WHEN JSON_TYPE(tree->'$.rows') = 'ARRAY' AND JSON_TYPE(tree->'$.rows[0]') = 'OBJECT' THEN JSON_CONTAINS_PATH(tree, 'one', '$.rows[0].a') END)`, sql)
+	for _, expr := range []string{`has(tree.rows[0].a)`, `!has(tree.rows[0].a)`, `has(t.raw.rows[0].a)`} {
+		_, err := convertOn(t, env, expr, spark.New(), opts...)
+		assert.ErrorIs(t, err, cel2sql.ErrUnsupportedDialectFeature, expr)
+	}
+	for _, pair := range [][2]string{
+		{`!has(tree["rows"][0].a)`, `!has(tree.rows[0].a)`},
+		{`tree["rows"][0][0]["a"] == "x"`, `tree.rows[0][0].a == "x"`},
+		{`tree.rows[1.0].a == "x"`, `tree.rows[1].a == "x"`},
+		{`has(tree.rows[1.0].a.b)`, `has(tree.rows[1].a.b)`},
+		{`tree.rows[0u].a == "x"`, `tree.rows[0].a == "x"`},
+	} {
+		sameOnEveryDialect(t, env, opts, pair[0], pair[1])
+	}
+}
+
+// TestIndexOnJSONVariableIsJSONB: a list index step right on a variable
+// declared through WithJSONVariables keeps it jsonb.
+func TestIndexOnJSONVariableIsJSONB(t *testing.T) {
+	env, err := cel.NewEnv(cel.Variable("tree", cel.DynType))
+	require.NoError(t, err)
+	sql, err := convertOn(t, env, `tree[0].labels.exists(x, x == "q")`, postgres.New(), cel2sql.WithJSONVariables("tree"))
+	require.NoError(t, err)
+	assert.Equal(t, `EXISTS (SELECT 1 FROM jsonb_array_elements_text(tree->0->'labels') AS x WHERE x = 'q')`, sql)
 }

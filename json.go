@@ -116,6 +116,11 @@ func (con *converter) hasJSONFieldInChain(expr *exprpb.Expr) bool {
 	if expr.GetSelectExpr() != nil && con.jsonValues[expr.GetId()] {
 		return true
 	}
+	// A list index step of a JSON value (converter.isJSONPathIndex) is
+	// within a JSON chain, as in has(tree.rows[0].a).
+	if con.isJSONPathIndex(expr) {
+		return true
+	}
 	if selectExpr := expr.GetSelectExpr(); selectExpr != nil {
 		operand := selectExpr.GetOperand()
 
@@ -181,6 +186,11 @@ func (con *converter) visitNestedJSONForArray(expr *exprpb.Expr) error {
 func (con *converter) jsonArrayPathSteps(expr *exprpb.Expr) (func() error, []string, error) {
 	if con.isJSONListVariable(expr) {
 		return func() error { return con.visit(expr) }, nil, nil
+	}
+	// A list index step, as the operand of has(tree.rows[0].a) or of a
+	// second index in tree.rows[0][0].a, is a segment of the same path.
+	if con.isJSONPathIndex(expr) {
+		return con.jsonIndexPathSteps(expr)
 	}
 	selectExpr := expr.GetSelectExpr()
 	if selectExpr == nil {
@@ -682,10 +692,12 @@ func (con *converter) isJSONListAccess(expr *exprpb.Expr) bool {
 // jsonValueIsJSONB reports whether the JSON value below which expr reads is
 // jsonb: a variable declared through WithJSONVariables, or a jsonb column.
 func (con *converter) jsonValueIsJSONB(expr *exprpb.Expr) bool {
-	if ident := expr.GetIdentExpr(); ident != nil {
-		return con.isJSONVariable(ident.GetName()) && !con.plainJSONIterVars[ident.GetName()]
-	}
 	for {
+		// Checked at each step, as a list index step can stand right on the
+		// variable: tree[0].labels.
+		if ident := expr.GetIdentExpr(); ident != nil {
+			return con.isJSONVariable(ident.GetName()) && !con.plainJSONIterVars[ident.GetName()]
+		}
 		if con.isJSONPathIndex(expr) {
 			expr = expr.GetCallExpr().GetArgs()[0]
 			continue
