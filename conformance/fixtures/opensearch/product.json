@@ -97,8 +97,14 @@
               },
               "finishes": {
                 "type": "keyword"
+              },
+              "lateral": {
+                "type": "keyword"
               }
             }
+          },
+          "update": {
+            "type": "keyword"
           },
           "variants": {
             "type": "nested",

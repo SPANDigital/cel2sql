@@ -38,6 +38,10 @@ people:
     string_list: list<string>
     tags: list<string>
     scores: list<int>
+    # A JSON object of strings: title on rows 1, 3, 17 and 27, and, for JSON
+    # keys that are reserved words of some dialect (SPEC.md, "Reserved
+    # words"), update on rows 1 and 2, select on rows 2 and 3, score on row 2
+    # and qualify on rows 2 and 3.
     page: map<string,string>
     string_int_map: map<string,int>
     # The three columns below back the sql-datetime environment.
@@ -106,31 +110,57 @@ people:
     # NULL elsewhere. They back the `keywords` environment.
     hour: int
     score: int
+    # Ints whose column names are 63, 64, 65, 300 and 301 characters long,
+    # for the limits on the length of a column name (SPEC.md, "Limits",
+    # "Column names"): lenN_ followed by x up to N characters. 1, 2 and 3 on
+    # rows 1 to 3; NULL elsewhere. The DDL of an engine leaves out a column
+    # whose name is longer than the engine allows: PostgreSQL the last four,
+    # MySQL the last three. They back the `long-names` environment.
+    len63_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: int
+    len64_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: int
+    len65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: int
+    len300_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: int
+    len301_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: int
   rows:
     # `data` is set on rows 1, 2, 3 and 22 only: two bytes that are not UTF-8,
     # no bytes, four ASCII bytes, and three characters in four bytes.
     - { id: 1, name: Alice, age: 30, adult: true, height: 1.65, salary: 75000.5, active: true, null_var: null,
         created_at: "2024-01-01T10:00:00Z", data: "00ff", string_list: [a, b], tags: [admin, dev], scores: [90, 85],
-        page: { title: home }, string_int_map: { one: 1 },
+        page: { title: home, update: later }, string_int_map: { one: 1 },
         birthday: "1994-05-17", fixed_time: "08:30:00", scheduled_at: "2024-01-15T09:30:00",
         pattern: ^A, doc: { labels: [x, y] }, mark: ":)", updated_at: "2024-05-01T08:00:07.1Z",
         matrix: [[a, b], [c, d]], logged_at: "2024-01-01T10:00:00Z", string_uint_map: { big: 18446744073709551615 },
         labels: [x, y], ranks: [5, 2], nums_doc: { nums: [1, 2, 3] }, reals_doc: { vals: [1.5, 2.5] },
-        slots: [null], __RESULT__: [dev], name_1: y, hour: 9, score: 5 }
+        slots: [null], __RESULT__: [dev], name_1: y, hour: 9, score: 5,
+        len63_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1,
+        len64_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1,
+        len65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1,
+        len300_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1,
+        len301_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 1 }
     - { id: 2, name: Bob, age: 17, adult: false, height: 1.8, salary: 0.0, active: false, null_var: present,
         created_at: "2024-01-01T00:30:00Z", data: "", string_list: [], tags: [dev], scores: [55],
-        page: {}, string_int_map: {},
+        page: { update: now, select: "yes", score: high, qualify: top }, string_int_map: {},
         birthday: "2007-03-02", fixed_time: "17:45:10", scheduled_at: "2024-03-01T18:00:00",
         pattern: ^b, doc: { labels: [] }, mark: "(", updated_at: "2024-05-01T08:00:07.12Z",
         matrix: [], logged_at: "2024-01-01T00:30:00Z", string_uint_map: { big: 9223372036854775809 },
-        labels: [], ranks: [], nums_doc: { nums: [] }, reals_doc: { vals: [] }, slots: [null, x], __RESULT__: [], hour: 13, score: 7 }
+        labels: [], ranks: [], nums_doc: { nums: [] }, reals_doc: { vals: [] }, slots: [null, x], __RESULT__: [], hour: 13, score: 7,
+        len63_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2,
+        len64_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2,
+        len65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2,
+        len300_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2,
+        len301_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 2 }
     - { id: 3, name: Carol, age: 45, adult: true, height: 1.7, salary: 120000.0, active: true, null_var: null,
         created_at: "2023-12-31T23:30:00Z", data: "74657374", string_list: [unique], tags: [], scores: [],
-        page: { title: about }, string_int_map: { one: 1, two: 2 },
+        page: { title: about, select: "no", qualify: low }, string_int_map: { one: 1, two: 2 },
         birthday: "1979-11-30", fixed_time: "12:00:00", scheduled_at: "2023-12-31T23:59:59",
         pattern: ro, doc: { labels: [xx, "x y"] }, mark: "?", updated_at: "2024-05-01T08:00:07Z",
         matrix: [[x]], logged_at: "2023-12-31T23:30:00Z", string_uint_map: { big: 7 },
-        labels: [z], ranks: [3], nums_doc: { nums: [5] }, reals_doc: { vals: [0.5] }, slots: [x, null], __RESULT__: [x], name_1: q, hour: 18, score: 9 }
+        labels: [z], ranks: [3], nums_doc: { nums: [5] }, reals_doc: { vals: [0.5] }, slots: [x, null], __RESULT__: [x], name_1: q, hour: 18, score: 9,
+        len63_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 3,
+        len64_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 3,
+        len65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 3,
+        len300_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 3,
+        len301_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: 3 }
     # The rows below exist for the escaping cases. Row 4's name ends a quoted
     # literal early on any database that treats a backslash as an escape
     # character, unless the backslash itself is escaped.
@@ -262,6 +292,10 @@ people:
 # missing or a value: {a: widget, b: widget}, {a: widget, b: gadget},
 # {a: null, b: null}, {a: null}, {a: null, b: thing}, {a: gadget, b: null} and
 # {b: x} on rows 1 to 7.
+#
+# `update` under `metadata`, v2 on row 1 and JSON null on row 4, and `lateral`
+# under `metadata.specs`, yes and no on rows 1 and 2, are JSON keys that are
+# reserved words of some dialect (SPEC.md, "Reserved words").
 product:
   columns:
     id: int
@@ -282,15 +316,15 @@ product:
     pair: jsonb
   rows:
     - { id: 1, name: Widget, price: 9.99,
-        metadata: { brand: Acme, delta: -3, specs: { color: red, finishes: [matte, gloss] }, labels: [new, featured],
-          variants: [{ color: blue, qty: 10 }, { color: red, sku: { code: A1 }, qty: 1 }] },
+        metadata: { brand: Acme, delta: -3, specs: { color: red, finishes: [matte, gloss], lateral: "yes" }, labels: [new, featured],
+          variants: [{ color: blue, qty: 10 }, { color: red, sku: { code: A1 }, qty: 1 }], update: v2 },
         attributes: { size: L, specs: { finishes: [satin] }, labels: [old], variants: [{ color: blue, sku: {}, qty: 9 }] },
         tags: [electronics, sale],
         items: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }], parts: [{ sku: { code: A1 }, qty: 10 }, { sku: {}, qty: 2 }],
         keywords: [new, sale], aliases: [old], notes: [x, y], sizes: [S, M],
         codes: [1, 2], slug: widget, __result__: [sale], pair: { a: widget, b: widget } }
     - { id: 2, name: Gadget, price: 19.5,
-        metadata: { brand: Globex, delta: 3, specs: { color: blue, finishes: [gloss] }, labels: [old],
+        metadata: { brand: Globex, delta: 3, specs: { color: blue, finishes: [gloss], lateral: "no" }, labels: [old],
           variants: [{ color: blue, sku: { code: null }, qty: 9 }] },
         attributes: { size: M, specs: { finishes: [matte] }, labels: [new], variants: [{ color: red, sku: { code: B2 }, qty: 2 }] },
         tags: [toys],
@@ -300,7 +334,7 @@ product:
         codes: [3], slug: thing, __result__: [x], pair: { a: null, b: null } }
     # The key is present and its value is JSON null. The labels contain "new"
     # as text, but not as an element.
-    - { id: 4, name: Blank, price: 5.0, metadata: { brand: null, delta: 5, labels: [newer], variants: [{ color: reddish, qty: 4 }] },
+    - { id: 4, name: Blank, price: 5.0, metadata: { brand: null, delta: 5, labels: [newer], variants: [{ color: reddish, qty: 4 }], update: null },
         attributes: { size: null, labels: [newer], variants: [{ color: null, qty: 10 }] }, tags: [electronics],
         items: [{ other: 1 }], parts: [{ other: 1 }], keywords: [newer], aliases: [newer], pair: { a: null } }
     # A nested key whose value is JSON null: specs.color is present.
