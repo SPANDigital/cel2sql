@@ -373,7 +373,7 @@ func writeJSONStep(w *strings.Builder, segment string, final bool) {
 		w.WriteString("->")
 	}
 	if n, ok := dialect.JSONPathIndexOf(segment); ok {
-		w.WriteString(strconv.FormatInt(n, 10))
+		w.WriteString(strconv.FormatUint(n, 10))
 		return
 	}
 	w.WriteString("'")

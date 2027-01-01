@@ -495,6 +495,14 @@ func (d *Dialect) WriteJSONExtractPath(w *strings.Builder, pathSegments []string
 // .`a`..., 'last'), parent the keys from root to the object tested, none of
 // them a list index.
 func writeFromJSONExistence(w *strings.Builder, d *Dialect, parent []string, last string, writeRoot func() error) error {
+	// Each key before the last is written inside a backquoted name, in the
+	// schema string and in the field access, where it has no escape here:
+	// only a plain name may stand there. The last key is a string literal.
+	for _, segment := range parent {
+		if !dialect.IsJSONPathKey(segment) {
+			return fmt.Errorf("%w: spark: JSON key %q in a has() path must be a plain name", dialect.ErrInvalidJSONPathKey, segment)
+		}
+	}
 	schema := "MAP<STRING, STRING>"
 	for i := len(parent) - 1; i >= 0; i-- {
 		schema = "STRUCT<`" + parent[i] + "`: " + schema + ">"

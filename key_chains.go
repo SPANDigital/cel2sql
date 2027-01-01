@@ -308,13 +308,76 @@ func (con *converter) jsonIndexPathSteps(expr *exprpb.Expr) (func() error, []str
 	return writeBase, append(path, dialect.JSONPathIndex(jsonIndexValue(args[1]))), nil
 }
 
-// jsonIndexValue is the value of a constant list index: an int or a uint.
-func jsonIndexValue(key *exprpb.Expr) int64 {
-	c := key.GetConstExpr()
-	if u, ok := c.GetConstantKind().(*exprpb.Constant_Uint64Value); ok {
-		return int64(u.Uint64Value) //nolint:gosec // bounded by isListIndexKey
+// validateJSONPathKeys validates each key of path, the JSON path that expr,
+// a chain of field selections and list index steps, reads, as a JSON key. It
+// tells a key from a list index step by the expression the segment comes
+// from, never by its text: path ends with the steps of expr, the last segment
+// for expr itself, and a segment that matches no list index step of the
+// chain is a key, whatever it holds.
+func (con *converter) validateJSONPathKeys(expr *exprpb.Expr, path []string) error {
+	e := expr
+	for i := len(path) - 1; i >= 0; i-- {
+		if e != nil && con.isJSONPathIndex(e) {
+			if n, ok := dialect.JSONPathIndexOf(path[i]); !ok || n != jsonIndexValue(e.GetCallExpr().GetArgs()[1]) {
+				return fmt.Errorf("%w: list index step %q of a JSON path", ErrInvalidJSONPath, path[i])
+			}
+			e = e.GetCallExpr().GetArgs()[0]
+			continue
+		}
+		if err := con.validateJSONKey(path[i]); err != nil {
+			return err
+		}
+		if e != nil {
+			e = e.GetSelectExpr().GetOperand()
+		}
 	}
-	return c.GetInt64Value()
+	return nil
+}
+
+// jsonIndexValue is the value of a constant list index that isListIndexKey
+// accepts: a non-negative int or a uint. It is kept as a uint64, so no index
+// is converted to a narrower or signed type and none can wrap around.
+func jsonIndexValue(key *exprpb.Expr) uint64 {
+	switch k := key.GetConstExpr().GetConstantKind().(type) {
+	case *exprpb.Constant_Uint64Value:
+		return k.Uint64Value
+	case *exprpb.Constant_Int64Value:
+		if k.Int64Value >= 0 {
+			return uint64(k.Int64Value)
+		}
+	}
+	return 0
+}
+
+// constListIndex is the value of the constant index of a list, c: an int, a
+// uint or a double with an integral value, as CEL accepts each (any other
+// constant is read as before). A uint or a
+// double above the int range is refused as the int math.MaxInt64 is, and a
+// double that is not integral as a fraction, so no index is converted to a
+// wrong one: without this, GetInt64Value of a uint or double constant is 0,
+// and tree.rows[1u] read element 0.
+func constListIndex(c *exprpb.Constant) (int64, error) {
+	switch k := c.GetConstantKind().(type) {
+	case *exprpb.Constant_Int64Value:
+		return k.Int64Value, nil
+	case *exprpb.Constant_Uint64Value:
+		if k.Uint64Value > math.MaxInt64 {
+			return 0, fmt.Errorf("%w: array index overflow, list index %du does not fit an int", ErrInvalidArguments, k.Uint64Value)
+		}
+		return int64(k.Uint64Value), nil
+	case *exprpb.Constant_DoubleValue:
+		d := k.DoubleValue
+		if d != math.Trunc(d) || math.IsInf(d, 0) || math.IsNaN(d) {
+			return 0, fmt.Errorf("%w: list index %v is not an integer", ErrInvalidArguments, d)
+		}
+		if d < math.MinInt64 || d >= math.MaxInt64 {
+			return 0, fmt.Errorf("%w: array index overflow, list index %v does not fit an int", ErrInvalidArguments, d)
+		}
+		return int64(d), nil
+	}
+	// Any other constant, such as the string key of a CEL map that shares
+	// its name with a table, keeps the output it had (index 0).
+	return c.GetInt64Value(), nil
 }
 
 // isListIndexKey reports whether key is a constant list index that can be a

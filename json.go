@@ -393,13 +393,8 @@ func (con *converter) buildJSONPath(expr *exprpb.Expr) error {
 		if err != nil {
 			return err
 		}
-		for _, key := range path {
-			if _, ok := dialect.JSONPathIndexOf(key); ok {
-				continue
-			}
-			if err := con.validateJSONKey(key); err != nil {
-				return err
-			}
+		if err := con.validateJSONPathKeys(expr, path); err != nil {
+			return err
 		}
 		return pw.WriteJSONPathAccess(&con.str, writeBase, path, true)
 	}

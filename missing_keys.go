@@ -156,7 +156,11 @@ func (con *converter) writeJSONNullTest(value *exprpb.Expr, valueTest bool) erro
 		if err != nil {
 			return err
 		}
-		isJSONB, index := !con.jsonRootIsPlainJSON(args[0]), args[1].GetConstExpr().GetInt64Value()
+		isJSONB := !con.jsonRootIsPlainJSON(args[0])
+		index, err := constListIndex(args[1].GetConstExpr())
+		if err != nil {
+			return err
+		}
 		if strict {
 			return vw.WriteJSONIndexValueNullTest(&con.str, isJSONB, writeBase, path, index)
 		}

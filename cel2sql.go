@@ -2960,7 +2960,10 @@ func (con *converter) visitCallListIndex(expr *exprpb.Expr) error {
 
 	// Check for constant index
 	if constExpr := index.GetConstExpr(); constExpr != nil {
-		idx := constExpr.GetInt64Value()
+		idx, err := constListIndex(constExpr)
+		if err != nil {
+			return err
+		}
 		if idx == math.MaxInt64 {
 			return fmt.Errorf("%w: array index overflow, cannot convert math.MaxInt64 to 1-based indexing", ErrInvalidArguments)
 		}
@@ -3854,13 +3857,8 @@ func (con *converter) jsonHasPathSteps(expr *exprpb.Expr) (func() error, []strin
 			return nil, nil, err
 		}
 		path = append(path, sel.GetField())
-		for _, key := range path {
-			if _, ok := dialect.JSONPathIndexOf(key); ok {
-				continue
-			}
-			if err := con.validateJSONKey(key); err != nil {
-				return nil, nil, err
-			}
+		if err := con.validateJSONPathKeys(expr, path); err != nil {
+			return nil, nil, err
 		}
 		return writeBase, path, nil
 	}
