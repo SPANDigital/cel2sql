@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [4.30.0] - 2027-01-01
 ### Fixed
 The defects that conformance suite v0.32.0 found (its SPEC.md, "JSON key chains" and "Limits" → "Depth and length" → "Steps of a chain"), confirmed by running the generated SQL on PostgreSQL 16 and 17, MySQL 8.0 and 8.4, SQLite (modernc) and DuckDB (Go driver; 1.4.5, 1.5.6 and 2.0.0 by hand):
 - **A key read by index with a string literal is the field of that name.** On a JSON variable, a `dyn` variable declared through `WithJSONVariables` or a schema JSON column, `tree["a"]["b"]`, `tree.a["b"]`, `tree["a"].b`, `tree["a"].c.d` and `product.metadata["specs"].color` now give exactly the SQL of the field chain `tree.a.b` (`tree->'a'->>'b'` on PostgreSQL, `tree->>'$.a.b'` on MySQL, `tree.a.b` on OpenSearch), in every context: `==`, `!=` and negated `==` with the JSON null test, numeric comparison with its cast, `has()` (a key holding JSON null is present), `size()`, `in`, the range of `exists()`/`all()`, a list index after the chain and string functions. The index was read as a list index (`tree->>0.b`, `product.metadata[1].color`), which fails on the engines; OpenSearch refused it ("list indexing"). The PostgreSQL function family follows the root column (`json_typeof` for a `json` column).
